@@ -29067,7 +29067,7 @@ a.btn-sm {
 /* Teleport dialog: compact checklist and one linear step bar. */
 .tp { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
 .tp-head { margin: 0; font-size: 10px; letter-spacing: 0.08em; color: var(--text-dim, #9aa3ad); }
-.tp-list { list-style: none; margin: 0; padding: 0; }
+.tp-list { list-style: none; margin: 0; padding: 0; max-height: min(320px, 40vh); overflow-y: auto; }
 .tp-item {
   display: flex; align-items: center; gap: 8px; padding: 5px 0;
   border-bottom: 1px dashed color-mix(in srgb, var(--text) 12%, transparent);
