@@ -3,7 +3,7 @@ import {APPLY_DEADLINE_MS,POLL_FAILURES_TOLERATED,runMirror,type MirrorProgress}
 
 type Status={state:string;phase:string;steps:{name:string;state:string;detail?:string}[];notes:string[];installs:never[];error:string|null};
 const done:Status={state:'complete',phase:'complete',steps:[{name:'checkout',state:'done',detail:'On main'}],notes:[],installs:[],error:null};
-const SKIPPED=['1 stash entries stayed on this Mac'];
+const SKIPPED=['1 stash entry stayed on this Mac'];
 
 function harness(opts:{poll?:(call:number)=>Status|Error;start?:Error;remoteStore?:string;sent?:Partial<{skipped:string[];artifacts:Record<string,number>}>}={}){
  const calls:{command:string;args?:Record<string,unknown>}[]=[];

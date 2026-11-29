@@ -3,6 +3,7 @@ import {invoke as tauriInvoke} from '@tauri-apps/api/core';
 import {invoke as hostInvoke} from '../host';
 import {Button,Checkbox} from '../components/ui';
 import {runMirror,STAYS_ON_MAC,type MirrorProgress,type MirrorStep,type RepoResult} from './mirror';
+import './mirror.css';
 
 // This Mac's native commands, and the selected workspace's host.
 const local=<T,>(command:string,args?:Record<string,unknown>)=>tauriInvoke<T>(command,args);

@@ -5,6 +5,8 @@ import {mirrorCandidates,type MirrorCandidate,type MirrorCandidateCategory} from
 import {Button,Checkbox} from '../components/ui';
 import {ensureProjectOnRemote,type MirrorProgress,type MirrorTarget} from './mirror';
 import {MirrorProgressView} from './MirrorSetup';
+import {agentFollowUp,leaveSetupFollowUp} from './setupFollowUp';
+import {activeWorkspace} from './workspace';
 
 const local=<T,>(command:string,args?:Record<string,unknown>)=>tauriInvoke<T>(command,args);
 const remote=<T,>(command:string,args?:Record<string,unknown>)=>hostInvoke<T>(command,args);
@@ -27,6 +29,7 @@ export function ProjectSetupDialog({projectId,projectName,workspaceName,componen
  const [progress,setProgress]=useState<MirrorProgress|null>(null);
  const [running,setRunning]=useState(false),[error,setError]=useState('');
  const [skipped,setSkipped]=useState<string[]>([]),[scanned,setScanned]=useState(false);
+ const [handedOff,setHandedOff]=useState(false);
  const started=useRef(false);
  const abort=useRef<AbortController|null>(null);
  useEffect(()=>{
@@ -54,11 +57,18 @@ export function ProjectSetupDialog({projectId,projectName,workspaceName,componen
  const toggle=(componentId:string,path:string,on:boolean)=>setChosen(old=>({...old,[componentId]:on?[...(old[componentId]??[]),path]:(old[componentId]??[]).filter(p=>p!==path)}));
  async function start(){
   const controller=new AbortController();abort.current=controller;
-  setRunning(true);setError('');setProgress(null);
+  setRunning(true);setError('');setProgress(null);setHandedOff(false);
   onComplete?.(false);
   try{
    const final=await ensureProjectOnRemote({local,remote:remoteInvoke??remote,...(target?{target}:{}),...(root?{root}:{}),signal:controller.signal},{projectId,componentIds:usable.map(c=>c.componentId),selectedFiles:chosen,install},setProgress);
-   onComplete?.(final.projects.length>0&&!final.projects.some(p=>p.state==='failed'));
+   const clean=final.projects.length>0&&!final.projects.some(p=>p.state==='failed');
+   // The code is there and only an install failed: not a dead end. The agent
+   // launched next on that machine gets what is left as its first job.
+   const left=clean?null:agentFollowUp(final);
+   const machine=target?.()?.workspaceId??activeWorkspace()?.connection.workspaceId;
+   if(machine)leaveSetupFollowUp(machine,projectId,left??[]);
+   setHandedOff(!!left);
+   onComplete?.(clean||!!left);
   }
   catch(e){setError(String((e as {message?:string})?.message??e));}
   finally{abort.current=null;setRunning(false);}
@@ -94,7 +104,7 @@ export function ProjectSetupDialog({projectId,projectName,workspaceName,componen
     :<Button variant="accent" disabled={disabled} onClick={()=>void start()}>{`Set up on ${workspaceName}`}</Button>}
   </div>
   {progress&&<MirrorProgressView progress={progress}/>}
-  {progress?.done&&!error&&<p className={`workspace-feedback${failed?' error':''}`} role="status">{failed?'Some work could not be set up. Fix what is listed and run it again.':'✓ Done.'}</p>}
+  {progress?.done&&!error&&<p className={`workspace-feedback${failed&&!handedOff?' error':''}`} role="status">{!failed?'✓ Done.':handedOff?'The project is there, but some dependencies did not install. The agent you start there fixes that first.':'Some work could not be set up. Fix what is listed and run it again.'}</p>}
   {error&&<p className="workspace-feedback error" role="alert">{error}</p>}
  </div>;
 }
