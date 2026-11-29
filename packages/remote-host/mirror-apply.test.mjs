@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdtemp,mkdir,readFile,rm,writeFile,symlink,lstat} from 'node:fs/promises';
 import path from 'node:path';import os from 'node:os';import {randomUUID} from 'node:crypto';
-import {MirrorJobs,checkMembers,installPlan,mirrorStaging,toolchainNotes,validBranch} from './mirror-apply.mjs';
+import {MirrorJobs,checkMembers,installPlan,mirrorStaging,toolchainNotes,validBranch,startFailure} from './mirror-apply.mjs';
 
 const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8',env:{...process.env,GIT_AUTHOR_NAME:'T',GIT_AUTHOR_EMAIL:'t@e',GIT_COMMITTER_NAME:'T',GIT_COMMITTER_EMAIL:'t@e'}});
 const wait=async(jobs,id)=>{for(let i=0;i<400;i++){const status=jobs.status(id);if(status.state!=='running')return status;await new Promise(r=>setTimeout(r,25));}throw Error('job did not finish');};
@@ -247,4 +247,9 @@ test('a normal setup still requires a valid commit',async()=>{
  const f=await fixture();
  try{await assert.rejects(f.jobs.start({id:randomUUID(),repo:'repo',install:false}),/Invalid commit/);}
  finally{await f.cleanup();}
+});
+
+test('a missing install tool is reported as not installed, not as "could not start"', () => {
+ assert.match(startFailure('bun',Object.assign(Error('spawn bun ENOENT'),{code:'ENOENT'})),/^bun is not installed on this machine/);
+ assert.equal(startFailure('bun',Object.assign(Error('spawn bun EACCES'),{code:'EACCES'})),'bun could not start: spawn bun EACCES');
 });

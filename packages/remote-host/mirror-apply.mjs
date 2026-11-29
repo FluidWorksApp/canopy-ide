@@ -86,6 +86,9 @@ export async function toolchainNotes(repo,read=file=>readFile(file,'utf8'),nodeM
  return notes;
 }
 
+// Not found on the service's PATH is nearly always "not installed here": say
+// so, rather than leave "could not start" to be guessed at.
+export const startFailure=(tool,error)=>error?.code==='ENOENT'?`${tool} is not installed on this machine (or not on the PATH canopy-host runs with)`:`${tool} could not start${error?.message?`: ${error.message}`:''}`;
 export class MirrorJobs {
  constructor({scoped,root=WORKSPACE_ROOT,home=AGENT_HOME,launch=spawn,now=Date.now,killGrace=KILL_GRACE_MS}){
   this.killGrace=killGrace;this.scoped=scoped;this.root=root;this.home=home;this.launch=launch;this.now=now;this.jobs=new Map();
@@ -152,7 +155,7 @@ export class MirrorJobs {
    let tail='';const log=createWriteStream(job.log,{flags:'a',mode:0o600});log.write(`\n$ ${argv.join(' ')}\n`);
    let child;
    try{child=this.launch(argv[0],argv.slice(1),{cwd,env:{...process.env,HOME:this.home,GIT_TERMINAL_PROMPT:'0',CI:'1',...env},stdio:['ignore','pipe','pipe']});}
-   catch{log.end();resolve({ok:false,output:`${argv[0]} could not start`});return;}
+   catch(error){log.end();resolve({ok:false,output:startFailure(argv[0],error)});return;}
    const take=chunk=>{log.write(chunk);tail=(tail+chunk.toString()).slice(-TAIL_BYTES);};
    child.stdout?.on('data',take);child.stderr?.on('data',take);
    let settled=false,killer;
@@ -164,7 +167,7 @@ export class MirrorJobs {
     child.kill('SIGTERM');tail+=`\nTimed out after ${Math.round(timeout/60000)} minutes`;
     killer=setTimeout(()=>{child.kill('SIGKILL');done(false);},this.killGrace);
    },timeout);timer.unref?.();
-   child.once('error',()=>{tail+=`\n${argv[0]} could not start`;done(false);});
+   child.once('error',error=>{tail+=`\n${startFailure(argv[0],error)}`;done(false);});
    child.once('close',code=>done(code===0));
   });
  }
