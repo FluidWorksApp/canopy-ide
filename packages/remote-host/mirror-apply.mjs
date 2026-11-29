@@ -86,6 +86,23 @@ export async function toolchainNotes(repo,read=file=>readFile(file,'utf8'),nodeM
  return notes;
 }
 
+/** The PATH and npm prefix installs run with: the same as the machine's
+ * terminals (runner.mjs), so a tool set up here is one the agents find too,
+ * and npm's global installs land in ~/.local without root. */
+export function toolEnv(home,env=process.env,node=process.execPath){
+ return {PATH:[path.join(home,'.local','bin'),path.join(home,'.bun','bin'),path.dirname(node),env.PATH].filter(Boolean).join(':'),NPM_CONFIG_PREFIX:path.join(home,'.local')};
+}
+
+/** How to get a package manager that is not on the machine: from npm, into
+ * ~/.local. null when there is no safe way (npm itself, Python). */
+export function bootstrapFor(tool,argv){
+ const viaNpm=name=>['npm','install','-g','--no-audit','--no-fund',name];
+ if(tool==='bun')return {name:'bun',install:viaNpm('bun'),argv:['bun',...argv.slice(1)]};
+ // Newer Node no longer ships corepack: the package manager itself, then.
+ if((tool==='pnpm'||tool==='yarn')&&argv[0]==='corepack')return {name:tool,install:viaNpm(tool),argv:argv.slice(1)};
+ return null;
+}
+
 // Not found on the service's PATH is nearly always "not installed here": say
 // so, rather than leave "could not start" to be guessed at.
 export const startFailure=(tool,error)=>error?.code==='ENOENT'?`${tool} is not installed on this machine (or not on the PATH canopy-host runs with)`:`${tool} could not start${error?.message?`: ${error.message}`:''}`;
@@ -155,11 +172,11 @@ export class MirrorJobs {
    let tail='';const log=createWriteStream(job.log,{flags:'a',mode:0o600});log.write(`\n$ ${argv.join(' ')}\n`);
    let child;
    try{child=this.launch(argv[0],argv.slice(1),{cwd,env:{...process.env,HOME:this.home,GIT_TERMINAL_PROMPT:'0',CI:'1',...env},stdio:['ignore','pipe','pipe']});}
-   catch(error){log.end();resolve({ok:false,output:startFailure(argv[0],error)});return;}
+   catch(error){log.end();resolve({ok:false,missing:error?.code==='ENOENT',output:startFailure(argv[0],error)});return;}
    const take=chunk=>{log.write(chunk);tail=(tail+chunk.toString()).slice(-TAIL_BYTES);};
    child.stdout?.on('data',take);child.stderr?.on('data',take);
-   let settled=false,killer;
-   const done=ok=>{if(settled)return;settled=true;clearTimeout(timer);clearTimeout(killer);log.end();resolve({ok,output:tail.trim()});};
+   let settled=false,killer,missing=false;
+   const done=ok=>{if(settled)return;settled=true;clearTimeout(timer);clearTimeout(killer);log.end();resolve({ok,missing,output:tail.trim()});};
    // SIGTERM first. A child that ignores it, or a grandchild holding the pipes
    // open (a postinstall daemon), would keep 'close' from ever firing and the
    // job would run forever, so the step is abandoned after a short grace.
@@ -167,7 +184,7 @@ export class MirrorJobs {
     child.kill('SIGTERM');tail+=`\nTimed out after ${Math.round(timeout/60000)} minutes`;
     killer=setTimeout(()=>{child.kill('SIGKILL');done(false);},this.killGrace);
    },timeout);timer.unref?.();
-   child.once('error',error=>{tail+=`\n${startFailure(argv[0],error)}`;done(false);});
+   child.once('error',error=>{missing=error?.code==='ENOENT';tail+=`\n${startFailure(argv[0],error)}`;done(false);});
    child.once('close',code=>done(code===0));
   });
  }
@@ -235,8 +252,18 @@ export class MirrorJobs {
      const where=path.relative(job.repo,plan.cwd)||'.';
      if(plan.installed){job.installs.push({cwd:where,tool:plan.tool,state:'skipped',detail:'Already installed'});continue;}
      const entry={cwd:where,tool:plan.tool,state:'running'};job.installs.push(entry);
-     const result=await this.exec(job,plan.argv,{cwd:plan.cwd,timeout:INSTALL_MS,env:{COREPACK_ENABLE_DOWNLOAD_PROMPT:'0'}});
-     entry.state=result.ok?'done':'failed';if(!result.ok)entry.detail=result.output;
+     const env={COREPACK_ENABLE_DOWNLOAD_PROMPT:'0',...toolEnv(this.home)};
+     let result=await this.exec(job,plan.argv,{cwd:plan.cwd,timeout:INSTALL_MS,env});
+     // The package manager is not on this machine: install it, then try again,
+     // rather than leave the person to find out and do it by hand.
+     const fix=!result.ok&&result.missing?bootstrapFor(plan.tool,plan.argv):null;
+     if(fix){
+      entry.detail=`Installing ${fix.name}`;
+      const got=await this.exec(job,fix.install,{cwd:this.home,timeout:STEP_MS,env});
+      if(got.ok){job.notes.push(`${fix.name} was not installed on this machine; Canopy installed it.`);result=await this.exec(job,fix.argv,{cwd:plan.cwd,timeout:INSTALL_MS,env});}
+      else result={ok:false,output:`${result.output}\nInstalling ${fix.name} failed too: ${got.output}`};
+     }
+     entry.state=result.ok?'done':'failed';if(result.ok)delete entry.detail;else entry.detail=result.output;
     }
    }
    job.phase='complete';

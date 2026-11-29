@@ -1,4 +1,5 @@
 import { activeWorkspace } from "../../remoteExecution/workspace";
+import { takeSetupFollowUp, withSetupFollowUp } from "../../remoteExecution/setupFollowUp";
 import { publishAgentLives, type AgentLifeEntry } from "../../agentLifeRegistry";
 import { TELEPORT_CLI_ID } from "../../../shared/agentCliIdentity";
 import { effectivePreference } from "../../placement/balancer";
@@ -10332,7 +10333,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
           // when a non-default account was chosen.
           if (profileId && profileId !== DEFAULT_PROFILE)
             onNotice(`${cli.name} on ${name} uses that workspace's own sign-in, not the account chosen here.`, "info");
-          const seed = remoteSeedRef.current;
+          // A setup that left work behind there hands it to this agent first.
+          const seed = withSetupFollowUp(takeSetupFollowUp(remote.workspaceId, project.id), remoteSeedRef.current);
           remoteSeedRef.current = undefined;
           const terminalId = addTerminal(prepared.cwd, launchCommand(cli), cli.name, cli.icon, false, undefined, undefined, true, undefined, undefined, undefined, connected.env);
           if (terminalId && seed) pendingTerminalPrompts.current.set(terminalId, seed);
@@ -10445,8 +10447,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
           profile: env.length ? profile : undefined,
         };
         if (pendingSplitRef.current) completePendingSplit(terminal);
-        else
-          addTerminal(
+        else {
+          const id = addTerminal(
             launchCwd,
             terminal.command,
             terminal.title,
@@ -10455,6 +10457,11 @@ const ProjectViewBody = memo(function ProjectViewBody({
             terminal.env,
             terminal.profile,
           );
+          // This window is on the machine a setup just left work on.
+          const machineId = activeWorkspace()?.connection.workspaceId;
+          const brief = machineId ? takeSetupFollowUp(machineId, project.id) : undefined;
+          if (id && brief) pendingTerminalPrompts.current.set(id, brief);
+        }
       } else if (cli.rebound || !cli.install) {
         pendingSplitRef.current = null;
         setPendingSplit(null);
