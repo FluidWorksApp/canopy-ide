@@ -8,6 +8,8 @@ import {
   ownHostStep,
   pushHostPackage,
   resetHostUpdateClaims,
+  claimHostUpdate,
+  RETRY_AFTER_MS,
   type HostListing,
   type HostPackage,
 } from "./ownHostUpdate";
@@ -122,5 +124,16 @@ describe("followAppVersion", () => {
     const native = async () => { throw Error("Workspace is busy"); };
     await followAppVersion({ ...base, native, endpoint: "http://box:8787", list: async () => own(), appVersion: "0.5.24", pkg, emit });
     expect(emit.mock.calls.at(-1)?.[1]).toEqual({ phase: "failed", machine: "box", version: "0.5.24", error: "Workspace is busy" });
+  });
+});
+
+describe("claimHostUpdate", () => {
+  beforeEach(() => resetHostUpdateClaims());
+  it("tries a machine and version once, across launches, and again after a while", () => {
+    expect(claimHostUpdate("http://box:8787", "0.5.24", 1000)).toBe(true);
+    expect(claimHostUpdate("http://box:8787", "0.5.24", 2000)).toBe(false);
+    expect(claimHostUpdate("http://other:8787", "0.5.24", 2000)).toBe(true);
+    expect(JSON.parse(localStorage.getItem("canopy.ownHostUpdate.tried") ?? "{}")).toHaveProperty(["http://box:8787|0.5.24"], 1000);
+    expect(claimHostUpdate("http://box:8787", "0.5.24", 1000 + RETRY_AFTER_MS)).toBe(true);
   });
 });

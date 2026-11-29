@@ -101,3 +101,13 @@ test('installs where nothing was installed by up before (a checkout or npx copy)
   assert.equal(result.ok, true);
   assert.equal(await exists(m.p.script(m.p.app)), true);
 });
+
+test('puts the previous host back when writing the new unit fails', async () => {
+  const m = await machine();
+  const result = await selfUpdate({ ...m.options, serviceUnit: () => { throw Error('disk full'); } });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /disk full/);
+  assert.equal(JSON.parse(await readFile(path.join(m.p.app, 'node_modules/canopy-host/package.json'), 'utf8')).version, '0.1.2');
+  assert.equal(await exists(m.p.previous), false);
+  assert.equal(await exists(m.p.next), false);
+});

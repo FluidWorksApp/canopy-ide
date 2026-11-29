@@ -21,7 +21,11 @@ fn package_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     if cfg!(debug_assertions) {
         return Ok(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("canopy-host"));
     }
-    Ok(app.path().resource_dir().map_err(|e| e.to_string())?.join("canopy-host"))
+    Ok(app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("canopy-host"))
 }
 
 /// The manifest, when it describes the package beside it. A build without
@@ -43,11 +47,19 @@ pub fn canopy_host_package(app: tauri::AppHandle) -> Result<Option<HostPackage>,
 }
 
 #[tauri::command]
-pub fn canopy_host_package_read(app: tauri::AppHandle, offset: u64, length: u32) -> Result<String, String> {
-    let mut file = std::fs::File::open(package_dir(&app)?.join("canopy-host.tgz")).map_err(|e| e.to_string())?;
-    file.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+pub fn canopy_host_package_read(
+    app: tauri::AppHandle,
+    offset: u64,
+    length: u32,
+) -> Result<String, String> {
+    let mut file = std::fs::File::open(package_dir(&app)?.join("canopy-host.tgz"))
+        .map_err(|e| e.to_string())?;
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|e| e.to_string())?;
     let mut buffer = Vec::with_capacity(length.min(MAX_CHUNK) as usize);
-    file.take(u64::from(length.min(MAX_CHUNK))).read_to_end(&mut buffer).map_err(|e| e.to_string())?;
+    file.take(u64::from(length.min(MAX_CHUNK)))
+        .read_to_end(&mut buffer)
+        .map_err(|e| e.to_string())?;
     Ok(base64::engine::general_purpose::STANDARD.encode(buffer))
 }
 
@@ -62,9 +74,24 @@ mod tests {
         assert_eq!(read_package(&dir), None);
         std::fs::write(dir.join("canopy-host.tgz"), b"12345").unwrap();
         let sha = "a".repeat(64);
-        std::fs::write(dir.join("canopy-host.json"), format!(r#"{{"version":"0.5.24","size":5,"sha256":"{sha}"}}"#)).unwrap();
-        assert_eq!(read_package(&dir), Some(HostPackage { version: "0.5.24".into(), size: 5, sha256: sha.clone() }));
-        std::fs::write(dir.join("canopy-host.json"), format!(r#"{{"version":"0.5.24","size":6,"sha256":"{sha}"}}"#)).unwrap();
+        std::fs::write(
+            dir.join("canopy-host.json"),
+            format!(r#"{{"version":"0.5.24","size":5,"sha256":"{sha}"}}"#),
+        )
+        .unwrap();
+        assert_eq!(
+            read_package(&dir),
+            Some(HostPackage {
+                version: "0.5.24".into(),
+                size: 5,
+                sha256: sha.clone()
+            })
+        );
+        std::fs::write(
+            dir.join("canopy-host.json"),
+            format!(r#"{{"version":"0.5.24","size":6,"sha256":"{sha}"}}"#),
+        )
+        .unwrap();
         assert_eq!(read_package(&dir), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }

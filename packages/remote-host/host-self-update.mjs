@@ -90,12 +90,13 @@ export async function selfUpdate({
   // Swap: the old tree waits as app.previous until the new host is up.
   await rm(p.previous, { recursive: true, force: true });
   const hadApp = await exists(p.app);
-  if (hadApp) await rename(p.app, p.previous);
-  await rename(p.next, p.app);
-  await mkdir(path.dirname(p.unit), { recursive: true });
-  await writeFile(p.unit, serviceUnit({ node, script: p.script(p.app), port }));
-
+  let swapped = false;
   const up = async () => {
+    if (hadApp) await rename(p.app, p.previous);
+    await rename(p.next, p.app);
+    swapped = true;
+    await mkdir(path.dirname(p.unit), { recursive: true });
+    await writeFile(p.unit, serviceUnit({ node, script: p.script(p.app), port }));
     await systemctl('daemon-reload');
     await systemctl('restart', 'canopy-host');
     if (!(await listening(port, { timeoutMs: 30000 }))) return false;
@@ -115,10 +116,11 @@ export async function selfUpdate({
   log('✗ The new host did not start; putting the previous one back.');
   const reason = error ? String(error?.stderr || error?.message || error).trim().split('\n').pop() : `canopy-host ${version} did not start`;
   try {
-    if (hadApp) {
+    if (hadApp && (swapped || !(await exists(p.app)))) {
       await rm(p.app, { recursive: true, force: true });
       await rename(p.previous, p.app);
     }
+    await rm(p.next, { recursive: true, force: true });
     if (previousUnit !== null) await writeFile(p.unit, previousUnit);
     await systemctl('daemon-reload');
     await systemctl('restart', 'canopy-host');

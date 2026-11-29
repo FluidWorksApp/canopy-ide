@@ -52,11 +52,15 @@ export function installCommand(file: string): string {
   if (!/^\.canopy-host-update-[\w.-]+\.tgz$/.test(file)) throw Error('Invalid host package name');
   const f = quote(file);
   return [
+    // A service's PATH can be bare; the tools below live in the standard places.
+    `export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"`,
     `d=$(mktemp -d "\${TMPDIR:-/tmp}/canopy-host-update.XXXXXXXX")`,
     `tar -xzf ${f} -C "$d"`,
     `u=$(id -u)`,
     `export XDG_RUNTIME_DIR="/run/user/$u" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$u/bus"`,
-    `n=$(command -v node || echo /usr/bin/node)`,
+    // The node the service runs already, else the one on PATH.
+    `n=$(sed -n 's/^ExecStart=\\([^ ]*node\\) .*/\\1/p' "$HOME/.config/systemd/user/canopy-host.service" 2>/dev/null | head -n 1)`,
+    `{ [ -x "$n" ] || n=$(command -v node || echo /usr/bin/node); }`,
     `systemd-run --user --collect --unit=canopy-host-update --working-directory="$HOME" "$n" "$d/package/canopy-host.mjs" update --from "$PWD/"${f}`,
   ].join(' && ') + ` || { rm -f ${f}; exit 1; }`;
 }
@@ -90,15 +94,26 @@ export async function pushHostPackage({ pkg, read, native, run, suffix = Math.ra
   if (code !== 0) throw Error(code === null ? 'The machine did not start the update' : 'The machine could not start the update (systemd-run failed)');
 }
 
-/** One try per machine and version for as long as the app runs. */
-const tried = new Set<string>();
-export function claimHostUpdate(endpoint: string, version: string): boolean {
+/** One try per machine and version, kept across launches: a host too old to
+ *  report a failed update would otherwise be restarted by every launch. Tried
+ *  again after a while, in case what failed was the network. */
+const CLAIMS_KEY = 'canopy.ownHostUpdate.tried';
+export const RETRY_AFTER_MS = 6 * 60 * 60_000;
+const memory = new Map<string, number>();
+const readClaims = (): Record<string, number> => {
+  try { const value = JSON.parse(localStorage.getItem(CLAIMS_KEY) ?? '{}'); return value && typeof value === 'object' ? value : {}; }
+  catch { return Object.fromEntries(memory); }
+};
+export function claimHostUpdate(endpoint: string, version: string, now = Date.now()): boolean {
   const key = `${endpoint}|${version}`;
-  if (tried.has(key)) return false;
-  tried.add(key);
+  const claims = { ...readClaims(), ...Object.fromEntries(memory) };
+  if (now - (claims[key] ?? -Infinity) < RETRY_AFTER_MS) return false;
+  memory.set(key, now);
+  const kept = Object.fromEntries(Object.entries({ ...claims, [key]: now }).filter(([, at]) => now - at < RETRY_AFTER_MS));
+  try { localStorage.setItem(CLAIMS_KEY, JSON.stringify(kept)); } catch { /* Kept for this launch only. */ }
   return true;
 }
-export function resetHostUpdateClaims() { tried.clear(); }
+export function resetHostUpdateClaims() { memory.clear(); try { localStorage.removeItem(CLAIMS_KEY); } catch { /* None kept. */ } }
 
 /** After the install started: wait for the machine to report the new host,
  *  or its own account of why it did not take. */

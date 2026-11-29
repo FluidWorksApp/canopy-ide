@@ -5,7 +5,7 @@
 // updates every machine it connects to.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,11 +18,14 @@ const work = await mkdtemp(join(os.tmpdir(), 'canopy-host-pack-'));
 try {
   const folder = join(work, 'package');
   execFileSync(process.execPath, [resolve(root, 'packages/remote-host/pack-canopy-host.mjs'), folder, version], { stdio: 'inherit' });
-  execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['pack', folder, '--pack-destination', work, '--silent'], { stdio: ['ignore', 'ignore', 'inherit'], shell: process.platform === 'win32' });
-  const packed = (await readdir(work)).find(name => name.endsWith('.tgz'));
+  // Packed straight into the target: a rename from the temporary folder fails
+  // across drives (Windows runners keep it on another one).
+  await mkdir(target, { recursive: true });
+  for (const name of await readdir(target)) if (name !== '.gitkeep') await rm(join(target, name), { force: true });
+  execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['pack', folder, '--pack-destination', target, '--silent'], { stdio: ['ignore', 'ignore', 'inherit'], shell: process.platform === 'win32' });
+  const packed = (await readdir(target)).find(name => name.endsWith('.tgz'));
   if (!packed) throw Error('npm pack wrote no package');
-  for (const name of await readdir(target).catch(() => [])) if (name !== '.gitkeep') await rm(join(target, name), { force: true });
-  await rename(join(work, packed), join(target, 'canopy-host.tgz'));
+  await rename(join(target, packed), join(target, 'canopy-host.tgz'));
   const bytes = await readFile(join(target, 'canopy-host.tgz'));
   await writeFile(join(target, 'canopy-host.json'), `${JSON.stringify({ version, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })}\n`);
   console.log(`canopy-host ${version} packed for the app (${Math.round(bytes.length / 1024)} KB).`);

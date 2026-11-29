@@ -598,11 +598,12 @@ export class NativeWorkspaceHost implements Host {
         read:(offset,length)=>this.desktop.invoke<string>('canopy_host_package_read',{offset,length}),
         native:(command,args)=>this.native(command,args),
         run:async command=>{
-          const session=await this.call<RemoteSession>('/sessions',{command,kind:'build'});
+          const session=await this.call<RemoteSession>('/sessions',{command,kind:'build',requestId:`host-update-${crypto.randomUUID()}`});
           for(let i=0;i<30&&!this.disposed;i++){
             await new Promise(resolve=>setTimeout(resolve,1000));
             const done=(await this.call<RemoteSession[]>('/sessions').catch(()=>[])).find(s=>s.id===session.id);
-            if(done&&done.exitCode!==null)return done.exitCode;
+            // -1 while it is still starting.
+            if(done&&typeof done.exitCode==='number'&&done.exitCode>=0)return done.exitCode;
           }
           return null;
         },

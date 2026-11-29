@@ -6,9 +6,11 @@
 // before a byte of it is executed, so a compromised release host still can't
 // ship code to installed copies.
 //
-// Deliberately NOT automatic. This IDE holds live agent sessions and unsaved
-// buffers in PTYs; relaunching under someone mid-task would destroy work that
-// only exists in a terminal scrollback. We check, we tell, they choose.
+// Not automatic on its own schedule: a found update is offered, and the person
+// chooses when to install. The one exception is following a newer Canopy: a
+// connected machine whose host a newer app already updated means this app is
+// behind it, and it installs and restarts at once (App.tsx, HOST_NEWER_EVENT;
+// remoteExecution/ownHostUpdate.ts), as the person asked.
 //
 // Linux note: only the AppImage can self-update. .deb/.rpm installs return no
 // update — their package manager owns that, and fighting it corrupts installs.
