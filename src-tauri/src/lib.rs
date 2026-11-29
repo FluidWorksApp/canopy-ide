@@ -40,6 +40,7 @@ mod remote_upload;
 mod teleport;
 // Intel macOS builds compile dictation out (no compatible ONNX Runtime); a stub
 // keeps the command surface identical so the rest of this file is unchanged.
+mod canopy_host_package;
 mod canopy_link;
 #[cfg(not(feature = "dictation"))]
 #[path = "dictation_stub.rs"]
@@ -973,6 +974,8 @@ pub fn run() {
             android::android_run,
             android::android_stage_file,
             preview_host::preview_host_start,
+            canopy_host_package::canopy_host_package,
+            canopy_host_package::canopy_host_package_read,
             devicehub::device_hub_status,
             devicehub::device_hub_install,
             devicehub::device_hub_start,

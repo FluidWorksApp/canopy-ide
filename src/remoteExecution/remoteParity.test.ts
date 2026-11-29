@@ -23,6 +23,8 @@ const DESKTOP_DIRECT = new Set([
   // The preview tunnel lives on this computer; its tickets and teardown go
   // straight there from the workspace host, even once it is disposed.
   "workspace_forward_ticket", "workspace_forward_close",
+  // The host package this app carries, read on this computer to update your own machine.
+  "canopy_host_package", "canopy_host_package_read",
 ]);
 /** Callers that branch on isRemoteHost() and never send this command to a
  *  workspace (the remote branch asks something else). */

@@ -51,7 +51,8 @@
     ],
     "resources": [
       "onnxruntime/*",
-      "preview-host/**/*"
+      "preview-host/**/*",
+      "canopy-host/*"
     ],
     "publisher": "Cause Connect Pte Ltd",
     "copyright": "Copyright 2026 Cause Connect Pte Ltd. MIT licensed.",
