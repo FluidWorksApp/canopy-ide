@@ -40,6 +40,7 @@ mod remote_upload;
 mod teleport;
 // Intel macOS builds compile dictation out (no compatible ONNX Runtime); a stub
 // keeps the command surface identical so the rest of this file is unchanged.
+mod canopy_host_package;
 mod canopy_link;
 #[cfg(not(feature = "dictation"))]
 #[path = "dictation_stub.rs"]
@@ -63,7 +64,6 @@ mod notify;
 mod portal;
 mod preview;
 mod preview_host;
-mod canopy_host_package;
 mod procenv;
 mod process_capture;
 mod profiles;
