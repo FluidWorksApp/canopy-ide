@@ -63,6 +63,7 @@ mod notify;
 mod portal;
 mod preview;
 mod preview_host;
+mod canopy_host_package;
 mod procenv;
 mod process_capture;
 mod profiles;
@@ -919,6 +920,8 @@ pub fn run() {
             android::android_run,
             android::android_stage_file,
             preview_host::preview_host_start,
+            canopy_host_package::canopy_host_package,
+            canopy_host_package::canopy_host_package_read,
             devicehub::device_hub_status,
             devicehub::device_hub_install,
             devicehub::device_hub_start,

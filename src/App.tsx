@@ -264,6 +264,7 @@ import {
   type UpdateAvailability,
   type UpdateInfo,
 } from "./updater";
+import { HOST_NEWER_EVENT, OWN_HOST_UPDATE_EVENT, type OwnHostUpdateDetail } from "./remoteExecution/ownHostUpdate";
 
 /** Tell the hook helper which projects share context between their sessions.
  *  Every project is listed with its opt-in state, so turning sharing off
@@ -2133,6 +2134,48 @@ export default function App() {
       window.clearInterval(every);
     };
   }, []);
+
+  // Your own machines follow this app's version (remoteExecution/ownHostUpdate.ts):
+  // say when one is being updated, and how it went.
+  useEffect(() => {
+    const onHost = (event: Event) => {
+      const detail = (event as CustomEvent<OwnHostUpdateDetail>).detail;
+      const dedupe = `own-host-update:${detail.machine}:${detail.version}`;
+      if (detail.phase === "updating")
+        notify(`Updating ${detail.machine} to Canopy host ${detail.version}`, "info", { body: "Its terminals restart. Agents come back with their conversation.", dedupe });
+      else if (detail.phase === "updated")
+        notify(`${detail.machine} runs Canopy host ${detail.version}`, "success", { dedupe });
+      else notify(`${detail.machine} was not updated`, "error", { body: detail.error, dedupe });
+    };
+    window.addEventListener(OWN_HOST_UPDATE_EVENT, onHost);
+    return () => window.removeEventListener(OWN_HOST_UPDATE_EVENT, onHost);
+  }, [notify]);
+
+  // A machine whose host is newer than this app was updated by a newer Canopy:
+  // this app updates itself too, at once, and restarts. An install the updater
+  // cannot do itself (.deb/.rpm) gets the usual update notice instead.
+  const followingUpdate = useRef(false);
+  useEffect(() => {
+    const onNewer = () => {
+      if (followingUpdate.current || isSelftest()) return;
+      followingUpdate.current = true;
+      void checkForUpdateAnyChannel()
+        .then((u) => {
+          if (!u) return void (followingUpdate.current = false);
+          if (u.kind === "manual") return void setUpdateAvail((cur) => cur ?? u);
+          setUpdateAvail(u);
+          setUpdateProgress(0);
+          return installUpdate(setUpdateProgress);
+        })
+        .catch((err) => {
+          followingUpdate.current = false;
+          setUpdateProgress(null);
+          notify(`Update failed: ${err}`, "error");
+        });
+    };
+    window.addEventListener(HOST_NEWER_EVENT, onNewer);
+    return () => window.removeEventListener(HOST_NEWER_EVENT, onNewer);
+  }, [notify]);
 
   const update = useCallback((patch: Partial<WorkspaceState>) => {
     setWs((prev) => {
