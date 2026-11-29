@@ -45,6 +45,8 @@ export async function connectMachine(
   const ws = await pending;
   if (!ws.host) throw new Error("This connection cannot run terminals.");
   if (!registry.get(env)) {
+    // Your own machine follows this app's version (remoteExecution/ownHostUpdate.ts).
+    void (ws.host as { followApp?: () => Promise<void> }).followApp?.();
     registry.register(
       { id: env, name: ws.workspaceName, host: ws.host, status: "connected", readOnly: ws.readOnly },
       { secondary: true },

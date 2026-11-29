@@ -6,8 +6,10 @@ import {startBackgroundTeams} from "./teamMessaging/background";
 import {openReadableLink} from "./readableLinks";
 import {startTeamMessageNotifications} from "./teamMessaging/notifications";
 import {liveTeamSessions,subscribeTeamJobs} from "./teamMessaging/session";
+import type {MessageExtensions} from "./teamMessaging/messageSchema";
 import {createAgentChat} from "./teamMessaging/agentChat";
 import {setChatHandoff} from "./teamMessaging/chatHandoff";
+import {startAgentInbox} from "./teamMessaging/startAgentInbox";
 import {teamName} from "./teamMessaging/unread";
 import {createMeshJobs,localIncomingJobs,localRemoteJobs,localRemoteMessages,type MeshJobs} from "./meshJobs";
 import {peekWorkspaceList,refreshWorkspaceList,restoreWorkspaceList} from "./remoteExecution/workspaceListCache";
@@ -127,6 +129,10 @@ import { handleMachineOp, relaySources } from "./machines/directory";
 import { peekMachines, savedMachines } from "./machines/inventory";
 import { AgentRelays } from "./machines/agentRelay";
 import { liveEnvironments } from "./environments/live";
+import { AllWorkspacesView } from "./components/AllWorkspacesView";
+import { useAllWorkspaces } from "./remoteExecution/allMode";
+import { useAllWorkspacesPlan } from "./environments/useAllWorkspacesPlan";
+import { isVisitingId, type ForeignSession } from "./environments/allProjects";
 import { THIS_MAC } from "./machines/ops";
 import { startClaudeIdeBridge } from "./claudeIdeBridge";
 import { workspaceAgents, workspaceGit, workspaceSearch } from "./companionWorkspace";
@@ -264,6 +270,7 @@ import {
   type UpdateAvailability,
   type UpdateInfo,
 } from "./updater";
+import { HOST_NEWER_EVENT, OWN_HOST_UPDATE_EVENT, type OwnHostUpdateDetail } from "./remoteExecution/ownHostUpdate";
 
 /** Tell the hook helper which projects share context between their sessions.
  *  Every project is listed with its opt-in state, so turning sharing off
@@ -275,6 +282,8 @@ import {
 const RELAY_CHAT_PREFIX = "canopy.relayChat:";
 const governorAttentionKey = (id: number) => `governor-memory:${id}`;
 const NO_DISMISSED_GOVERNOR_REQUESTS = new Set<string>();
+/** One empty list, so a project with nothing joined keeps the same prop. */
+const NO_SESSIONS: ForeignSession[] = [];
 function loadRelayChat(label: string): ipc.RelayChatMsg[] {
   try {
     const raw = localStorage.getItem(RELAY_CHAT_PREFIX + label);
@@ -297,7 +306,15 @@ function saveRelayChat(label: string, msgs: ipc.RelayChatMsg[]) {
 /** Agents posting in Teams chat (canopy_team_people / canopy_team_send).
  *  Window-wide like the team transports it sends through. */
 const agentChat = createAgentChat({
-  sessions: liveTeamSessions,
+  // The chat tab's sessions, seen through the slice agentChat uses.
+  sessions: () =>
+    liveTeamSessions().map((s) => ({
+      team: s.team,
+      user: s.user,
+      members: () => s.members(),
+      messages: () => s.getSnapshot().messages,
+      send: (text: string, peer: string | null, ext?: MessageExtensions) => s.send(text, peer, [], ext),
+    })),
   teamName,
   people: (teamId) => ipc.teamMembers(teamId),
 });
@@ -676,6 +693,9 @@ export default function App() {
             projectName: projectNameFor(opts.projectId),
           }
         : projectIdentity(opts?.path);
+      // An error shown to the person is kept in the error log as well: the
+      // toast goes away, and the log is what is left to read afterwards.
+      if (kind === "error") void ipc.jsLog("warn", `notice: ${text}${opts?.body ? ` — ${opts.body}` : ""}`);
       void postAttention({
         kind: "fyi",
         tone: kind,
@@ -2133,6 +2153,48 @@ export default function App() {
       window.clearInterval(every);
     };
   }, []);
+
+  // Your own machines follow this app's version (remoteExecution/ownHostUpdate.ts):
+  // say when one is being updated, and how it went.
+  useEffect(() => {
+    const onHost = (event: Event) => {
+      const detail = (event as CustomEvent<OwnHostUpdateDetail>).detail;
+      const dedupe = `own-host-update:${detail.machine}:${detail.version}`;
+      if (detail.phase === "updating")
+        notify(`Updating ${detail.machine} to Canopy host ${detail.version}`, "info", { body: "Its terminals restart. Agents come back with their conversation.", dedupe });
+      else if (detail.phase === "updated")
+        notify(`${detail.machine} runs Canopy host ${detail.version}`, "success", { dedupe });
+      else notify(`${detail.machine} was not updated`, "error", { body: detail.error, dedupe });
+    };
+    window.addEventListener(OWN_HOST_UPDATE_EVENT, onHost);
+    return () => window.removeEventListener(OWN_HOST_UPDATE_EVENT, onHost);
+  }, [notify]);
+
+  // A machine whose host is newer than this app was updated by a newer Canopy:
+  // this app updates itself too, at once, and restarts. An install the updater
+  // cannot do itself (.deb/.rpm) gets the usual update notice instead.
+  const followingUpdate = useRef(false);
+  useEffect(() => {
+    const onNewer = () => {
+      if (followingUpdate.current || isSelftest()) return;
+      followingUpdate.current = true;
+      void checkForUpdateAnyChannel()
+        .then((u) => {
+          if (!u) return void (followingUpdate.current = false);
+          if (u.kind === "manual") return void setUpdateAvail((cur) => cur ?? u);
+          setUpdateAvail(u);
+          setUpdateProgress(0);
+          return installUpdate(setUpdateProgress);
+        })
+        .catch((err) => {
+          followingUpdate.current = false;
+          setUpdateProgress(null);
+          notify(`Update failed: ${err}`, "error");
+        });
+    };
+    window.addEventListener(HOST_NEWER_EVENT, onNewer);
+    return () => window.removeEventListener(HOST_NEWER_EVENT, onNewer);
+  }, [notify]);
 
   const update = useCallback((patch: Partial<WorkspaceState>) => {
     setWs((prev) => {
@@ -3688,6 +3750,45 @@ export default function App() {
   );
   // Each open tab's own icon, found in its folders (projectIcon.ts).
   const projectIcons = useProjectIcons(openProjects, hibernated);
+  // "All workspaces": every running machine's projects and terminals
+  // (environments/allProjects.ts). Projects only other machines have are held
+  // here, never in `ws`: `ws` is this machine's saved workspace.
+  const allMode = useAllWorkspaces();
+  const allPlan = useAllWorkspacesPlan(allMode, ws.projects);
+  const [visitingActive, setVisitingActive] = useState<string | null>(null);
+  // Choosing one of this machine's projects (a click, a digit, a link) leaves
+  // the visiting one.
+  useEffect(() => setVisitingActive(null), [ws.activeId]);
+  const shownActiveId =
+    allMode && visitingActive && allPlan.visiting.some((v) => v.id === visitingActive)
+      ? visitingActive
+      : ws.activeId;
+  const visitingTabs = useMemo(
+    () => (allMode ? allPlan.visiting.map(({ id, name, machines }) => ({ id, name, machines })) : []),
+    [allMode, allPlan],
+  );
+  /** Asleep here, but running on another machine: its live terminals show
+   *  instead of the wake screen, and its tab is not drawn frozen. */
+  const liveElsewhere = useMemo(
+    () =>
+      new Set(
+        allMode
+          ? openProjects.filter((p) => hibernated[p.id] && allPlan.joins.get(p.id)?.length).map((p) => p.id)
+          : [],
+      ),
+    [allMode, allPlan, openProjects, hibernated],
+  );
+  const chooseShownProject = useCallback(
+    (id: string) => {
+      if (isVisitingId(id)) {
+        setVisitingActive(id);
+        return;
+      }
+      setVisitingActive(null);
+      selectProject(id);
+    },
+    [selectProject],
+  );
   // The companion's reach: EVERY project, not just the open ones. That is the
   // whole point of it — "which repos have unpushed work" is a question about
   // the workspace, and answering only for the tabs that happen to be open
@@ -3942,6 +4043,9 @@ export default function App() {
   startSessionRef.current = startSession;
   // Live sessions this window opens to teammates hear joiners and turns.
   useEffect(() => startLiveRooms(), []);
+  // Teammates' Teams messages for this window's agents, typed in once each
+  // agent finishes its turn (teamMessaging/agentInbox.ts).
+  useEffect(() => startAgentInbox(), []);
   // Teams chat → agent: "Run as task" and "Send to agent" on a message
   // (teamMessaging/chatHandoff.ts). Everything is read at click time.
   useEffect(
@@ -4522,7 +4626,9 @@ export default function App() {
       <TitleBar
         projects={ws.projects}
         openProjects={openProjects}
-        activeId={ws.activeId}
+        activeId={shownActiveId}
+        visiting={visitingTabs}
+        liveElsewhere={liveElsewhere}
         pendingCount={pendingCount}
         collabActive={collabTick >= 0 && (collab.current?.activeCount ?? 0) > 0}
         tabDragId={tabDrag.dragId}
@@ -4534,7 +4640,7 @@ export default function App() {
         notifUrgency={notifBadge.urgency}
         onOpenNotifications={openNotifications}
         onOpenProject={(id) => void openProject(id)}
-        onSelectProject={selectProject}
+        onSelectProject={chooseShownProject}
         onCloseProject={handleCloseProject}
         onHibernateProject={hibernateProject}
         onTogglePinProject={togglePinProject}
@@ -4564,12 +4670,12 @@ export default function App() {
         {/* A project that is asleep and not being woken has no ProjectView at
             all — that is the saving. It's the frost, and a button. */}
         {openProjects
-          .filter((p) => showsWakeScreen(p.id))
+          .filter((p) => showsWakeScreen(p.id) && !liveElsewhere.has(p.id))
           .map((p) => (
             <div
               key={p.id}
               className="project-view"
-              style={{ display: p.id === ws.activeId ? "flex" : "none" }}
+              style={{ display: p.id === shownActiveId ? "flex" : "none" }}
             >
               <HibernationView
                 project={p}
@@ -4586,7 +4692,8 @@ export default function App() {
             <ProjectView
               key={p.id}
               project={p}
-              visible={p.id === ws.activeId}
+              visible={p.id === shownActiveId}
+              allSessions={allMode ? (allPlan.joins.get(p.id) ?? NO_SESSIONS) : undefined}
               restore={waking[p.id]?.snapshot ?? null}
               onRestoreStep={handlersFor(p.id).onRestoreStep}
               onRestored={handlersFor(p.id).onRestored}
@@ -4609,6 +4716,33 @@ export default function App() {
               onPersistVibeSetup={handlersFor(p.id).onPersistVibeSetup}
             />
           ))}
+        {/* "All workspaces": a project asleep here but running elsewhere, and
+            projects only other machines have. Terminals only (AllWorkspacesView). */}
+        {openProjects
+          .filter((p) => liveElsewhere.has(p.id) && showsWakeScreen(p.id))
+          .map((p) => {
+            const sessions = allPlan.joins.get(p.id) ?? NO_SESSIONS;
+            return (
+              <AllWorkspacesView
+                key={`all:asleep:${p.id}`}
+                name={p.name}
+                machines={[...new Set(sessions.map((s) => s.machineName))]}
+                sessions={sessions}
+                visible={p.id === shownActiveId}
+                onWake={() => wakeProject(p.id)}
+              />
+            );
+          })}
+        {allMode &&
+          allPlan.visiting.map((v) => (
+            <AllWorkspacesView
+              key={v.id}
+              name={v.name}
+              machines={v.machines}
+              sessions={v.sessions}
+              visible={v.id === shownActiveId}
+            />
+          ))}
 
         {/* The frost, layered over the project area. Going to sleep it forms
             over the live workspace; waking, it stays put while the workspace
@@ -4624,7 +4758,7 @@ export default function App() {
         )}
         {Object.entries(waking).map(([id, w]) => {
           const project = ws.projects.find((p) => p.id === id);
-          if (!project || id !== ws.activeId) return null;
+          if (!project || id !== shownActiveId) return null;
           return (
             <div key={id} className="hib-layer">
               <HibernationView

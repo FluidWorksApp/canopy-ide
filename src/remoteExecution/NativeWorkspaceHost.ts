@@ -18,6 +18,8 @@ import {remoteDiagnostic} from './remoteDiagnostic';
 import type {ClaudeIdeEvent} from '../claudeIde';
 import {hostUpdateState,type HostCapabilities} from './hostUpdate';
 import {peekWorkspaceList} from './workspaceListCache';
+import {followAppVersion,type HostPackage} from './ownHostUpdate';
+import {isAccountWorkspace} from './accountWorkspace';
 import {HARNESS_READS,harnessCommand,isHarnessCommand,isOutdatedHarnessError} from './harnessCommands';
 import {HOST_OUTDATED_EVENT,hostOutdatedMessage,isRemoteUnsupported,outdatedHostCommand,outdatedNoticeCommand,remoteUnsupportedMessage} from './remoteSupport';
 import {DEFAULT_REMOTE_ROOT,insideRemoteRoot} from './remoteRoot';
@@ -568,6 +570,7 @@ export class NativeWorkspaceHost implements Host {
   private scheduleHostVersionCheck(){if(!this.versionCheck&&this.updateReported!=='required')this.versionCheck=setTimeout(()=>void this.checkHostVersion(),10_000);}
   private async checkHostVersion(){
     if(this.disposed)return;
+    void this.followApp();
     const listed=peekWorkspaceList()?.workspaces.find(w=>w.id===this.connection.workspaceId);
     let capabilities:HostCapabilities|null=null;
     if(!listed?.host){
@@ -577,6 +580,35 @@ export class NativeWorkspaceHost implements Host {
     }
     const state=hostUpdateState(listed??{},capabilities);
     if(state==='available'||state==='required')this.hostUpdate(state,undefined,listed?.release?.revision??null);
+  }
+  /** Your own machine follows this app's version (ownHostUpdate.ts); cloud
+   *  workspaces update through the control plane instead. Once per connection;
+   *  also called for machines reached through All workspaces (environments/live.ts). */
+  private followed=false;
+  async followApp(){
+    if(this.followed||this.disposed||this.readOnly||isAccountWorkspace(this.connection))return;this.followed=true;
+    try{
+      const [pkg,appVersion]=await Promise.all([
+        this.desktop.invoke<HostPackage|null>('canopy_host_package').catch(()=>null),
+        import('@tauri-apps/api/app').then(app=>app.getVersion()).catch(()=>null),
+      ]);
+      await followAppVersion({
+        endpoint:this.connection.endpoint,appVersion,pkg,
+        list:()=>this.client.list(),
+        read:(offset,length)=>this.desktop.invoke<string>('canopy_host_package_read',{offset,length}),
+        native:(command,args)=>this.native(command,args),
+        run:async command=>{
+          const session=await this.call<RemoteSession>('/sessions',{command,kind:'build',requestId:`host-update-${crypto.randomUUID()}`});
+          for(let i=0;i<30&&!this.disposed;i++){
+            await new Promise(resolve=>setTimeout(resolve,1000));
+            const done=(await this.call<RemoteSession[]>('/sessions').catch(()=>[])).find(s=>s.id===session.id);
+            // -1 while it is still starting.
+            if(done&&typeof done.exitCode==='number'&&done.exitCode>=0)return done.exitCode;
+          }
+          return null;
+        },
+      });
+    }catch{/* An unreachable machine is tried again on the next connection. */}
   }
   async listen<T>(event:string,handler:(event:HostEvent<T>)=>void):Promise<UnlistenFn>{
     if(this.disposed)throw Error('Workspace disconnected');

@@ -45,6 +45,9 @@ portal/dist/*
 # on a fresh checkout (cargo test/check in CI never stages it).
 /src-tauri/preview-host/*
 !/src-tauri/preview-host/.gitkeep
+# The app's own canopy-host package, packed by scripts/prepare-canopy-host.mjs.
+/src-tauri/canopy-host/*
+!/src-tauri/canopy-host/.gitkeep
 
 # design-sync: staged scripts, build output, and all sync state/inputs
 /.ds-sync/

@@ -17,6 +17,7 @@ import "@fontsource-variable/jetbrains-mono/index.css";
 // src/skins/pixel.css.
 import "@fontsource/vt323/index.css";
 import "./index.css";
+import { loadGlyphFallback } from "./glyphFallback";
 import { monacoReady } from "./monaco-setup";
 import { applyTheme, getSettings, watchSystemTheme } from "./settings";
 import { ghosttyFailure, preloadTerminalEngine } from "./terminalEngine";
@@ -33,6 +34,10 @@ import {
   selftestConfig,
 } from "./ipc";
 import { setSelftestMode } from "./selftest/mode";
+import { forwardConsole } from "./errorLog";
+
+// On Linux, bundled fonts for the symbols no system font may have (glyphFallback.ts).
+loadGlyphFallback();
 
 // Before first paint, so there's no flash of the wrong palette.
 applyTheme(getSettings().theme, getSettings().customAccent);
@@ -90,6 +95,10 @@ window.addEventListener("error", (e) =>
 window.addEventListener("unhandledrejection", (e) =>
   jsLog("error", `unhandled rejection: ${e.reason}`),
 );
+// Warnings and errors written to the console reach the app's error log too
+// (errors.log): a failure that only ever reached the console left no trace in
+// a release build.
+forwardConsole((level, message) => jsLog(level, message));
 jsLog("info", "webview booting");
 // Replace the prior page's native attachments before any terminal can mount.
 // PTY children survive and keep draining into bounded Rust rings; orphaned

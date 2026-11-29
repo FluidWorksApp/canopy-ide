@@ -5,9 +5,10 @@
 //   link    print the link to paste into the app (Add a workspace › Your own machine)
 //   token   print the bare access token
 //   status  show whether the service is running
+//   update  --from <package.tgz>: replace the installed host (host-self-update.mjs)
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, access, rm } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -15,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { digest, validateConfig } from './policy.mjs';
 import { cgroupEnv, delegateHostCgroup } from './host-cgroup.mjs';
+import { readUpdateStatus, selfUpdate } from './host-self-update.mjs';
 
 const CODE_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PORT = 8787;
@@ -42,6 +44,12 @@ export async function initHost({ home = os.homedir(), projects = path.join(home,
   await writeFile(paths.config, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
   await mkdir(projects, { recursive: true });
   return { ...paths, created: true };
+}
+
+/** This package's version when it is the published canopy-host (a repository checkout reports none). */
+export async function ownVersion(dir = CODE_DIR, read = readFile) {
+  try { const own = JSON.parse(await read(path.join(dir, 'package.json'), 'utf8')); return own.name === 'canopy-host' && typeof own.version === 'string' ? own.version : null; }
+  catch { return null; }
 }
 
 const GIB = 1024 ** 3;
@@ -196,7 +204,7 @@ async function serve() {
   Object.assign(process.env, cgroupEnv(cgroup, statusFile));
   const [{ createGateway }, { ProcessWorkspaces }, { SessionResume }] = await Promise.all([import('./gateway.mjs'), import('./process-workspaces.mjs'), import('./session-resume.mjs')]);
   const workspaces = new ProcessWorkspaces({ secret });
-  const server = createGateway({ config, workspaces, hostName: os.hostname() });
+  const server = createGateway({ config, workspaces, hostName: os.hostname(), hostVersion: await ownVersion(), hostUpdateStatus: () => readUpdateStatus() });
   const resume = process.env.CANOPY_AGENT_RESUME === 'off' ? null : processResume({ config, workspaces, directory: path.join(paths.state, 'session-resume'), SessionResume });
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
   let stopTailnet = () => {}, reopenTimer = null;
@@ -244,6 +252,18 @@ export async function reopenWorkspaces({ config, workspaces, resume, read = file
   return opened;
 }
 
+async function update(argv) {
+  const flag = argv.indexOf('--from');
+  const from = flag >= 0 ? argv[flag + 1] : null;
+  const version = await ownVersion();
+  if (!from || !version) { console.error('Usage: canopy-host update --from <package.tgz> (run from the unpacked package)'); process.exit(2); }
+  const result = await selfUpdate({ from: path.resolve(from), version, serviceUnit, listening, defaultPort: DEFAULT_PORT });
+  // The app unpacks the package to a temporary folder named for this; nothing else is removed.
+  const unpacked = path.dirname(CODE_DIR);
+  if (/^canopy-host-update\.[A-Za-z0-9]+$/.test(path.basename(unpacked))) await rm(unpacked, { recursive: true, force: true });
+  if (!result.ok) { console.error(result.error); process.exit(1); }
+}
+
 /** True when this file is the program being run, also through npx's node_modules/.bin symlink. */
 export function isMain(argv1 = process.argv[1], self = fileURLToPath(import.meta.url)) {
   if (!argv1) return false;
@@ -256,6 +276,7 @@ if (isMain()) {
   else if (command === 'serve') await serve();
   else if (command === 'token') console.log((await readFile(hostPaths().token, 'utf8')).trim());
   else if (command === 'link') printLink((await readFile(hostPaths().token, 'utf8')).trim());
+  else if (command === 'update') await update(argv);
   else if (command === 'status') console.log(run('systemctl', ['--user', 'is-active', 'canopy-host']) ?? 'not installed');
-  else { console.error('Usage: canopy-host [up [--projects <dir>] | link | serve | token | status]'); process.exit(2); }
+  else { console.error('Usage: canopy-host [up [--projects <dir>] | link | serve | token | status | update --from <package.tgz>]'); process.exit(2); }
 }

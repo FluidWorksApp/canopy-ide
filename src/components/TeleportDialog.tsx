@@ -58,13 +58,6 @@ export function TeleportDialog({
       ]}
       body={
         <div className="tp">
-          {blocked && (
-            <ul className="tp-reasons" role="alert">
-              {reasons.map((r) => (
-                <li key={r}>{r}</li>
-              ))}
-            </ul>
-          )}
           <p className="tp-head">BRINGING ALONG</p>
           <ul className="tp-list">
             {items.map((item) => (
@@ -94,6 +87,14 @@ export function TeleportDialog({
               );
             })}
           </ol>
+          {/* Next to the button it disables: a long file list must not scroll it away. */}
+          {blocked && (
+            <ul className="tp-reasons" role="alert">
+              {reasons.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          )}
           {progress?.failed && (
             <p className="tp-error" role="alert">
               {progress.failed}
