@@ -283,7 +283,7 @@ const SAMPLE_MS = 50;
 /** A tick this late means the renderer was busy (opening a terminal can hold
  *  it for half a second), and the replies that arrived meanwhile are queued
  *  behind this very tick. Judged now, a hide answered in 20ms reads as one
- *  unanswered for 500. Such a tick only looks; the next one, 50ms on, judges
+ *  unanswered for 500. Such a tick is skipped; the next one, 50ms on, judges
  *  with the queue drained. A hide that really never lands is still caught. */
 export const STALL_MS = 200;
 export const stalledTick = (previous: number | null, at: number) => previous !== null && at - previous > STALL_MS;
