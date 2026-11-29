@@ -5,6 +5,8 @@ import {
   LIMITS,
   type Sample,
   type Violation,
+  STALL_MS,
+  stalledTick,
 } from "./browserWatchdog";
 
 /** A view doing nothing wrong: on screen, nothing over it, a frame in hand,
@@ -289,5 +291,16 @@ describe("conditionsFor", () => {
     const s = healthy({ occluder: "x" });
     expect(conditionsFor(s, LIMITS)).toEqual(conditionsFor(s, LIMITS));
     expect(conditionsFor(healthy(), LIMITS)).toEqual([]);
+  });
+});
+
+describe("stalledTick", () => {
+  it("lets a tick that came late because the renderer was busy look without judging", () => {
+    // Opening a terminal held the renderer ~550ms in CI: the hide's reply was
+    // queued behind this tick, not missing.
+    expect(stalledTick(1_000, 1_550)).toBe(true);
+    expect(stalledTick(1_000, 1_050)).toBe(false);
+    expect(stalledTick(1_000, 1_000 + STALL_MS)).toBe(false);
+    expect(stalledTick(null, 5_000)).toBe(false);
   });
 });

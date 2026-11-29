@@ -280,6 +280,14 @@ export function createWatchdog(limits: WatchdogLimits = LIMITS): Watchdog {
  *  a rect comparison, and only while a browser view is on screen. */
 const SAMPLE_MS = 50;
 
+/** A tick this late means the renderer was busy (opening a terminal can hold
+ *  it for half a second), and the replies that arrived meanwhile are queued
+ *  behind this very tick. Judged now, a hide answered in 20ms reads as one
+ *  unanswered for 500. Such a tick only looks; the next one, 50ms on, judges
+ *  with the queue drained. A hide that really never lands is still caught. */
+export const STALL_MS = 200;
+export const stalledTick = (previous: number | null, at: number) => previous !== null && at - previous > STALL_MS;
+
 /** Do two rectangles share more than a hairline? A one-pixel touch at an edge
  *  is a rounding artefact, not something painted over the page.
  *
@@ -485,8 +493,12 @@ export function startBrowserWatchdog(force = false): () => void {
     }
   });
 
+  let lastTick: number | null = null;
   const timer = window.setInterval(() => {
     const at = Date.now();
+    const stalled = stalledTick(lastTick, at);
+    lastTick = at;
+    if (stalled) return;
     for (const v of browserViewSnapshots()) {
       const rect = v.hostRect;
       const host = v.host;
