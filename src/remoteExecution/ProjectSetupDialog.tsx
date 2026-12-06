@@ -1,23 +1,26 @@
 import {useEffect,useRef,useState} from 'react';
 import {invoke as tauriInvoke} from '@tauri-apps/api/core';
 import {invoke as hostInvoke} from '../host';
-import {mirrorCandidates,type MirrorCandidate,type MirrorCandidateCategory} from '../ipc';
+import {mirrorCandidates,type MirrorCandidate} from '../ipc';
 import {Button,Checkbox} from '../components/ui';
 import {ensureProjectOnRemote,type MirrorProgress,type MirrorTarget} from './mirror';
 import {MirrorProgressView} from './MirrorSetup';
+import {IgnoredFileTree} from './IgnoredFileTree';
 import {agentFollowUp,leaveSetupFollowUp} from './setupFollowUp';
 import {activeWorkspace} from './workspace';
 
 const local=<T,>(command:string,args?:Record<string,unknown>)=>tauriInvoke<T>(command,args);
 const remote=<T,>(command:string,args?:Record<string,unknown>)=>hostInvoke<T>(command,args);
 
-const GROUPS:{category:MirrorCandidateCategory;title:string}[]=[{category:'secret',title:'Secrets'},{category:'config',title:'Config'},{category:'data',title:'Data'},{category:'other',title:'Other'}];
-const size=(bytes:number)=>bytes<1024?`${bytes} B`:bytes<1048576?`${Math.round(bytes/1024)} KB`:`${(bytes/1048576).toFixed(1)} MB`;
+/** Ticked to begin with: the files a project usually cannot run without. A
+ *  credential waits for the person; anything else (generated output, notes) is
+ *  there to tick, not sent by default. */
+const startsTicked=(f:MirrorCandidate)=>f.category==='config'||f.category==='data';
 
 /** Set up ONE project on the selected workspace, on demand. Lists the
- * git-ignored files on this Mac (names and sizes only) so the person picks
- * which to copy; credential-shaped ones start unchecked. Nothing is sent until
- * the button is pressed. */
+ * git-ignored files on this Mac (names and sizes only), as folders, so the
+ * person picks which to copy; credential-shaped ones are listed apart and start
+ * unchecked. Nothing is sent until the button is pressed. */
 export function ProjectSetupDialog({projectId,projectName,workspaceName,components,disabled=false,onComplete,remoteInvoke,target,root,autoStart=false}:{target?:()=>MirrorTarget|undefined;root?:string;projectId:string;projectName:string;workspaceName:string;components:{componentId:string;label:string}[];disabled?:boolean;onComplete?:(ok:boolean)=>void;
  /** Run workspace commands here instead of on the window's live host: a temporary connection to another workspace (temporaryWorkspace.ts). */
  remoteInvoke?:<T>(command:string,args?:Record<string,unknown>)=>Promise<T>;
@@ -43,7 +46,7 @@ export function ProjectSetupDialog({projectId,projectName,workspaceName,componen
      try{
       const result=await mirrorCandidates(projectId,c.componentId);
       found[c.componentId]=result.files;
-      picked[c.componentId]=result.files.filter(f=>f.category!=='secret').map(f=>f.path);
+      picked[c.componentId]=result.files.filter(startsTicked).map(f=>f.path);
      }catch(e){missing.push(c.label);lastError=String((e as {message?:string})?.message??e);}
     }
     // Every folder failing is an error worth showing; some failing is a note.
@@ -54,7 +57,11 @@ export function ProjectSetupDialog({projectId,projectName,workspaceName,componen
   return ()=>{live=false;};
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[projectId]);
- const toggle=(componentId:string,path:string,on:boolean)=>setChosen(old=>({...old,[componentId]:on?[...(old[componentId]??[]),path]:(old[componentId]??[]).filter(p=>p!==path)}));
+ const toggle=(componentId:string,paths:string[],on:boolean)=>setChosen(old=>{
+  const now=new Set(old[componentId]??[]);
+  for(const path of paths){if(on)now.add(path);else now.delete(path);}
+  return {...old,[componentId]:[...now]};
+ });
  async function start(){
   const controller=new AbortController();abort.current=controller;
   setRunning(true);setError('');setProgress(null);setHandedOff(false);
@@ -80,21 +87,24 @@ export function ProjectSetupDialog({projectId,projectName,workspaceName,componen
  const usable=components.filter(c=>!skipped.includes(c.label));
  const failed=progress?.done&&progress.projects.some(p=>p.state==='failed');
  return <div className="mirror-setup" role="group" aria-label={`Set up ${projectName} on ${workspaceName}`}>
-  <p className="workspace-description">Copy {projectName} to {workspaceName} with your branch and unpushed changes. Tick any ignored files it needs.</p>
+  <p className="workspace-description">Copy {projectName} to {workspaceName} with your branch and unpushed changes. Your git-ignored files stay here unless ticked: settings and data files are ticked to start.</p>
   {skipped.length>0&&<small className="mirror-problem">Skipped, folder missing: {skipped.join(', ')}.</small>}
   {usable.map(c=>{
    const list=files[c.componentId]??[];
+   const secrets=list.filter(f=>f.category==='secret'),rest=list.filter(f=>f.category!=='secret');
+   const picked=chosen[c.componentId]??[];
    return <section key={c.componentId} className="mirror-project">
     <strong>{c.label}</strong>
-    {GROUPS.map(({category,title})=>{
-     const group=list.filter(f=>f.category===category);
-     if(!group.length)return null;
-     return <fieldset key={category} disabled={running}>
-      <legend>{title}</legend>
-      {category==='secret'&&<small className="mirror-problem">Credentials. Copied only if ticked.</small>}
-      {group.map(f=><Checkbox key={f.path} checked={(chosen[c.componentId]??[]).includes(f.path)} onChange={on=>toggle(c.componentId,f.path,on)} label={f.path} hint={size(f.size)}/>)}
-     </fieldset>;
-    })}
+    {scanned&&!list.length&&<small>No ignored files to copy.</small>}
+    {secrets.length>0&&<fieldset disabled={running}>
+     <legend>Credentials</legend>
+     <small className="mirror-problem">Copied only if ticked.</small>
+     <IgnoredFileTree files={secrets} chosen={picked} disabled={running} label="Credential files" onSet={(paths,on)=>toggle(c.componentId,paths,on)}/>
+    </fieldset>}
+    {rest.length>0&&<fieldset disabled={running}>
+     <legend>Ignored files</legend>
+     <IgnoredFileTree files={rest} chosen={picked} disabled={running} onSet={(paths,on)=>toggle(c.componentId,paths,on)}/>
+    </fieldset>}
    </section>;
   })}
   <Checkbox checked={install} disabled={running} onChange={setInstall} label="Install dependencies in the workspace" hint="Runs the project’s package manager for new setups."/>
