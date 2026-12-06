@@ -203,7 +203,7 @@ export const RULE_ENFORCEMENT: Readonly<Record<string, HarnessCapability>> = {
   },
   agy: {
     support: "native",
-    note: "PreToolUse on run_command, the file writers, view_file and read_url_content; denies with decision \"deny\", otherwise defers to Antigravity's own permissions.",
+    note: "PreToolUse on run_command, the file writers, view_file, read_file and read_url_content; denies with decision \"deny\", otherwise defers to Antigravity's own permissions.",
     source: `antigravity.google/docs/hooks (${CHECKED}; auto_approve present in the 1.2.14 binary)`,
   },
   opencode: {

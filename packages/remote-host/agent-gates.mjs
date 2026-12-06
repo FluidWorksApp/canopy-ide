@@ -15,9 +15,9 @@ import {AGENT_TEMPLATES} from './agent-templates.mjs';
 /** The CLIs this module installs, with the binary each ships as. */
 export const GATED_CLIS={cursor:'cursor-agent',grok:'grok',kiro:'kiro-cli',opencode:'opencode',omp:'omp',amp:'amp',agy:'agy'};
 // The matchers, as agents.rs declares them.
-export const CURSOR_GATE_MATCHER='Shell|Write|Read|Delete|WebFetch|MCP';
-export const GATE_TOOLS_ANY_MATCHER='Bash|Edit|Write|MultiEdit|Read|WebFetch|mcp__.*';
-export const AGY_GATE_MATCHER='run_command|write_to_file|replace_file_content|multi_replace_file_content|view_file|read_url_content|.*canopy_vault.*|.*browser_.*';
+export const CURSOR_GATE_MATCHER='Shell|Write|Read|Delete|WebFetch|Fetch|MCP';
+export const GATE_TOOLS_ANY_MATCHER='Bash|Edit|Write|MultiEdit|Read|WebFetch|web_fetch|mcp__.*|.*__.*';
+export const AGY_GATE_MATCHER='run_command|write_to_file|replace_file_content|multi_replace_file_content|write_file|edit_file|delete_file|view_file|read_file|read_url_content|.*canopy_vault.*|.*browser_.*';
 const MARKERS=['agent-events.jsonl','canopy-hook','.canopy/'];
 const AGY_HOOK_EVENTS=['SessionStart','PreToolUse','PostToolUse','PreInvocation','PostInvocation','Stop'];
 

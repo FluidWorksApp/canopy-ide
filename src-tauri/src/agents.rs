@@ -994,6 +994,7 @@ fn hooks_are_ours_in(agent: &str, cfg: &str, home: &str) -> bool {
                         "SessionStart",
                         "UserPromptSubmit",
                         "Stop",
+                        "Interrupt",
                         "SessionEnd",
                         "PostToolUse",
                         "PermissionRequest",
@@ -1004,12 +1005,20 @@ fn hooks_are_ours_in(agent: &str, cfg: &str, home: &str) -> bool {
         "agy" => serde_json::from_str::<serde_json::Value>(&raw)
             .ok()
             .and_then(|v| v.get("canopy").cloned())
-            .is_some_and(|hooks| complete(&hooks, AGY_HOOK_EVENTS)),
+            // The gate's matcher too: an install from before agy's 1.5 tool
+            // names must read as stale so setup rewrites it, or file writes
+            // and reads under the new names never reach the gate.
+            .is_some_and(|hooks| {
+                complete(&hooks, AGY_HOOK_EVENTS)
+                    && hooks["PreToolUse"][0]["matcher"].as_str() == Some(AGY_GATE_MATCHER)
+            }),
         "opencode" => [
             "chat.message",
             "case \"message.updated\"",
             "firstSight(",
-            "file.edited",
+            "idleAt.get(",
+            "event?.properties?.permission",
+            "case \"question.asked\"",
             "tool_input: normalizeToolInput(input?.args)",
             "canopy_signal: \"turn-start\"",
             "canopy_signal: \"turn-progress\"",
@@ -1023,6 +1032,8 @@ fn hooks_are_ours_in(agent: &str, cfg: &str, home: &str) -> bool {
             "before_agent_start",
             "CANOPY_CONTEXT",
             "systemPrompt:",
+            "Array.isArray(prompt)",
+            "return send({ ...base(ctx), hook_event_name: \"Stop\"",
             "agent_end",
             "session_shutdown",
             "event?.toolName",
@@ -1034,6 +1045,8 @@ fn hooks_are_ours_in(agent: &str, cfg: &str, home: &str) -> bool {
         .all(|part| raw.contains(part)),
         "amp" => [
             "event?.thread?.id",
+            "amp?.system?.workspaceRoot",
+            "filePathFromURI",
             "event?.message",
             "canopy_signal: \"turn-progress\"",
             "let pending = Promise.resolve()",
@@ -1315,11 +1328,79 @@ fn hook_commands_point_to_home(agent: &str, cfg: &str, home: &str) -> bool {
 fn hooks_state(agent: &str, cfg: &str, home: &str) -> &'static str {
     if !hooks_are_ours_in(agent, cfg, home) {
         "missing"
-    } else if hook_commands_point_to_home(agent, cfg, home) {
-        "ours"
-    } else {
+    } else if !hook_commands_point_to_home(agent, cfg, home) {
         "stale"
+    } else if agent == "codex" && !codex_untrusted_hooks(cfg).is_empty() {
+        "untrusted"
+    } else {
+        "ours"
     }
+}
+
+/// Codex's event names as its trust keys spell them.
+fn codex_event_key(event: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in event.chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Canopy's Codex hooks that Codex has not been told to trust. Codex skips a
+/// hook until `/hooks` records a `trusted_hash` for it in config.toml under
+/// `[hooks.state."<hooks.json>:<event>:<group>:<hook>"]`, keyed by position,
+/// and runs nothing it skips: an untrusted PreToolUse gate never gates. Only a
+/// missing entry is seen here; a hash gone stale after a rewrite is Codex's to
+/// report, as its hashing is its own.
+fn codex_untrusted_hooks(cfg: &str) -> Vec<String> {
+    let path = std::path::PathBuf::from(cfg)
+        .join(".codex")
+        .join("hooks.json");
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return vec![];
+    };
+    let Ok(file) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return vec![];
+    };
+    let trusted: std::collections::HashSet<String> = std::fs::read_to_string(
+        std::path::PathBuf::from(cfg)
+            .join(".codex")
+            .join("config.toml"),
+    )
+    .ok()
+    .and_then(|s| s.parse::<toml::Table>().ok())
+    .and_then(|t| t.get("hooks")?.get("state")?.as_table().cloned())
+    .map(|state| {
+        state
+            .iter()
+            .filter(|(_, v)| v.get("trusted_hash").is_some())
+            .map(|(k, _)| k.clone())
+            .collect()
+    })
+    .unwrap_or_default();
+    let shown = path.to_string_lossy();
+    let mut untrusted = vec![];
+    if let Some(events) = file.get("hooks").and_then(|v| v.as_object()) {
+        for (event, groups) in events {
+            for (g, group) in groups.as_array().into_iter().flatten().enumerate() {
+                for (h, hook) in group["hooks"].as_array().into_iter().flatten().enumerate() {
+                    let ours = MARKERS.iter().any(|m| hook.to_string().contains(m));
+                    let key = format!("{shown}:{}:{g}:{h}", codex_event_key(event));
+                    if ours && !trusted.contains(&key) {
+                        untrusted.push(event.clone());
+                    }
+                }
+            }
+        }
+    }
+    untrusted
 }
 
 /// Aider has no hook system, but `notifications-command` runs an arbitrary
@@ -1493,6 +1574,10 @@ export const CanopyBridge = async ({ directory }) => {
   // ever goes away. Both see the same message id, and message.updated repeats
   // for one message, so the id is remembered whichever arrives first.
   const promptSeen = new Set()
+  // When each session last went idle. A `!` shell run starts through
+  // message.updated alone and can finish (and go idle) before the fallback
+  // below fires; a turn-start sent after that idle left the tab "working".
+  const idleAt = new Map()
   const firstSight = (id) => {
     if (!id) return true
     if (promptSeen.has(id)) return false
@@ -1528,6 +1613,8 @@ export const CanopyBridge = async ({ directory }) => {
             send({ ...base(event), hook_event_name: "SessionStart" })
             break
           case "session.idle":
+            idleAt.set(sid(event), Date.now())
+            if (idleAt.size > 500) idleAt.delete(idleAt.keys().next().value)
             send({ ...base(event), hook_event_name: "Stop", canopy_signal: "turn-end" })
             break
           case "message.updated": {
@@ -1541,6 +1628,7 @@ export const CanopyBridge = async ({ directory }) => {
             // a beat before sending the text-less fallback.
             setTimeout(() => {
               if (!firstSight(info.id)) return
+              if ((idleAt.get(info.sessionID ?? sid(event)) ?? 0) >= created) return
               send({
                 session_id: info.sessionID ?? sid(event),
                 cwd: directory,
@@ -1564,18 +1652,18 @@ export const CanopyBridge = async ({ directory }) => {
               ...base(event),
               hook_event_name: "Notification",
               canopy_signal: "needs-human-permission",
-              tool_name: event?.properties?.title ?? event?.properties?.type ?? "tool",
+              // 1.19.6: `permission` ("bash", "edit") and `patterns`.
+              tool_name:
+                event?.properties?.permission ?? event?.properties?.title ?? event?.properties?.type ?? "tool",
             })
             break
-          case "file.edited":
-            send({
-              ...base(event),
-              hook_event_name: "PostToolUse",
-              canopy_signal: "turn-progress",
-              tool_name: "Edit",
-              tool_input: { file_path: event?.properties?.file ?? "" },
-            })
+          case "question.asked":
+            // The agent's question tool: it is waiting on the person.
+            send({ ...base(event), hook_event_name: "Notification", canopy_signal: "needs-human" })
             break
+          // No file.edited: its 1.19.6 payload is `{file}` with no session, so
+          // it was dropped anyway, and tool.execute.after already carries the
+          // same edit with its session and args.
         }
       } catch {}
     },
@@ -1717,8 +1805,11 @@ const gate = (obj) => new Promise((resolve) => {
   } catch { resolve(null) }
 })
 
+// Returns the queue, so a handler can hand it back to omp: omp waits for a
+// handler's promise before it exits, and under `omp -p` the last turn-end and
+// session-end were lost when the process left first.
 const send = (obj) => {
-  if (process.env.CANOPY !== "1") return
+  if (process.env.CANOPY !== "1") return pending
   pending = pending.then(() => new Promise((resolve) => {
     try {
       const child = spawn(HELPER, ["--agent", "omp"], { stdio: ["pipe", "ignore", "ignore"] })
@@ -1728,6 +1819,7 @@ const send = (obj) => {
       child.stdin.end(JSON.stringify(obj))
     } catch { resolve() }
   })).catch(() => {})
+  return pending
 }
 
 export default function canopyBridge(pi) {
@@ -1758,16 +1850,20 @@ export default function canopyBridge(pi) {
       model: ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : "",
     })
     if (process.env.CANOPY !== "1") return
+    // omp passes the system prompt as an array of blocks; joining it into a
+    // string put commas between blocks once there was more than one.
+    const prompt = event?.systemPrompt
     return {
-      systemPrompt: `${event?.systemPrompt ?? ""}\n\n${CANOPY_CONTEXT}`,
+      systemPrompt: Array.isArray(prompt)
+        ? [...prompt, CANOPY_CONTEXT]
+        : `${prompt ?? ""}\n\n${CANOPY_CONTEXT}`,
     }
   })
   on("agent_end", (event, ctx) => {
     if (event?.willContinue) {
-      send({ ...base(ctx), hook_event_name: "AgentContinue", canopy_signal: "turn-progress" })
-    } else {
-      send({ ...base(ctx), hook_event_name: "Stop", canopy_signal: "turn-end" })
+      return send({ ...base(ctx), hook_event_name: "AgentContinue", canopy_signal: "turn-progress" })
     }
+    return send({ ...base(ctx), hook_event_name: "Stop", canopy_signal: "turn-end" })
   })
   on("session_shutdown", (_event, ctx) =>
     send({ ...base(ctx), hook_event_name: "SessionEnd", canopy_signal: "session-end" }),
@@ -1895,9 +1991,27 @@ const send = (obj) => {
   })).catch(() => {})
 }
 
+// Amp runs plugins from its plugin folder, so process.cwd() is that folder,
+// not the project, and gate rules (looked up by cwd) never matched. Use the
+// workspace Amp reports (`system.workspaceRoot`, a URI, or null without a
+// workspace), then the shell's own folder.
+const projectDir = (amp) => {
+  const root = amp?.system?.workspaceRoot
+  if (root) {
+    try {
+      const path = amp?.helpers?.filePathFromURI?.(root)
+      if (typeof path === "string" && path) return path
+    } catch {}
+    const text = typeof root === "string" ? root : (root?.fsPath ?? String(root))
+    if (text.startsWith("file://")) return decodeURIComponent(new URL(text).pathname)
+    if (text.startsWith("/")) return text
+  }
+  return process.env.PWD || process.cwd()
+}
+
 export default function canopyBridge(amp) {
   const base = (event) => ({
-    cwd: event?.thread?.workingDirectory ?? process.cwd(),
+    cwd: projectDir(amp),
     agent: "amp",
     session_id:
       event?.thread?.id ?? process.env.AMP_THREAD_ID ?? `amp-pty${process.env.CANOPY_PTY ?? ""}`,
@@ -2132,15 +2246,22 @@ const CODEX_GATE_MATCHER: &str =
 
 /// Cursor's preToolUse tool names (cursor.com/docs/hooks): `Shell`, `Write`,
 /// `Read`, `Delete`, and `MCP:<tool>` for MCP tools (the vault, browsers).
-const CURSOR_GATE_MATCHER: &str = "Shell|Write|Read|Delete|WebFetch|MCP";
+const CURSOR_GATE_MATCHER: &str = "Shell|Write|Read|Delete|WebFetch|Fetch|MCP";
 
 /// Grok matches Claude's tool names onto its own (docs.x.ai/build/features/
-/// hooks), so one matcher covers shell, edits, reads, fetches and MCP tools.
-const GATE_TOOLS_ANY_MATCHER: &str = "Bash|Edit|Write|MultiEdit|Read|WebFetch|mcp__.*";
+/// hooks), so one matcher covers shell, edits, reads and fetches. Its MCP tools
+/// carry no `mcp__` prefix in a hook matcher (grok 1.0.13 docs: matchers test
+/// the real `server__tool` name; the prefix is for permission rules only), and
+/// its fetch tool is `web_fetch`, so both spellings are matched.
+const GATE_TOOLS_ANY_MATCHER: &str =
+    "Bash|Edit|Write|MultiEdit|Read|WebFetch|web_fetch|mcp__.*|.*__.*";
 
 /// Antigravity's own tool names (antigravity.google/docs/hooks): shell, the
-/// three writers, file and URL reads, and Canopy's MCP tools.
-const AGY_GATE_MATCHER: &str = "run_command|write_to_file|replace_file_content|multi_replace_file_content|view_file|read_url_content|.*canopy_vault.*|.*browser_.*";
+/// writers, file and URL reads, and Canopy's MCP tools. agy carries two tool
+/// sets and the model picks which: the 1.2.x `write_to_file` family keyed on
+/// `TargetFile`, and the `write_file` / `edit_file` / `read_file` set keyed on
+/// `Path` that gemini-4 sessions use in 1.5.25.
+const AGY_GATE_MATCHER: &str = "run_command|write_to_file|replace_file_content|multi_replace_file_content|write_file|edit_file|delete_file|view_file|read_file|read_url_content|.*canopy_vault.*|.*browser_.*";
 
 /// Where the hook helper lives once installed. Hooks reference this stable path
 /// rather than the app bundle, so they keep working across upgrades and don't
@@ -3155,15 +3276,42 @@ fn codex_toml_with_canopy(existing: &str, helper: &str) -> Result<Option<String>
         // the user's — `env`, `startup_timeout_ms` and `tool_timeout_sec` are
         // all real codex options, and setup runs on every launch, so replacing
         // the table wholesale deleted them again each time the app started.
-        let extras = lines[start + 1..end].iter().filter(|line| {
-            let key = line.split('=').next().unwrap_or("").trim();
-            !key.is_empty() && key != "command" && key != "args" && key != "env_vars"
-        });
-        let replacement: Vec<String> = wanted
-            .lines()
-            .map(str::to_string)
-            .chain(extras.cloned())
-            .collect();
+        //
+        // A value can span lines (a multi-line `env_vars = [ … ]` array), so a
+        // key's continuation lines go wherever its first line goes. Judging
+        // line by line kept an old multi-line `env_vars`'s items as "extras"
+        // after the new one-line `env_vars`, a TOML error that stopped grok
+        // from starting and that every later run carried forward. Lines left
+        // stranded that way, with no key and outside any value, are dropped,
+        // which also repairs a file an older Canopy broke.
+        let mut extras: Vec<String> = vec![];
+        let mut depth = 0i32;
+        let mut keeping = false;
+        for line in &lines[start + 1..end] {
+            let opens = |l: &str| l.matches('[').count() as i32 - l.matches(']').count() as i32;
+            if depth > 0 {
+                depth += opens(line);
+                if keeping {
+                    extras.push(line.clone());
+                }
+                continue;
+            }
+            let t = line.trim();
+            let Some((key, _)) = t.split_once('=') else {
+                // Blank, a comment, or a stranded continuation line.
+                if t.starts_with('#') {
+                    extras.push(line.clone());
+                }
+                continue;
+            };
+            let key = key.trim();
+            keeping = !matches!(key, "command" | "args" | "env_vars");
+            depth = opens(line).max(0);
+            if keeping {
+                extras.push(line.clone());
+            }
+        }
+        let replacement: Vec<String> = wanted.lines().map(str::to_string).chain(extras).collect();
         if old.trim_end() == replacement.join("\n") {
             return Ok(None);
         }
@@ -3176,6 +3324,16 @@ fn codex_toml_with_canopy(existing: &str, helper: &str) -> Result<Option<String>
     }
     let mut out = lines.join("\n");
     out.push('\n');
+    // Never write a config the CLI can't read: a broken one stops it starting.
+    // An input that was already unreadable outside our section is left for the
+    // user rather than overwritten with a guess.
+    if out.parse::<toml::Table>().is_err() {
+        return Err(
+            "the merged config would not be valid TOML, so it was left unchanged — check the \
+             file for a syntax error outside [mcp_servers.canopy]"
+                .into(),
+        );
+    }
     Ok(Some(out))
 }
 
@@ -3714,8 +3872,8 @@ fn heal_root(
     failed: &mut Vec<String>,
 ) {
     for health in healths {
-        let owned =
-            matches!(health.hooks, "ours" | "stale") || matches!(health.mcp, "ours" | "stale");
+        let owned = matches!(health.hooks, "ours" | "stale" | "untrusted")
+            || matches!(health.mcp, "ours" | "stale");
         // Nothing installed and nothing of ours to maintain — writing a config
         // for a CLI this machine doesn't have is pure noise. Ownership still
         // counts on its own, because PATH detection runs a login shell that a
@@ -3841,10 +3999,12 @@ fn setup_codex_hooks(cfg: &str, home: &str, bridge: &str) -> Result<String, Stri
     // an entry already in place is never moved, and the file is rewritten only
     // when its content would actually change. serde_json is built without
     // `preserve_order`, so the serialized key order is sorted and repeatable.
+    // Interrupt (Codex 0.174): Esc or Ctrl-C mid-turn ends the turn with no Stop.
     for event in [
         "SessionStart",
         "UserPromptSubmit",
         "Stop",
+        "Interrupt",
         "SessionEnd",
         "PostToolUse",
         "PermissionRequest",
@@ -5997,7 +6157,8 @@ mod integration_tests {
             .to_string()
             .contains(&*helper_path_in(h).to_string_lossy()));
         assert_eq!(stop[1]["hooks"][0]["command"], "say done");
-        assert_eq!(hooks_state("codex", h, h), "ours");
+        // Ours and current; nothing here has been trusted through /hooks yet.
+        assert_eq!(hooks_state("codex", h, h), "untrusted");
     }
 
     /// Codex hands a stdio MCP server none of the app's variables, so the
@@ -6032,6 +6193,64 @@ mod integration_tests {
             codex_toml_with_canopy(&out, "/h/.canopy/bin/canopy-hook").unwrap(),
             None
         );
+    }
+
+    /// The shape that stopped grok from starting: a one-line `env_vars`
+    /// followed by the stranded items and closing bracket of an older
+    /// multi-line one. Setup must repair it, keep the user's own keys
+    /// (multi-line ones included), and stay byte-stable afterwards.
+    #[test]
+    fn a_stranded_multi_line_env_vars_is_repaired_not_carried_forward() {
+        let broken = concat!(
+            "[cli]\n",
+            "theme = \"dark\"\n",
+            "[mcp_servers.canopy]\n",
+            "command = \"/h/.canopy/bin/canopy-hook\"\n",
+            "args = [\"--mcp\"]\n",
+            "env_vars = [\"CANOPY_PTY\"]\n",
+            "  \"CANOPY_CTX_PORT\",\n",
+            "  \"CANOPY_CTX_TOKEN\",\n",
+            "]\n",
+            "tool_timeout_sec = 120\n",
+            "enabled_tools = [\n",
+            "  \"canopy_project\",\n",
+            "]\n",
+            "[plugins]\n",
+        );
+        assert!(
+            broken.parse::<toml::Table>().is_err(),
+            "the fixture is the broken file"
+        );
+        let out = codex_toml_with_canopy(broken, "/h/.canopy/bin/canopy-hook")
+            .unwrap()
+            .expect("a broken section is rewritten");
+        let parsed: toml::Table = out.parse().unwrap_or_else(|e| panic!("{e}\n{out}"));
+        let canopy = &parsed["mcp_servers"]["canopy"];
+        assert_eq!(canopy["tool_timeout_sec"].as_integer(), Some(120));
+        assert_eq!(canopy["enabled_tools"].as_array().map(|a| a.len()), Some(1));
+        assert!(canopy["env_vars"].as_array().unwrap().len() > 3);
+        assert_eq!(parsed["cli"]["theme"].as_str(), Some("dark"));
+        assert!(parsed.contains_key("plugins"));
+        assert_eq!(out.matches("env_vars").count(), 1, "{out}");
+        assert_eq!(
+            codex_toml_with_canopy(&out, "/h/.canopy/bin/canopy-hook").unwrap(),
+            None
+        );
+
+        // An older Canopy's own multi-line env_vars is replaced whole.
+        let multi = concat!(
+            "[mcp_servers.canopy]\n",
+            "command = \"/h/.canopy/bin/canopy-hook\"\n",
+            "env_vars = [\n",
+            "  \"CANOPY_PTY\",\n",
+            "]\n",
+        );
+        let out = codex_toml_with_canopy(multi, "/h/.canopy/bin/canopy-hook")
+            .unwrap()
+            .unwrap();
+        out.parse::<toml::Table>()
+            .unwrap_or_else(|e| panic!("{e}\n{out}"));
+        assert_eq!(out.matches("env_vars").count(), 1, "{out}");
     }
 
     /// A section that points somewhere else is not ours to rewrite.
@@ -6318,6 +6537,12 @@ mod integration_tests {
         assert!(src.contains("event?.toolName"));
         assert!(src.contains("canopy_signal: \"turn-start\""));
         assert!(src.contains("canopy_signal: \"turn-end\""));
+        // omp waits for a handler's promise before it exits; under `omp -p` the
+        // last turn-end and session-end were lost when nothing was returned.
+        assert!(src.contains("return pending"));
+        assert!(src.contains("return send({ ...base(ctx), hook_event_name: \"Stop\""));
+        // The system prompt arrives as an array of blocks.
+        assert!(src.contains("Array.isArray(prompt)"));
         assert!(!legacy.exists());
     }
 
@@ -6454,6 +6679,12 @@ mod integration_tests {
         assert!(src.contains("canopy_signal: \"turn-start\""));
         assert!(src.contains("canopy_signal: \"turn-progress\""));
         assert!(src.contains("canopy_signal: \"turn-end\""));
+        // Amp runs plugins from its plugin folder: process.cwd() is not the
+        // project, so gate rules (found by cwd) never applied.
+        assert!(src.contains("amp?.system?.workspaceRoot"));
+        assert!(src.contains("process.env.PWD"));
+        assert!(src.contains("filePathFromURI"));
+        assert!(!src.contains("workingDirectory"));
     }
 
     #[test]
@@ -6475,6 +6706,69 @@ mod integration_tests {
         for flat in ["SessionStart", "PreInvocation", "PostInvocation", "Stop"] {
             assert_eq!(canopy[flat][0]["type"], "command", "{flat}");
             assert!(canopy[flat][0].get("hooks").is_none(), "{flat}");
+        }
+    }
+
+    /// Codex runs a hook only once `/hooks` has trusted it. On the machine this
+    /// was found on, every Canopy hook was trusted except the PreToolUse gate,
+    /// which sat after the user's own hook in that event: the gate never ran.
+    #[test]
+    fn codex_hooks_read_as_untrusted_until_codex_trusts_each_one() {
+        let home = scratch_home("codex-trust");
+        let h = home.to_str().unwrap();
+        setup_agent("codex", h).unwrap();
+        let hooks_path = home.join(".codex/hooks.json");
+        let file = read_json_config(&hooks_path).unwrap();
+        let shown = hooks_path.to_string_lossy().to_string();
+        // Trust every Canopy hook but the gate, the way the live config had it.
+        let mut toml = String::new();
+        for (event, groups) in file["hooks"].as_object().unwrap() {
+            if event == "PreToolUse" {
+                continue;
+            }
+            for (g, _) in groups.as_array().unwrap().iter().enumerate() {
+                toml.push_str(&format!(
+                    "[hooks.state.\"{shown}:{}:{g}:0\"]\ntrusted_hash = \"sha256:abc\"\n",
+                    codex_event_key(event)
+                ));
+            }
+        }
+        let config = home.join(".codex/config.toml");
+        let existing = std::fs::read_to_string(&config).unwrap_or_default();
+        write(&config, &format!("{existing}\n{toml}"));
+        assert_eq!(codex_untrusted_hooks(h), vec!["PreToolUse".to_string()]);
+        assert_eq!(hooks_state("codex", h, h), "untrusted");
+
+        let gate = format!(
+            "{existing}\n{toml}[hooks.state.\"{shown}:pre_tool_use:0:0\"]\ntrusted_hash = \"sha256:def\"\n"
+        );
+        write(&config, &gate);
+        assert!(codex_untrusted_hooks(h).is_empty());
+        assert_eq!(hooks_state("codex", h, h), "ours");
+        assert_eq!(codex_event_key("UserPromptSubmit"), "user_prompt_submit");
+        assert_eq!(codex_event_key("Interrupt"), "interrupt");
+    }
+
+    /// An install written before agy 1.5's `write_file`/`edit_file`/`read_file`
+    /// tools has every event but the old matcher. It must read as not set up,
+    /// so the integration check offers setup and the gate starts seeing them.
+    #[test]
+    fn antigravity_install_with_an_older_gate_matcher_reads_as_stale() {
+        let home = scratch_home("agy-old-matcher");
+        let h = home.to_str().unwrap();
+        setup_agent("agy", h).unwrap();
+        assert!(hooks_are_ours("agy", h));
+        let shared = home.join(".gemini/config/hooks.json");
+        let mut cfg = read_json_config(&shared).unwrap();
+        cfg["canopy"]["PreToolUse"][0]["matcher"] = serde_json::json!(
+            "run_command|write_to_file|replace_file_content|multi_replace_file_content|view_file|read_url_content|.*canopy_vault.*|.*browser_.*"
+        );
+        write(&shared, &serde_json::to_string(&cfg).unwrap());
+        assert!(!hooks_are_ours("agy", h));
+        setup_agent("agy", h).unwrap();
+        assert!(hooks_are_ours("agy", h));
+        for tool in ["write_file", "edit_file", "read_file"] {
+            assert!(AGY_GATE_MATCHER.split('|').any(|m| m == tool), "{tool}");
         }
     }
 
@@ -6859,7 +7153,13 @@ mod integration_tests {
                 "{agent} was not repaired: {:?}",
                 report.repaired
             );
-            assert_eq!(hooks_state(agent, h, h), "ours");
+            // Codex's hooks are current but not yet trusted through /hooks.
+            let want = if agent == "codex" {
+                "untrusted"
+            } else {
+                "ours"
+            };
+            assert_eq!(hooks_state(agent, h, h), want);
         }
         assert_eq!(
             mcp_state("codex", h, h),
@@ -6928,7 +7228,7 @@ mod integration_tests {
         let healed = std::fs::read_to_string(config).unwrap();
         assert!(healed.contains(&current));
         assert!(!healed.contains(old));
-        assert_eq!(hooks_state("codex", h, h), "ours");
+        assert_eq!(hooks_state("codex", h, h), "untrusted");
     }
 
     /// A version bump re-applies owned integrations, because that is when a

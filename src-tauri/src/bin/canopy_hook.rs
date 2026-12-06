@@ -229,11 +229,14 @@ fn gate_deny_output(agent: Option<&str>, reason: &str) -> Option<serde_json::Val
                 "permissionDecisionReason": reason,
             }
         })),
+        // cursor-agent builds the rejection the model sees from `user_message`
+        // alone (its own Claude-output converter puts the reason there), so a
+        // reason only in `agent_message` never reached the model.
         Some("cursor") => Some(serde_json::json!({
             "continue": true,
             "permission": "deny",
             "agent_message": reason,
-            "user_message": "Canopy stopped this tool call — see the card on the agent's terminal.",
+            "user_message": reason,
         })),
         // Kiro blocks on exit code 2 with the reason on stderr, not on stdout;
         // the caller prints this value's `reason` that way (see real_main).
@@ -663,10 +666,27 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
     // with no payload (aider's notifications-command), so we build the event
     // ourselves from the flags and the environment.
     let mut raw = String::new();
-    // A signal with no --event still synthesizes: the flag says everything the
-    // event name would have.
+    // Cursor and Grok send a real payload on stdin even on the hooks Canopy
+    // registers with `--signal`. Throwing it away gave every lifecycle event a
+    // made-up per-terminal session id while gated tool calls carried the real
+    // one (two sessions per terminal, no restore, no edit attribution, and a
+    // Grok subagent's SessionEnd ending the whole terminal). So their payload
+    // is read and the signal is stamped onto it. Aider, which has none, still
+    // gets the synthesized event below.
+    let payload_signal = signal.is_some()
+        && synth_event.is_none()
+        && matches!(agent_override.as_deref(), Some("cursor") | Some("grok"));
+    let signalled = if payload_signal {
+        read_stdin_payload(&mut raw)
+    } else {
+        None
+    };
+    // A signal with no --event (and no payload) still synthesizes: the flag
+    // says everything the event name would have.
     let synth_event = synth_event.or_else(|| signal.as_ref().map(|_| "Notification".to_string()));
-    let mut event: serde_json::Value = if let Some(payload) = argv_payload {
+    let mut event: serde_json::Value = if let Some(payload) = signalled {
+        payload
+    } else if let Some(payload) = argv_payload {
         raw = payload;
         match serde_json::from_str(&raw) {
             Ok(v) => v,
@@ -717,15 +737,28 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    normalize_event(&mut event, agent_override.as_deref().unwrap_or("claude"));
-
-    if event["agent"].as_str() == Some("grok") && event["subagent_type"].is_string() {
+    // Cursor always loads ~/.claude/settings.json as "claude-user" hooks, so
+    // Canopy's Claude hook ran for every Cursor event too and recorded it a
+    // second time, as claude. Cursor's own hooks already carry it; its payload
+    // has `cursor_version`, which Claude never sends.
+    if foreign_hook_run_by_cursor(agent_override.as_deref(), &event) {
         return Ok(());
     }
+
+    normalize_event(&mut event, agent_override.as_deref().unwrap_or("claude"));
 
     let session_id = event["session_id"].as_str().unwrap_or("").to_string();
     let cwd = event["cwd"].as_str().unwrap_or("").to_string();
     let hook_event = event["hook_event_name"].as_str().unwrap_or("").to_string();
+
+    // A Grok subagent's events are not the terminal's: its SessionEnd or Stop
+    // must not end the session the person is watching. Its tool calls are
+    // still gated, though, since grok fails open on a hook that says nothing.
+    let grok_subagent =
+        event["agent"].as_str() == Some("grok") && event["subagent_type"].is_string();
+    if grok_subagent && hook_event != "PreToolUse" {
+        return Ok(());
+    }
 
     // Team rules and the irreversible-action gate. Decided before the bus
     // publish so the verdict rides on the event the app sees — that is how a
@@ -744,9 +777,11 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let task = authenticated_task_identity();
-    publish_to_bus(&raw, &event, task.as_ref());
-    if safe_session_id(&session_id) {
-        let _ = update_digest(&session_id, &cwd, &event, &hook_event, task.as_ref());
+    if !grok_subagent {
+        publish_to_bus(&raw, &event, task.as_ref());
+        if safe_session_id(&session_id) {
+            let _ = update_digest(&session_id, &cwd, &event, &hook_event, task.as_ref());
+        }
     }
 
     // Inside a research session, prose belongs in the entry and nowhere else.
@@ -920,6 +955,31 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// A payload on stdin, if one was piped: `None` for a terminal, an empty or
+/// unreadable stream, or anything but a JSON object. What was read stays in
+/// `raw`, so the bus still gets the CLI's own bytes.
+fn read_stdin_payload(raw: &mut String) -> Option<serde_json::Value> {
+    use std::io::{IsTerminal, Read};
+    if std::io::stdin().is_terminal() {
+        return None;
+    }
+    std::io::stdin().read_to_string(raw).ok()?;
+    let value: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
+    if value.is_object() {
+        Some(value)
+    } else {
+        raw.clear();
+        None
+    }
+}
+
+/// Canopy's Claude hook, run by Cursor: Cursor loads ~/.claude/settings.json
+/// as its own "claude-user" hooks, so without this every Cursor event was
+/// recorded twice, once as claude. Only Cursor's payload has `cursor_version`.
+fn foreign_hook_run_by_cursor(agent: Option<&str>, event: &serde_json::Value) -> bool {
+    matches!(agent, None | Some("claude")) && event.get("cursor_version").is_some()
+}
+
 /// Grok loads Claude's and Cursor's hook files by default, so Canopy's own
 /// `canopy-hook` (bare, `--agent claude` or `--agent cursor`) also runs inside
 /// grok sessions, where it would stamp grok's events as another CLI's and —
@@ -1063,8 +1123,10 @@ fn normalize_event(event: &mut serde_json::Value, agent: &str) {
         }
     }
     if agent == "agy" {
-        // Antigravity 1.1.x uses protojson camelCase, unlike the Claude-shaped
-        // contract every downstream consumer reads.
+        // Antigravity uses protojson camelCase, unlike the Claude-shaped
+        // contract every downstream consumer reads. The event name too: 1.5.25
+        // sends `hookEventName` and no `hook_event_name`, and without this
+        // every agy event arrived nameless and was ignored.
         for (from, to) in [
             ("conversationId", "session_id"),
             ("transcriptPath", "transcript_path"),
@@ -1072,6 +1134,15 @@ fn normalize_event(event: &mut serde_json::Value, agent: &str) {
         ] {
             if let Some(value) = map.get(from).cloned() {
                 map.insert(to.into(), value);
+            }
+        }
+        if map
+            .get("hook_event_name")
+            .and_then(|v| v.as_str())
+            .is_none()
+        {
+            if let Some(value) = map.get("hookEventName").cloned() {
+                map.insert("hook_event_name".into(), value);
             }
         }
         if map.get("cwd").and_then(|v| v.as_str()).is_none() {
@@ -1099,11 +1170,15 @@ fn normalize_event(event: &mut serde_json::Value, agent: &str) {
             .to_string();
         map.insert("agy_event".into(), serde_json::json!(name));
         // Invocation hooks bracket individual model calls, not a human turn.
-        // They prove activity; only Stop proves that the whole loop is idle.
+        // They prove activity; only Stop proves that the whole loop is idle,
+        // and only when agy says so: a Stop with `fullyIdle: false` still has
+        // subagents or background work running.
+        let still_running = map.get("fullyIdle").and_then(|v| v.as_bool()) == Some(false);
         let sig = match name.as_str() {
             "PreToolUse" | "PostToolUse" | "PreInvocation" | "PostInvocation" => {
                 Some("turn-progress")
             }
+            "Stop" if still_running => Some("turn-progress"),
             "Stop" => Some("turn-end"),
             _ => None,
         };
@@ -1115,6 +1190,9 @@ fn normalize_event(event: &mut serde_json::Value, agent: &str) {
     if agent == "codex" && map.get("hook_event_name").is_none() {
         if map.get("type").and_then(|v| v.as_str()) == Some("agent-turn-complete") {
             map.insert("hook_event_name".into(), serde_json::json!("Stop"));
+            // The legacy notify races SessionEnd (it fired 0.4 ms after it in a
+            // live `codex exec`); update_digest keeps an ended session ended.
+            map.insert("canopy_legacy_notify".into(), serde_json::json!(true));
             if let Some(id) = map.get("thread-id").cloned() {
                 map.insert("session_id".into(), id);
             }
@@ -1570,7 +1648,12 @@ fn update_digest(
     // An event that says nothing (compaction, an unrecognised name, or a claim
     // this CLI has no way to make) leaves the prior state standing.
     let prev_state = digest["state"].as_str().unwrap_or("idle").to_string();
-    let decided = declared_state(agent, hook_event, event);
+    let mut decided = declared_state(agent, hook_event, event);
+    // Codex's legacy notify is a turn-end that can land after SessionEnd. It
+    // says nothing new about a session that has already ended.
+    if prev_state == "ended" && event["canopy_legacy_notify"].as_bool() == Some(true) {
+        decided = None;
+    }
     let state = decided
         .map(|(s, _, _)| s.to_string())
         .unwrap_or_else(|| prev_state.clone());
@@ -1793,7 +1876,9 @@ struct EditRecord {
 ///   CodeContent}, replace_file_content {TargetFile, TargetContent,
 ///   ReplacementContent}, multi_replace_file_content {TargetFile,
 ///   ReplacementChunks[]}, edit_file {TargetFile, CodeEdit} (CodeEdit is a
-///   sketch with `{{...}}` elisions, so only its path is kept).
+///   sketch with `{{...}}` elisions, so only its path is kept). And the set
+///   gemini-4 sessions use in 1.5.25, seen on a live run: write_file {Path,
+///   Content} and edit_file {Path, Target, Replacement}.
 ///
 /// Amp, Cursor and Aider edit tools are unverified and fall through to
 /// nothing, which is today's behaviour. Native tools count only on
@@ -1808,6 +1893,13 @@ fn edit_records(agent: &str, event: &serde_json::Value) -> Vec<EditRecord> {
         old,
         new,
     };
+    // Every tool counts only once its edit has happened. A PreToolUse is a
+    // request: the gate may still deny it, and the same edit arrives again on
+    // PostToolUse, so journaling both recorded each edit twice and recorded
+    // edits that never happened.
+    if event["hook_event_name"].as_str() != Some("PostToolUse") {
+        return vec![];
+    }
     match tool {
         "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
             let Some(path) = input["file_path"]
@@ -1834,16 +1926,13 @@ fn edit_records(agent: &str, event: &serde_json::Value) -> Vec<EditRecord> {
         }
         _ => {}
     }
-    if event["hook_event_name"].as_str() != Some("PostToolUse") {
-        return vec![];
-    }
     let first_path = |keys: &[&str]| {
         keys.iter()
             .find_map(|k| input[*k].as_str().filter(|p| !p.is_empty()))
             .map(str::to_string)
     };
     match (agent, tool) {
-        ("codex", "apply_patch") => patch_body(input)
+        ("codex", "apply_patch") | ("opencode", "apply_patch") => patch_body(input)
             .map(|body| apply_patch_records(&body, cwd))
             .unwrap_or_default(),
         ("grok", "search_replace") => first_path(&["file_path", "path", "target_file"])
@@ -1862,6 +1951,21 @@ fn edit_records(agent: &str, event: &serde_json::Value) -> Vec<EditRecord> {
             .map(|p| vec![rec(&p, None, s(&input["content"]))])
             .unwrap_or_default(),
         ("omp", "edit") => {
+            // Hashline, omp 19's default edit mode, sends `{input}` plus `path`
+            // and, for an edit across files, every target in `paths` (seen live
+            // in 19.4.4). The edit text is in hashline form, so only the paths.
+            let many: Vec<&str> = input["paths"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str())
+                        .filter(|p| !p.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if many.len() > 1 || (!many.is_empty() && first_path(&["path"]).is_none()) {
+                return many.into_iter().map(|p| rec(p, None, None)).collect();
+            }
             if let Some(p) = first_path(&["path"]) {
                 if input["edits"].is_array() {
                     // Patch mode: each entry is an op with a diff, not text.
@@ -1894,9 +1998,17 @@ fn edit_records(agent: &str, event: &serde_json::Value) -> Vec<EditRecord> {
                 _ => vec![rec(&p, None, None)],
             })
             .unwrap_or_default(),
-        ("agy", "edit_file") => first_path(&["TargetFile"])
-            .map(|p| vec![rec(&p, None, None)])
+        ("agy", "write_file") => first_path(&["Path", "TargetFile"])
+            .map(|p| vec![rec(&p, None, s(&input["Content"]))])
             .unwrap_or_default(),
+        ("agy", "edit_file") => {
+            if let Some(p) = first_path(&["Path"]) {
+                return vec![rec(&p, s(&input["Target"]), s(&input["Replacement"]))];
+            }
+            first_path(&["TargetFile"])
+                .map(|p| vec![rec(&p, None, None)])
+                .unwrap_or_default()
+        }
         _ => vec![],
     }
 }
@@ -1922,7 +2034,9 @@ fn resolve_edit_path(path: &str, cwd: &str) -> String {
 /// `["apply_patch", "<body>"]`.
 fn patch_body(input: &serde_json::Value) -> Option<String> {
     let is_patch = |s: &str| s.contains("*** Begin Patch");
-    for key in ["command", "input", "patch"] {
+    // `patchText`: OpenCode's apply_patch, which replaces edit/write for any
+    // `gpt-` model (seen live in 1.19.6).
+    for key in ["command", "input", "patch", "patchText"] {
         match &input[key] {
             serde_json::Value::String(s) if is_patch(s) => return Some(s.clone()),
             serde_json::Value::Array(items) => {
@@ -8176,6 +8290,105 @@ mod tests {
         assert_ne!(fnv1a(""), fnv1a("a"));
     }
 
+    /// Cursor runs Canopy's Claude hook too (it loads ~/.claude/settings.json
+    /// as "claude-user" hooks); only its payload carries `cursor_version`.
+    #[test]
+    fn cursor_events_through_the_claude_hook_are_dropped() {
+        let cursor = serde_json::json!({
+            "hook_event_name": "stop", "conversation_id": "c1",
+            "cursor_version": "2026.12.04", "workspace_roots": ["/w"]
+        });
+        assert!(foreign_hook_run_by_cursor(None, &cursor));
+        assert!(foreign_hook_run_by_cursor(Some("claude"), &cursor));
+        assert!(!foreign_hook_run_by_cursor(Some("cursor"), &cursor));
+        let claude = serde_json::json!({ "hook_event_name": "Stop", "session_id": "s" });
+        assert!(!foreign_hook_run_by_cursor(None, &claude));
+    }
+
+    /// cursor-agent shows the model `user_message` only, so the reason goes
+    /// there; a reason only in `agent_message` never reached the model.
+    #[test]
+    fn a_cursor_deny_tells_the_model_why() {
+        let out = gate_deny_output(Some("cursor"), "wait, then run it again").unwrap();
+        assert_eq!(out["permission"], "deny");
+        assert_eq!(out["user_message"], "wait, then run it again");
+        assert_eq!(out["agent_message"], "wait, then run it again");
+    }
+
+    /// The real payload of a Cursor or Grok lifecycle hook, with the signal the
+    /// installer chose stamped on: the real conversation id, not `<agent>-pty`.
+    #[test]
+    fn cursor_and_grok_lifecycle_payloads_keep_their_session() {
+        let mut cursor = serde_json::json!({
+            "hook_event_name": "stop", "conversation_id": "conv-1",
+            "session_id": "conv-1", "workspace_roots": ["/w"], "cursor_version": "x",
+            "canopy_signal": "turn-end"
+        });
+        normalize_event(&mut cursor, "cursor");
+        assert_eq!(cursor["hook_event_name"], "Stop");
+        assert_eq!(cursor["session_id"], "conv-1");
+        assert_eq!(cursor["cwd"], "/w");
+        assert_eq!(
+            declared_state("cursor", "Stop", &cursor),
+            Some(("idle", "turn-boundary", "proven"))
+        );
+        let mut grok = serde_json::json!({
+            "hookEventName": "session_end", "sessionId": "g-1",
+            "subagentType": "explore", "canopy_signal": "session-end"
+        });
+        normalize_event(&mut grok, "grok");
+        assert_eq!(grok["hook_event_name"], "SessionEnd");
+        assert_eq!(grok["session_id"], "g-1");
+        // A subagent's end is dropped by real_main before it reaches a digest.
+        assert!(grok["subagent_type"].is_string());
+    }
+
+    /// Codex 0.174 ends an interrupted turn (Esc, Ctrl-C) with `Interrupt` and
+    /// no Stop. Seen live: Interrupt then SessionEnd, nothing else.
+    #[test]
+    fn codex_interrupt_ends_the_turn() {
+        let mut event = serde_json::json!({
+            "hook_event_name": "Interrupt", "session_id": "s", "turn_id": "t",
+            "cwd": "/w", "model": "gpt-5", "permission_mode": "default"
+        });
+        normalize_event(&mut event, "codex");
+        assert_eq!(event["hook_event_name"], "Interrupt");
+        assert_eq!(
+            declared_state("codex", "Interrupt", &event),
+            Some(("idle", "turn-boundary", "reported"))
+        );
+    }
+
+    /// The legacy notify fired 0.4 ms after SessionEnd in a live `codex exec`,
+    /// and replayed in that order it turned an ended session back to idle.
+    #[test]
+    fn a_late_codex_notify_leaves_an_ended_session_ended() {
+        let session = "codex-late-notify-test-session";
+        let path = format!("{}/.canopy/sessions/{session}.json", home());
+        let _ = std::fs::remove_file(&path);
+        let cwd = std::env::temp_dir().join("canopy-late-notify-test");
+        let _ = std::fs::create_dir_all(&cwd);
+        let cwd = cwd.to_string_lossy().to_string();
+
+        let mut end = serde_json::json!({
+            "hook_event_name": "SessionEnd", "session_id": session, "reason": "other"
+        });
+        normalize_event(&mut end, "codex");
+        update_digest(session, &cwd, &end, "SessionEnd", None).unwrap();
+        let mut notify = serde_json::json!({
+            "type": "agent-turn-complete", "thread-id": session, "turn-id": "t1",
+            "cwd": cwd.clone()
+        });
+        normalize_event(&mut notify, "codex");
+        assert_eq!(notify["hook_event_name"], "Stop");
+        update_digest(session, &cwd, &notify, "Stop", None).unwrap();
+
+        let digest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(digest["state"], "ended");
+        let _ = std::fs::remove_file(&path);
+    }
+
     /// `prompts` is a rotating window, so on a long session the prompt that
     /// started it — the one thing that says why the session exists — was the
     /// first thing dropped. It is retained separately, once, at this same
@@ -9188,6 +9401,28 @@ mod tests {
             ),
             vec![rec("/w/d.go", Some("p"), Some("q"))]
         );
+        // Hashline, as omp 19.4.4 sends it: the edit text plus `path`, and every
+        // file a multi-file edit touches in `paths`.
+        assert_eq!(
+            edit_records(
+                "omp",
+                &ev(
+                    "edit",
+                    serde_json::json!({ "input": "@@ e.ts\n3ab|x", "path": "e.ts", "paths": ["e.ts"] })
+                )
+            ),
+            vec![rec("/w/e.ts", None, None)]
+        );
+        assert_eq!(
+            edit_records(
+                "omp",
+                &ev(
+                    "edit",
+                    serde_json::json!({ "input": "@@ f.ts\n1a|x\n@@ g.ts\n2b|y", "paths": ["f.ts", "/abs/g.ts"] })
+                )
+            ),
+            vec![rec("/w/f.ts", None, None), rec("/abs/g.ts", None, None)]
+        );
         // Hashline input names no path we can read: unknown, so nothing.
         assert!(edit_records(
             "omp",
@@ -9203,7 +9438,7 @@ mod tests {
     fn antigravity_file_tools_are_recognised_from_its_tool_call() {
         let ev = |name: &str, args: serde_json::Value| {
             let mut e = serde_json::json!({
-                "hook_event_name": "PostToolUse", "conversationId": "c-1",
+                "hookEventName": "PostToolUse", "conversationId": "c-1",
                 "workspacePaths": ["/w"], "stepIdx": 4, "modelName": "gemini-3",
                 "toolCall": { "name": name, "args": args },
             });
@@ -9256,6 +9491,32 @@ mod tests {
             ),
             vec![rec("/w/d.go", None, None)]
         );
+        // The 1.5.25 set, as a live gemini-4 session sent it.
+        assert_eq!(
+            edit_records(
+                "agy",
+                &ev(
+                    "write_file",
+                    serde_json::json!({ "Path": "/w/notes.txt", "Content": "alpha\n" })
+                )
+            ),
+            vec![rec("/w/notes.txt", None, Some("alpha\n"))]
+        );
+        assert_eq!(
+            edit_records(
+                "agy",
+                &ev(
+                    "edit_file",
+                    serde_json::json!({ "Path": "/w/notes.txt", "Target": "alpha", "Replacement": "beta" })
+                )
+            ),
+            vec![rec("/w/notes.txt", Some("alpha"), Some("beta"))]
+        );
+        assert!(edit_records(
+            "agy",
+            &ev("read_file", serde_json::json!({ "Path": "/w/notes.txt" }))
+        )
+        .is_empty());
         assert!(edit_records(
             "agy",
             &ev("run_command", serde_json::json!({ "CommandLine": "ls" }))
@@ -9274,12 +9535,28 @@ mod tests {
             vec![rec("/w/a.ts", Some("a"), Some("b"))]
         );
         let multi = serde_json::json!({
+            "hook_event_name": "PostToolUse",
             "tool_name": "MultiEdit",
             "tool_input": { "file_path": "/w/a.ts", "edits": [
                 { "old_string": "1", "new_string": "2" }, { "old_string": "3", "new_string": "4" }
             ] },
         });
         assert_eq!(edit_records("claude", &multi).len(), 2);
+        // A request is not an edit: the gate may still deny it, and the same
+        // edit comes again on PostToolUse.
+        let mut pre = edit.clone();
+        pre["hook_event_name"] = serde_json::json!("PreToolUse");
+        assert!(edit_records("claude", &pre).is_empty());
+        assert!(edit_records("opencode", &pre).is_empty());
+        // OpenCode's apply_patch (gpt- models), from a live 1.19.6 capture.
+        let patch = serde_json::json!({
+            "hook_event_name": "PostToolUse", "cwd": "/w", "tool_name": "apply_patch",
+            "tool_input": { "file_path": "", "patchText":
+                "*** Begin Patch\n*** Update File: /w/a.ts\n@@\n-a\n+b\n*** End Patch" },
+        });
+        let records = edit_records("opencode", &patch);
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].path, "/w/a.ts");
         // Unverified CLIs (Amp, Cursor) keep today's behaviour: nothing.
         for (agent, tool) in [
             ("amp", "edit_file"),
@@ -9908,7 +10185,7 @@ mod tests {
             "workspacePaths": ["/repo"],
             "transcriptPath": "/repo/transcript.jsonl",
             "modelName": "auto",
-            "hook_event_name": "PreInvocation"
+            "hookEventName": "PreInvocation"
         });
         normalize_event(&mut event, "agy");
         assert_eq!(event["session_id"], "agy-1");
@@ -9928,14 +10205,63 @@ mod tests {
         let mut event = serde_json::json!({
             "conversationId": "agy-1",
             "workspacePaths": ["/repo"],
-            "hook_event_name": "Stop"
+            "hookEventName": "Stop",
+            "fullyIdle": true,
+            "terminationReason": "NO_TOOL_CALL"
         });
         normalize_event(&mut event, "agy");
+        assert_eq!(event["hook_event_name"], "Stop");
         assert_eq!(event["canopy_signal"], "turn-end");
         assert_eq!(
             declared_state("agy", "Stop", &event),
             Some(("idle", "turn-boundary", "proven"))
         );
+    }
+
+    #[test]
+    fn antigravity_stop_with_work_still_running_is_not_idle() {
+        // agy fires Stop per execution; `fullyIdle: false` means subagents or
+        // background work are still going, so the tab must not read finished.
+        let mut event = serde_json::json!({
+            "conversationId": "agy-1",
+            "workspacePaths": ["/repo"],
+            "hookEventName": "Stop",
+            "fullyIdle": false
+        });
+        normalize_event(&mut event, "agy");
+        assert_eq!(event["canopy_signal"], "turn-progress");
+        assert_eq!(
+            declared_state("agy", "Stop", &event),
+            Some(("working", "tool-activity", "proven"))
+        );
+    }
+
+    #[test]
+    fn antigravity_1_5_payload_carries_its_event_name_through() {
+        // The shape agy 1.5.25 hands a hook, trimmed: camelCase throughout,
+        // the event name only as `hookEventName`, and `cwd` already present.
+        let mut event = serde_json::json!({
+            "conversationId": "7a22",
+            "rootConversationId": "7a22",
+            "cwd": "/repo",
+            "workspacePaths": ["/repo"],
+            "hookEventName": "PreToolUse",
+            "modelName": "gemini-4-neon-high",
+            "stepIdx": 2,
+            "toolCall": {
+                "id": "call_1",
+                "name": "run_command",
+                "args": { "CommandLine": "echo hi", "WaitMsBeforeAsync": 5000 }
+            }
+        });
+        normalize_event(&mut event, "agy");
+        assert_eq!(event["hook_event_name"], "PreToolUse");
+        assert_eq!(event["agy_event"], "PreToolUse");
+        assert_eq!(event["session_id"], "7a22");
+        assert_eq!(event["cwd"], "/repo");
+        assert_eq!(event["tool_name"], "run_command");
+        assert_eq!(event["tool_input"]["CommandLine"], "echo hi");
+        assert_eq!(event["canopy_signal"], "turn-progress");
     }
 
     #[test]

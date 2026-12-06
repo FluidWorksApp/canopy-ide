@@ -512,6 +512,8 @@ pub fn reads_untrusted(tool: &str) -> bool {
         || t.contains("puppeteer")
         || t.contains("fetch_url")
         || t == "read_url_content"
+        // Cursor's fetch tool is plain `Fetch` (cursor-agent 2026.12.04).
+        || t == "fetch"
         || t == "read_web_page"
         // Text from a tracker or a pull request: whoever filed the issue or
         // left the comment wrote it.
@@ -870,7 +872,8 @@ const READ_TOOLS: &[&str] = &[
     "fs_read",
 ];
 /// The keys a CLI puts a path under: Claude/Codex/Grok `file_path`, OpenCode
-/// `filePath`, Amp/omp/Cursor `path`, Antigravity `TargetFile`/`AbsolutePath`.
+/// `filePath`, Amp/omp/Cursor `path`, Antigravity `TargetFile`/`AbsolutePath`
+/// (1.2.x tools) and `Path` (1.5.x `write_file`/`edit_file`/`read_file`).
 const PATH_KEYS: &[&str] = &[
     "file_path",
     "notebook_path",
@@ -878,6 +881,7 @@ const PATH_KEYS: &[&str] = &[
     "filePath",
     "TargetFile",
     "AbsolutePath",
+    "Path",
     "target_file",
 ];
 
@@ -927,9 +931,27 @@ pub fn action_from_event(
             .iter()
             .find_map(|k| input[*k].as_str().filter(|p| !p.is_empty()))
     };
+    // omp's hashline edits name every file they touch in `paths` (19.4.4); a
+    // multi-file edit carries no single `path`, so without this it went
+    // through every path rule unseen.
+    let listed: Vec<&str> = input["paths"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str())
+                .filter(|p| !p.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
     if tool_in(WRITE_TOOLS, tool) {
         if let Some(p) = first_path() {
             a.writes.push(abs(p, cwd));
+        }
+        for p in &listed {
+            let p = abs(p, cwd);
+            if !a.writes.contains(&p) {
+                a.writes.push(p);
+            }
         }
     }
     // A patch carried in a shell call is an edit, not a command: its text (a
@@ -3873,6 +3895,31 @@ mod tests {
         assert_eq!(batched.reads, vec![PathBuf::from("/x/.env")]);
     }
 
+    /// omp's hashline edit names each file it touches in `paths`; one that
+    /// spans files has no single `path`, and every listed file must meet the
+    /// path rules.
+    #[test]
+    fn an_omp_edit_across_files_checks_every_file() {
+        let cwd = Path::new("/w");
+        let act = action_from_event(
+            "edit",
+            &serde_json::json!({"input": "@@ a.rs\n1a|x", "paths": ["a.rs", "/x/.env"]}),
+            cwd,
+            vec![],
+        );
+        assert_eq!(
+            act.writes,
+            vec![PathBuf::from("/w/a.rs"), PathBuf::from("/x/.env")]
+        );
+        let single = action_from_event(
+            "edit",
+            &serde_json::json!({"input": "@@ a.rs\n1a|x", "path": "a.rs", "paths": ["a.rs"]}),
+            cwd,
+            vec![],
+        );
+        assert_eq!(single.writes, vec![PathBuf::from("/w/a.rs")]);
+    }
+
     #[test]
     fn every_cli_s_tool_shape_becomes_one_action() {
         let cwd = Path::new("/w");
@@ -3913,6 +3960,15 @@ mod tests {
             ("search_replace", serde_json::json!({"file_path": "a.rs"})),
             ("Delete", serde_json::json!({"path": "a.rs"})),
             ("Edit", serde_json::json!({"filePath": "a.rs"})),
+            // Antigravity 1.5.25's set, keyed on a capitalised `Path`.
+            (
+                "write_file",
+                serde_json::json!({"Path": "/w/a.rs", "Content": "x"}),
+            ),
+            (
+                "edit_file",
+                serde_json::json!({"Path": "/w/a.rs", "Target": "x"}),
+            ),
         ] {
             assert_eq!(
                 act(tool, input).writes,
@@ -3923,6 +3979,10 @@ mod tests {
         // Reads and fetches.
         assert_eq!(
             act("view_file", serde_json::json!({"AbsolutePath": "/w/.env"})).reads,
+            vec![PathBuf::from("/w/.env")]
+        );
+        assert_eq!(
+            act("read_file", serde_json::json!({"Path": "/w/.env"})).reads,
             vec![PathBuf::from("/w/.env")]
         );
         assert_eq!(
