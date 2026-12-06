@@ -22,16 +22,32 @@ export {
   type StoredDefaultLens,
 } from "./lensMigration";
 
-/** The lens this project shows. A project that has never chosen (no `vibe`)
- *  takes `fallback` — the onboarding default — exactly as adoptDefaultProjectLens
- *  would on load. */
-export function projectLens(
+/** Whether the builder lens can be shown at all. It is switched off: every
+ *  project opens in the engineer lens, and nothing in the app offers a way to
+ *  switch. The stored `vibe.enabled` bit is left as it was, so turning this
+ *  back on restores each project's last lens with nothing lost. */
+export const BUILDER_LENS_AVAILABLE = false;
+
+/** The lens this project has stored. A project that has never chosen (no
+ *  `vibe`) takes `fallback` — the onboarding default — exactly as
+ *  adoptDefaultProjectLens would on load. */
+export function storedProjectLens(
   project: Pick<Project, "vibe"> | null | undefined,
   fallback: ProjectLens = "engineer",
 ): ProjectLens {
   const vibe = project?.vibe as { enabled?: unknown } | undefined;
   if (!vibe) return fallback;
   return vibe.enabled === true ? "builder" : "engineer";
+}
+
+/** The lens this project shows: its stored lens, or always the engineer lens
+ *  while the builder lens is switched off. */
+export function projectLens(
+  project: Pick<Project, "vibe"> | null | undefined,
+  fallback: ProjectLens = "engineer",
+): ProjectLens {
+  if (!BUILDER_LENS_AVAILABLE) return "engineer";
+  return storedProjectLens(project, fallback);
 }
 
 /** The initial `vibe` block for a new project under `lens`. */
@@ -45,7 +61,7 @@ export function initialLensConfig(lens: ProjectLens): VibeConfig {
  *  lens openable in the other with nothing lost. Returns the same object when
  *  the lens is already `lens`, so callers can skip a save. */
 export function withProjectLens<P extends Pick<Project, "vibe">>(project: P, lens: ProjectLens): P {
-  if (project.vibe && projectLens(project) === lens) return project;
+  if (project.vibe && storedProjectLens(project) === lens) return project;
   return {
     ...project,
     vibe: project.vibe
@@ -59,7 +75,7 @@ export function otherLens(lens: ProjectLens): ProjectLens {
 }
 
 export function toggleProjectLens<P extends Pick<Project, "vibe">>(project: P): P {
-  return withProjectLens(project, otherLens(projectLens(project)));
+  return withProjectLens(project, otherLens(storedProjectLens(project)));
 }
 
 /** Person-facing name, used by the title-bar switch and notices. */
@@ -70,6 +86,7 @@ export function lensLabel(lens: ProjectLens): string {
 /** The lens a brand-new (or never-switched) project opens in: the onboarding
  *  choice, read through the migration above. */
 export function defaultLens(): ProjectLens {
+  if (!BUILDER_LENS_AVAILABLE) return "engineer";
   return lensFromStoredDefault(getSettings().defaultProjectLens);
 }
 

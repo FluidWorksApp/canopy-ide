@@ -103,17 +103,16 @@ describe("Onboarding", () => {
     render(<Onboarding onClose={vi.fn()} onCreateProject={vi.fn()} />);
     await go(user, 3, /Make it yours/);
 
-    expect(screen.getByRole("radio", { name: "I'm an engineer" })).toBeChecked();
-    await user.click(screen.getByRole("radio", { name: "I build with AI" }));
+    // The builder lens is switched off, so there is no "How you work" choice.
+    expect(screen.queryByRole("radiogroup", { name: "How you work" })).toBeNull();
     await user.click(screen.getByRole("radio", { name: "VS Code" }));
     await user.click(within(screen.getByRole("radiogroup", { name: "Look" })).getByRole("radio", { name: "Daylight" }));
 
-    expect(getSettings()).toMatchObject({ defaultProjectLens: "build", keymapProfile: "vscode", theme: "daylight" });
+    expect(getSettings()).toMatchObject({ keymapProfile: "vscode", theme: "daylight" });
     expect(document.documentElement.dataset.theme).toBe("daylight");
 
     await user.click(screen.getByRole("button", { name: "Back" }));
     await user.click(screen.getByRole("button", { name: /Continue/ }));
-    expect(screen.getByRole("radio", { name: "I build with AI" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "VS Code" })).toBeChecked();
   });
 
@@ -122,9 +121,13 @@ describe("Onboarding", () => {
     render(<Onboarding onClose={vi.fn()} onCreateProject={vi.fn()} />);
     await go(user, 3, /Make it yours/);
 
-    screen.getByRole("radio", { name: "I'm an engineer" }).focus();
-    await user.keyboard("{ArrowUp}");
-    expect(getSettings().defaultProjectLens).toBe("build");
+    const before = getSettings().keymapProfile;
+    within(screen.getByRole("radiogroup", { name: "Shortcut profile" }))
+      .getAllByRole("radio")
+      .find((radio) => (radio as HTMLInputElement).checked)!
+      .focus();
+    await user.keyboard("{ArrowDown}");
+    expect(getSettings().keymapProfile).not.toBe(before);
     await user.keyboard("{Enter}");
     expect(screen.getByRole("heading", { name: "Permissions" })).toBeInTheDocument();
   });

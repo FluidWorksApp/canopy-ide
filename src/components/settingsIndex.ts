@@ -38,7 +38,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { tab: "sessions", name: "Prototype session cap", desc: "Cap for Build projects. Empty for none.", keywords: ["cost", "spend", "limit", "budget"] },
   { tab: "sessions", name: "At the budget", desc: "What happens when a session hits its budget.", keywords: ["cost", "spend", "limit", "stop", "pause"] },
   { tab: "sessions", name: "Spend & outcomes", desc: "Track outcomes locally.", keywords: ["cost", "spending", "money", "report", "usage"] },
-  { tab: "brain", name: "Builder lens summaries", desc: "Explain each saved step in plain words." },
   { tab: "agents", name: "Claude Code editor link", desc: "Let Claude Code use Canopy as its IDE." },
   { tab: "agents", name: "Turn rollback", desc: "Snapshot each turn so it can be undone.", keywords: ["undo", "revert", "checkpoint"] },
   { tab: "agents", name: "Session documents", desc: "View a session as a document." },

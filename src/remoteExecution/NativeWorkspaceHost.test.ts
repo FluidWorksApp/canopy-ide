@@ -98,6 +98,24 @@ it('forwards a workspace server and answers each tunnel attempt with a fresh tic
  expect(JSON.parse(fetcher.mock.calls.at(-1)![1].body as string).stream).toBe('/forward');
  host.dispose();expect(desktop.invoke).toHaveBeenCalledWith('workspace_forward_close',{key});
 });
+it('carries a device port on its own local port, offered to no page and starting no server forwarding',async()=>{
+ const {host,desktop,fetcher}=setup();let ask:((event:{payload:{key:string}})=>void)|undefined;
+ vi.mocked(desktop.listen).mockImplementation(async(event:string,handler:unknown)=>{if(event==='workspace-forward:ticket')ask=handler as typeof ask;return ()=>{};});
+ vi.mocked(desktop.invoke).mockImplementation(async(command:string)=>(command==='workspace_forward_open'?52011:undefined) as never);
+ fetcher.mockImplementation(async()=>({ok:true,json:async()=>({ticket:'one-use'})}));
+ expect(await host.forwardDevicePort(5555,52011)).toBe(52011);
+ const open=vi.mocked(desktop.invoke).mock.calls.find(([command])=>command==='workspace_forward_open')!;
+ expect(open[1]).toMatchObject({port:5555,local:52011});
+ expect(desktop.invoke).not.toHaveBeenCalledWith('preview_allow_ports',expect.anything());
+ expect(host.forwardedLoopbackPorts()).toEqual([]);
+ // Its tunnel still gets fresh tickets.
+ ask!({payload:{key:(open[1] as {key:string}).key}});
+ await vi.waitFor(()=>expect(desktop.invoke).toHaveBeenCalledWith('workspace_forward_ticket',expect.objectContaining({url:expect.stringContaining('ticket=one-use')})));
+ // Detected dev servers are forwarded only once a preview asked for the tunnel.
+ (host as unknown as {forwardDetected:(stats:unknown)=>void}).forwardDetected([{ports:[3000]}]);
+ expect(vi.mocked(desktop.invoke).mock.calls.filter(([command])=>command==='workspace_forward_open')).toHaveLength(1);
+ host.dispose();
+});
 it('allows only ports that kept their number on this computer',async()=>{
  const {host,desktop}=setup();
  vi.mocked(desktop.listen).mockResolvedValue(()=>{});

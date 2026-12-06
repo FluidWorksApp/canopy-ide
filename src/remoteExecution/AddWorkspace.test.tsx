@@ -14,8 +14,9 @@ afterEach(() => { cleanup(); mocks.list.mockReset(); });
 
 function machineTab(onOpen = vi.fn().mockResolvedValue(undefined)) {
   render(<AddWorkspace onCancel={() => {}} onCreated={() => {}} onOpen={onOpen}/>);
-  expect(screen.getByText('cloud form')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('radio', { name: 'Your own machine' }));
+  // Canopy cloud is hidden: the dialog opens straight on your own machine.
+  expect(screen.queryByText('cloud form')).toBeNull();
+  expect(screen.queryByRole('radio', { name: 'Canopy cloud' })).toBeNull();
   const field = screen.getByLabelText('Paste the link it prints') as HTMLInputElement;
   return { onOpen, field };
 }

@@ -78,7 +78,7 @@ export async function connectedMachines(): Promise<ConnectedMachine[]> {
   for (const [env, pending] of open) {
     const ws = await pending.catch(() => undefined);
     if (!ws?.host) continue;
-    out.push({ env, name: ws.workspaceName, host: ws.host, readOnly: ws.readOnly, invoke: ws.invoke });
+    out.push({ env, name: ws.workspaceName, host: ws.host, readOnly: ws.readOnly, invoke: ws.invoke, ...(ws.root ? { root: ws.root } : {}) });
   }
   return out;
 }

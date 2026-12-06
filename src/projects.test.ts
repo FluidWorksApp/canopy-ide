@@ -56,11 +56,11 @@ describe("default project lens adoption", () => {
     components: [{ id: "cmp", label: "app", path: "/repo" }],
   });
 
-  it("adopts the onboarding choice once for an uninitialized project", () => {
+  it("starts an uninitialized project in the engineer lens while the builder lens is off", () => {
     updateSettings({ defaultProjectLens: "build" });
     expect(adoptDefaultProjectLens(legacy()).vibe).toEqual({
       version: 1,
-      enabled: true,
+      enabled: false,
     });
   });
 

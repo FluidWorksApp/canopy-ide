@@ -79,6 +79,13 @@ interface DeviceViewProps {
   onFloat?: (device: { serial: string; label: string }) => void;
 }
 
+/** What to call an attached Android device: its machine's label when another
+ *  machine lent it (the serial is then only a local tunnel port). */
+const androidName = (devices: ipc.AndroidDevice[], serial: string) => {
+  const device = devices.find((d) => d.serial === serial);
+  return device?.label || device?.model || serial;
+};
+
 export default function DeviceView({
   serial,
   platform = "android",
@@ -603,10 +610,15 @@ export default function DeviceView({
                         }
                       >
                         <span className="device-row-name">
-                          {d.model || d.serial}
+                          {d.label || d.model || d.serial}
                         </span>
                         <span className="device-row-sub">
-                          {d.emulator ? "emulator" : "connected device"} ·{" "}
+                          {d.emulator
+                            ? "emulator"
+                            : d.label
+                              ? "on another machine"
+                              : "connected device"}{" "}
+                          ·{" "}
                           {d.serial}
                         </span>
                       </button>
@@ -688,7 +700,7 @@ export default function DeviceView({
                   {notReady.map((d) => (
                     <li key={d.serial} className="device-row device-row-dead">
                       <span className="device-row-name">
-                        {d.model || d.serial}
+                        {d.label || d.model || d.serial}
                       </span>
                       <span className="device-row-sub">
                         {d.state === "unauthorized"
@@ -735,7 +747,7 @@ export default function DeviceView({
         >
           {platform === "ios"
             ? simulators.find((d) => d.id === serial)?.name || serial
-            : devices.find((d) => d.serial === serial)?.model || serial}
+            : androidName(devices, serial)}
         </span>
         <Button size="sm" onClick={() => onPatch({ serial: "" })}>
           Change device
@@ -748,7 +760,7 @@ export default function DeviceView({
               onFloat({
                 serial,
                 label:
-                  devices.find((d) => d.serial === serial)?.model || serial,
+                  androidName(devices, serial),
               })
             }
           >
@@ -805,7 +817,7 @@ export default function DeviceView({
               deviceName={
                 platform === "ios"
                   ? simulators.find((d) => d.id === serial)?.name
-                  : devices.find((d) => d.serial === serial)?.model || serial
+                  : androidName(devices, serial)
               }
               visible={visible}
               access={access}

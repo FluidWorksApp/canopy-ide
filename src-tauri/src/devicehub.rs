@@ -659,16 +659,16 @@ fn real_camera_help(
 }
 
 #[derive(Debug)]
-enum RunFailure {
+pub(crate) enum RunFailure {
     Spawn(String),
     TimedOut,
 }
 
 /// What a bounded, deadline-limited run produced.
-struct RunOutput {
-    status: std::process::ExitStatus,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
+pub(crate) struct RunOutput {
+    pub(crate) status: std::process::ExitStatus,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: Vec<u8>,
 }
 
 /// Each stream is cut at this many bytes: npm and `emulator -help` stay far
@@ -677,7 +677,7 @@ const RUN_STREAM_MAX: usize = 1024 * 1024;
 
 /// Run `cmd`, reading both streams through the bounded drain the rest of the
 /// app uses, and kill it when `timeout` passes.
-fn run_with_timeout(
+pub(crate) fn run_with_timeout(
     mut cmd: std::process::Command,
     timeout: Duration,
 ) -> Result<RunOutput, RunFailure> {
@@ -1610,7 +1610,16 @@ impl DeviceHubManager {
         } else {
             None
         };
-        Ok(merge_listing(hub, android_available, avds))
+        let mut listing = merge_listing(hub, android_available, avds);
+        // A device another machine lent this one is named for that machine.
+        for device in &mut listing.devices {
+            if device.platform == DevicePlatform::Android {
+                if let Some(label) = crate::android::remote_label(&device.id) {
+                    device.name = label;
+                }
+            }
+        }
+        Ok(listing)
     }
 
     async fn post_action(
