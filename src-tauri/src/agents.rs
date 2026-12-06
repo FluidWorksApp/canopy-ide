@@ -1016,7 +1016,9 @@ fn hooks_are_ours_in(agent: &str, cfg: &str, home: &str) -> bool {
             "chat.message",
             "case \"message.updated\"",
             "firstSight(",
-            "file.edited",
+            "idleAt.get(",
+            "event?.properties?.permission",
+            "case \"question.asked\"",
             "tool_input: normalizeToolInput(input?.args)",
             "canopy_signal: \"turn-start\"",
             "canopy_signal: \"turn-progress\"",
@@ -1030,6 +1032,8 @@ fn hooks_are_ours_in(agent: &str, cfg: &str, home: &str) -> bool {
             "before_agent_start",
             "CANOPY_CONTEXT",
             "systemPrompt:",
+            "Array.isArray(prompt)",
+            "return send({ ...base(ctx), hook_event_name: \"Stop\"",
             "agent_end",
             "session_shutdown",
             "event?.toolName",
@@ -1041,6 +1045,7 @@ fn hooks_are_ours_in(agent: &str, cfg: &str, home: &str) -> bool {
         .all(|part| raw.contains(part)),
         "amp" => [
             "event?.thread?.id",
+            "amp?.system?.workspaceRoot",
             "event?.message",
             "canopy_signal: \"turn-progress\"",
             "let pending = Promise.resolve()",
@@ -1568,6 +1573,10 @@ export const CanopyBridge = async ({ directory }) => {
   // ever goes away. Both see the same message id, and message.updated repeats
   // for one message, so the id is remembered whichever arrives first.
   const promptSeen = new Set()
+  // When each session last went idle. A `!` shell run starts through
+  // message.updated alone and can finish (and go idle) before the fallback
+  // below fires; a turn-start sent after that idle left the tab "working".
+  const idleAt = new Map()
   const firstSight = (id) => {
     if (!id) return true
     if (promptSeen.has(id)) return false
@@ -1603,6 +1612,8 @@ export const CanopyBridge = async ({ directory }) => {
             send({ ...base(event), hook_event_name: "SessionStart" })
             break
           case "session.idle":
+            idleAt.set(sid(event), Date.now())
+            if (idleAt.size > 500) idleAt.delete(idleAt.keys().next().value)
             send({ ...base(event), hook_event_name: "Stop", canopy_signal: "turn-end" })
             break
           case "message.updated": {
@@ -1616,6 +1627,7 @@ export const CanopyBridge = async ({ directory }) => {
             // a beat before sending the text-less fallback.
             setTimeout(() => {
               if (!firstSight(info.id)) return
+              if ((idleAt.get(info.sessionID ?? sid(event)) ?? 0) >= created) return
               send({
                 session_id: info.sessionID ?? sid(event),
                 cwd: directory,
@@ -1639,18 +1651,18 @@ export const CanopyBridge = async ({ directory }) => {
               ...base(event),
               hook_event_name: "Notification",
               canopy_signal: "needs-human-permission",
-              tool_name: event?.properties?.title ?? event?.properties?.type ?? "tool",
+              // 1.19.6: `permission` ("bash", "edit") and `patterns`.
+              tool_name:
+                event?.properties?.permission ?? event?.properties?.title ?? event?.properties?.type ?? "tool",
             })
             break
-          case "file.edited":
-            send({
-              ...base(event),
-              hook_event_name: "PostToolUse",
-              canopy_signal: "turn-progress",
-              tool_name: "Edit",
-              tool_input: { file_path: event?.properties?.file ?? "" },
-            })
+          case "question.asked":
+            // The agent's question tool: it is waiting on the person.
+            send({ ...base(event), hook_event_name: "Notification", canopy_signal: "needs-human" })
             break
+          // No file.edited: its 1.19.6 payload is `{file}` with no session, so
+          // it was dropped anyway, and tool.execute.after already carries the
+          // same edit with its session and args.
         }
       } catch {}
     },
@@ -1792,8 +1804,11 @@ const gate = (obj) => new Promise((resolve) => {
   } catch { resolve(null) }
 })
 
+// Returns the queue, so a handler can hand it back to omp: omp waits for a
+// handler's promise before it exits, and under `omp -p` the last turn-end and
+// session-end were lost when the process left first.
 const send = (obj) => {
-  if (process.env.CANOPY !== "1") return
+  if (process.env.CANOPY !== "1") return pending
   pending = pending.then(() => new Promise((resolve) => {
     try {
       const child = spawn(HELPER, ["--agent", "omp"], { stdio: ["pipe", "ignore", "ignore"] })
@@ -1803,6 +1818,7 @@ const send = (obj) => {
       child.stdin.end(JSON.stringify(obj))
     } catch { resolve() }
   })).catch(() => {})
+  return pending
 }
 
 export default function canopyBridge(pi) {
@@ -1833,16 +1849,20 @@ export default function canopyBridge(pi) {
       model: ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : "",
     })
     if (process.env.CANOPY !== "1") return
+    // omp passes the system prompt as an array of blocks; joining it into a
+    // string put commas between blocks once there was more than one.
+    const prompt = event?.systemPrompt
     return {
-      systemPrompt: `${event?.systemPrompt ?? ""}\n\n${CANOPY_CONTEXT}`,
+      systemPrompt: Array.isArray(prompt)
+        ? [...prompt, CANOPY_CONTEXT]
+        : `${prompt ?? ""}\n\n${CANOPY_CONTEXT}`,
     }
   })
   on("agent_end", (event, ctx) => {
     if (event?.willContinue) {
-      send({ ...base(ctx), hook_event_name: "AgentContinue", canopy_signal: "turn-progress" })
-    } else {
-      send({ ...base(ctx), hook_event_name: "Stop", canopy_signal: "turn-end" })
+      return send({ ...base(ctx), hook_event_name: "AgentContinue", canopy_signal: "turn-progress" })
     }
+    return send({ ...base(ctx), hook_event_name: "Stop", canopy_signal: "turn-end" })
   })
   on("session_shutdown", (_event, ctx) =>
     send({ ...base(ctx), hook_event_name: "SessionEnd", canopy_signal: "session-end" }),
@@ -1970,9 +1990,20 @@ const send = (obj) => {
   })).catch(() => {})
 }
 
+// Amp runs plugins from its plugin folder, so process.cwd() is that folder,
+// not the project, and gate rules (looked up by cwd) never matched. Use the
+// workspace Amp reports, then the shell's own folder.
+const projectDir = (amp, event) => {
+  const named = [event?.thread?.workingDirectory, amp?.system?.workspaceRoot, process.env.PWD]
+  for (const dir of named) {
+    if (typeof dir === "string" && dir) return dir.startsWith("file://") ? decodeURIComponent(dir.slice(7)) : dir
+  }
+  return process.cwd()
+}
+
 export default function canopyBridge(amp) {
   const base = (event) => ({
-    cwd: event?.thread?.workingDirectory ?? process.cwd(),
+    cwd: projectDir(amp, event),
     agent: "amp",
     session_id:
       event?.thread?.id ?? process.env.AMP_THREAD_ID ?? `amp-pty${process.env.CANOPY_PTY ?? ""}`,
@@ -6498,6 +6529,12 @@ mod integration_tests {
         assert!(src.contains("event?.toolName"));
         assert!(src.contains("canopy_signal: \"turn-start\""));
         assert!(src.contains("canopy_signal: \"turn-end\""));
+        // omp waits for a handler's promise before it exits; under `omp -p` the
+        // last turn-end and session-end were lost when nothing was returned.
+        assert!(src.contains("return pending"));
+        assert!(src.contains("return send({ ...base(ctx), hook_event_name: \"Stop\""));
+        // The system prompt arrives as an array of blocks.
+        assert!(src.contains("Array.isArray(prompt)"));
         assert!(!legacy.exists());
     }
 
@@ -6634,6 +6671,11 @@ mod integration_tests {
         assert!(src.contains("canopy_signal: \"turn-start\""));
         assert!(src.contains("canopy_signal: \"turn-progress\""));
         assert!(src.contains("canopy_signal: \"turn-end\""));
+        // Amp runs plugins from its plugin folder: process.cwd() is not the
+        // project, so gate rules (found by cwd) never applied.
+        assert!(src.contains("amp?.system?.workspaceRoot"));
+        assert!(src.contains("process.env.PWD"));
+        assert!(!src.contains("workingDirectory ?? process.cwd()"));
     }
 
     #[test]

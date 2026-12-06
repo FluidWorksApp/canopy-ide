@@ -1893,6 +1893,13 @@ fn edit_records(agent: &str, event: &serde_json::Value) -> Vec<EditRecord> {
         old,
         new,
     };
+    // Every tool counts only once its edit has happened. A PreToolUse is a
+    // request: the gate may still deny it, and the same edit arrives again on
+    // PostToolUse, so journaling both recorded each edit twice and recorded
+    // edits that never happened.
+    if event["hook_event_name"].as_str() != Some("PostToolUse") {
+        return vec![];
+    }
     match tool {
         "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
             let Some(path) = input["file_path"]
@@ -1919,16 +1926,13 @@ fn edit_records(agent: &str, event: &serde_json::Value) -> Vec<EditRecord> {
         }
         _ => {}
     }
-    if event["hook_event_name"].as_str() != Some("PostToolUse") {
-        return vec![];
-    }
     let first_path = |keys: &[&str]| {
         keys.iter()
             .find_map(|k| input[*k].as_str().filter(|p| !p.is_empty()))
             .map(str::to_string)
     };
     match (agent, tool) {
-        ("codex", "apply_patch") => patch_body(input)
+        ("codex", "apply_patch") | ("opencode", "apply_patch") => patch_body(input)
             .map(|body| apply_patch_records(&body, cwd))
             .unwrap_or_default(),
         ("grok", "search_replace") => first_path(&["file_path", "path", "target_file"])
@@ -1947,6 +1951,21 @@ fn edit_records(agent: &str, event: &serde_json::Value) -> Vec<EditRecord> {
             .map(|p| vec![rec(&p, None, s(&input["content"]))])
             .unwrap_or_default(),
         ("omp", "edit") => {
+            // Hashline, omp 19's default edit mode, sends `{input}` plus `path`
+            // and, for an edit across files, every target in `paths` (seen live
+            // in 19.4.4). The edit text is in hashline form, so only the paths.
+            let many: Vec<&str> = input["paths"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str())
+                        .filter(|p| !p.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if many.len() > 1 || (!many.is_empty() && first_path(&["path"]).is_none()) {
+                return many.into_iter().map(|p| rec(p, None, None)).collect();
+            }
             if let Some(p) = first_path(&["path"]) {
                 if input["edits"].is_array() {
                     // Patch mode: each entry is an op with a diff, not text.
@@ -2015,7 +2034,9 @@ fn resolve_edit_path(path: &str, cwd: &str) -> String {
 /// `["apply_patch", "<body>"]`.
 fn patch_body(input: &serde_json::Value) -> Option<String> {
     let is_patch = |s: &str| s.contains("*** Begin Patch");
-    for key in ["command", "input", "patch"] {
+    // `patchText`: OpenCode's apply_patch, which replaces edit/write for any
+    // `gpt-` model (seen live in 1.19.6).
+    for key in ["command", "input", "patch", "patchText"] {
         match &input[key] {
             serde_json::Value::String(s) if is_patch(s) => return Some(s.clone()),
             serde_json::Value::Array(items) => {
@@ -9380,6 +9401,28 @@ mod tests {
             ),
             vec![rec("/w/d.go", Some("p"), Some("q"))]
         );
+        // Hashline, as omp 19.4.4 sends it: the edit text plus `path`, and every
+        // file a multi-file edit touches in `paths`.
+        assert_eq!(
+            edit_records(
+                "omp",
+                &ev(
+                    "edit",
+                    serde_json::json!({ "input": "@@ e.ts\n3ab|x", "path": "e.ts", "paths": ["e.ts"] })
+                )
+            ),
+            vec![rec("/w/e.ts", None, None)]
+        );
+        assert_eq!(
+            edit_records(
+                "omp",
+                &ev(
+                    "edit",
+                    serde_json::json!({ "input": "@@ f.ts\n1a|x\n@@ g.ts\n2b|y", "paths": ["f.ts", "/abs/g.ts"] })
+                )
+            ),
+            vec![rec("/w/f.ts", None, None), rec("/abs/g.ts", None, None)]
+        );
         // Hashline input names no path we can read: unknown, so nothing.
         assert!(edit_records(
             "omp",
@@ -9492,12 +9535,28 @@ mod tests {
             vec![rec("/w/a.ts", Some("a"), Some("b"))]
         );
         let multi = serde_json::json!({
+            "hook_event_name": "PostToolUse",
             "tool_name": "MultiEdit",
             "tool_input": { "file_path": "/w/a.ts", "edits": [
                 { "old_string": "1", "new_string": "2" }, { "old_string": "3", "new_string": "4" }
             ] },
         });
         assert_eq!(edit_records("claude", &multi).len(), 2);
+        // A request is not an edit: the gate may still deny it, and the same
+        // edit comes again on PostToolUse.
+        let mut pre = edit.clone();
+        pre["hook_event_name"] = serde_json::json!("PreToolUse");
+        assert!(edit_records("claude", &pre).is_empty());
+        assert!(edit_records("opencode", &pre).is_empty());
+        // OpenCode's apply_patch (gpt- models), from a live 1.19.6 capture.
+        let patch = serde_json::json!({
+            "hook_event_name": "PostToolUse", "cwd": "/w", "tool_name": "apply_patch",
+            "tool_input": { "file_path": "", "patchText":
+                "*** Begin Patch\n*** Update File: /w/a.ts\n@@\n-a\n+b\n*** End Patch" },
+        });
+        let records = edit_records("opencode", &patch);
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].path, "/w/a.ts");
         // Unverified CLIs (Amp, Cursor) keep today's behaviour: nothing.
         for (agent, tool) in [
             ("amp", "edit_file"),
