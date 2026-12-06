@@ -16,7 +16,7 @@
     {
       "id": "codex",
       "endsSession": ["SessionEnd"],
-      "endsTurn": ["Stop"],
+      "endsTurn": ["Stop", "Interrupt"],
       "startsTurn": ["UserPromptSubmit"],
       "toolActivity": ["PostToolUse"],
       "structuredBlock": ["PermissionRequest"],

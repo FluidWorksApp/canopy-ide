@@ -1130,6 +1130,9 @@ fn normalize_event(event: &mut serde_json::Value, agent: &str) {
     if agent == "codex" && map.get("hook_event_name").is_none() {
         if map.get("type").and_then(|v| v.as_str()) == Some("agent-turn-complete") {
             map.insert("hook_event_name".into(), serde_json::json!("Stop"));
+            // The legacy notify races SessionEnd (it fired 0.4 ms after it in a
+            // live `codex exec`); update_digest keeps an ended session ended.
+            map.insert("canopy_legacy_notify".into(), serde_json::json!(true));
             if let Some(id) = map.get("thread-id").cloned() {
                 map.insert("session_id".into(), id);
             }
@@ -1585,7 +1588,12 @@ fn update_digest(
     // An event that says nothing (compaction, an unrecognised name, or a claim
     // this CLI has no way to make) leaves the prior state standing.
     let prev_state = digest["state"].as_str().unwrap_or("idle").to_string();
-    let decided = declared_state(agent, hook_event, event);
+    let mut decided = declared_state(agent, hook_event, event);
+    // Codex's legacy notify is a turn-end that can land after SessionEnd. It
+    // says nothing new about a session that has already ended.
+    if prev_state == "ended" && event["canopy_legacy_notify"].as_bool() == Some(true) {
+        decided = None;
+    }
     let state = decided
         .map(|(s, _, _)| s.to_string())
         .unwrap_or_else(|| prev_state.clone());
@@ -8199,6 +8207,52 @@ mod tests {
         assert_eq!(fnv1a("abc"), fnv1a("abc"));
         assert_ne!(fnv1a("abc"), fnv1a("abd"));
         assert_ne!(fnv1a(""), fnv1a("a"));
+    }
+
+    /// Codex 0.174 ends an interrupted turn (Esc, Ctrl-C) with `Interrupt` and
+    /// no Stop. Seen live: Interrupt then SessionEnd, nothing else.
+    #[test]
+    fn codex_interrupt_ends_the_turn() {
+        let mut event = serde_json::json!({
+            "hook_event_name": "Interrupt", "session_id": "s", "turn_id": "t",
+            "cwd": "/w", "model": "gpt-5", "permission_mode": "default"
+        });
+        normalize_event(&mut event, "codex");
+        assert_eq!(event["hook_event_name"], "Interrupt");
+        assert_eq!(
+            declared_state("codex", "Interrupt", &event),
+            Some(("idle", "turn-boundary", "reported"))
+        );
+    }
+
+    /// The legacy notify fired 0.4 ms after SessionEnd in a live `codex exec`,
+    /// and replayed in that order it turned an ended session back to idle.
+    #[test]
+    fn a_late_codex_notify_leaves_an_ended_session_ended() {
+        let session = "codex-late-notify-test-session";
+        let path = format!("{}/.canopy/sessions/{session}.json", home());
+        let _ = std::fs::remove_file(&path);
+        let cwd = std::env::temp_dir().join("canopy-late-notify-test");
+        let _ = std::fs::create_dir_all(&cwd);
+        let cwd = cwd.to_string_lossy().to_string();
+
+        let mut end = serde_json::json!({
+            "hook_event_name": "SessionEnd", "session_id": session, "reason": "other"
+        });
+        normalize_event(&mut end, "codex");
+        update_digest(session, &cwd, &end, "SessionEnd", None).unwrap();
+        let mut notify = serde_json::json!({
+            "type": "agent-turn-complete", "thread-id": session, "turn-id": "t1",
+            "cwd": cwd.clone()
+        });
+        normalize_event(&mut notify, "codex");
+        assert_eq!(notify["hook_event_name"], "Stop");
+        update_digest(session, &cwd, &notify, "Stop", None).unwrap();
+
+        let digest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(digest["state"], "ended");
+        let _ = std::fs::remove_file(&path);
     }
 
     /// `prompts` is a rotating window, so on a long session the prompt that

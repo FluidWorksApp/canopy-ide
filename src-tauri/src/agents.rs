@@ -994,6 +994,7 @@ fn hooks_are_ours_in(agent: &str, cfg: &str, home: &str) -> bool {
                         "SessionStart",
                         "UserPromptSubmit",
                         "Stop",
+                        "Interrupt",
                         "SessionEnd",
                         "PostToolUse",
                         "PermissionRequest",
@@ -1321,11 +1322,79 @@ fn hook_commands_point_to_home(agent: &str, cfg: &str, home: &str) -> bool {
 fn hooks_state(agent: &str, cfg: &str, home: &str) -> &'static str {
     if !hooks_are_ours_in(agent, cfg, home) {
         "missing"
-    } else if hook_commands_point_to_home(agent, cfg, home) {
-        "ours"
-    } else {
+    } else if !hook_commands_point_to_home(agent, cfg, home) {
         "stale"
+    } else if agent == "codex" && !codex_untrusted_hooks(cfg).is_empty() {
+        "untrusted"
+    } else {
+        "ours"
     }
+}
+
+/// Codex's event names as its trust keys spell them.
+fn codex_event_key(event: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in event.chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Canopy's Codex hooks that Codex has not been told to trust. Codex skips a
+/// hook until `/hooks` records a `trusted_hash` for it in config.toml under
+/// `[hooks.state."<hooks.json>:<event>:<group>:<hook>"]`, keyed by position,
+/// and runs nothing it skips: an untrusted PreToolUse gate never gates. Only a
+/// missing entry is seen here; a hash gone stale after a rewrite is Codex's to
+/// report, as its hashing is its own.
+fn codex_untrusted_hooks(cfg: &str) -> Vec<String> {
+    let path = std::path::PathBuf::from(cfg)
+        .join(".codex")
+        .join("hooks.json");
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return vec![];
+    };
+    let Ok(file) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return vec![];
+    };
+    let trusted: std::collections::HashSet<String> = std::fs::read_to_string(
+        std::path::PathBuf::from(cfg)
+            .join(".codex")
+            .join("config.toml"),
+    )
+    .ok()
+    .and_then(|s| s.parse::<toml::Table>().ok())
+    .and_then(|t| t.get("hooks")?.get("state")?.as_table().cloned())
+    .map(|state| {
+        state
+            .iter()
+            .filter(|(_, v)| v.get("trusted_hash").is_some())
+            .map(|(k, _)| k.clone())
+            .collect()
+    })
+    .unwrap_or_default();
+    let shown = path.to_string_lossy();
+    let mut untrusted = vec![];
+    if let Some(events) = file.get("hooks").and_then(|v| v.as_object()) {
+        for (event, groups) in events {
+            for (g, group) in groups.as_array().into_iter().flatten().enumerate() {
+                for (h, hook) in group["hooks"].as_array().into_iter().flatten().enumerate() {
+                    let ours = MARKERS.iter().any(|m| hook.to_string().contains(m));
+                    let key = format!("{shown}:{}:{g}:{h}", codex_event_key(event));
+                    if ours && !trusted.contains(&key) {
+                        untrusted.push(event.clone());
+                    }
+                }
+            }
+        }
+    }
+    untrusted
 }
 
 /// Aider has no hook system, but `notifications-command` runs an arbitrary
@@ -3723,8 +3792,8 @@ fn heal_root(
     failed: &mut Vec<String>,
 ) {
     for health in healths {
-        let owned =
-            matches!(health.hooks, "ours" | "stale") || matches!(health.mcp, "ours" | "stale");
+        let owned = matches!(health.hooks, "ours" | "stale" | "untrusted")
+            || matches!(health.mcp, "ours" | "stale");
         // Nothing installed and nothing of ours to maintain — writing a config
         // for a CLI this machine doesn't have is pure noise. Ownership still
         // counts on its own, because PATH detection runs a login shell that a
@@ -3850,10 +3919,12 @@ fn setup_codex_hooks(cfg: &str, home: &str, bridge: &str) -> Result<String, Stri
     // an entry already in place is never moved, and the file is rewritten only
     // when its content would actually change. serde_json is built without
     // `preserve_order`, so the serialized key order is sorted and repeatable.
+    // Interrupt (Codex 0.174): Esc or Ctrl-C mid-turn ends the turn with no Stop.
     for event in [
         "SessionStart",
         "UserPromptSubmit",
         "Stop",
+        "Interrupt",
         "SessionEnd",
         "PostToolUse",
         "PermissionRequest",
@@ -6485,6 +6556,46 @@ mod integration_tests {
             assert_eq!(canopy[flat][0]["type"], "command", "{flat}");
             assert!(canopy[flat][0].get("hooks").is_none(), "{flat}");
         }
+    }
+
+    /// Codex runs a hook only once `/hooks` has trusted it. On the machine this
+    /// was found on, every Canopy hook was trusted except the PreToolUse gate,
+    /// which sat after the user's own hook in that event: the gate never ran.
+    #[test]
+    fn codex_hooks_read_as_untrusted_until_codex_trusts_each_one() {
+        let home = scratch_home("codex-trust");
+        let h = home.to_str().unwrap();
+        setup_agent("codex", h).unwrap();
+        let hooks_path = home.join(".codex/hooks.json");
+        let file = read_json_config(&hooks_path).unwrap();
+        let shown = hooks_path.to_string_lossy().to_string();
+        // Trust every Canopy hook but the gate, the way the live config had it.
+        let mut toml = String::new();
+        for (event, groups) in file["hooks"].as_object().unwrap() {
+            if event == "PreToolUse" {
+                continue;
+            }
+            for (g, _) in groups.as_array().unwrap().iter().enumerate() {
+                toml.push_str(&format!(
+                    "[hooks.state.\"{shown}:{}:{g}:0\"]\ntrusted_hash = \"sha256:abc\"\n",
+                    codex_event_key(event)
+                ));
+            }
+        }
+        let config = home.join(".codex/config.toml");
+        let existing = std::fs::read_to_string(&config).unwrap_or_default();
+        write(&config, &format!("{existing}\n{toml}"));
+        assert_eq!(codex_untrusted_hooks(h), vec!["PreToolUse".to_string()]);
+        assert_eq!(hooks_state("codex", h, h), "untrusted");
+
+        let gate = format!(
+            "{existing}\n{toml}[hooks.state.\"{shown}:pre_tool_use:0:0\"]\ntrusted_hash = \"sha256:def\"\n"
+        );
+        write(&config, &gate);
+        assert!(codex_untrusted_hooks(h).is_empty());
+        assert_eq!(hooks_state("codex", h, h), "ours");
+        assert_eq!(codex_event_key("UserPromptSubmit"), "user_prompt_submit");
+        assert_eq!(codex_event_key("Interrupt"), "interrupt");
     }
 
     /// An install written before agy 1.5's `write_file`/`edit_file`/`read_file`

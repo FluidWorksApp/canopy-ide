@@ -19,6 +19,7 @@ export const AGENT_LABELS = agentClisWith("managedIntegration").map((cli) => ({
 const HEALTH_TONE: Record<string, string> = {
   ours: "hs-ok",
   missing: "hs-warn",
+  untrusted: "hs-warn",
   foreign: "hs-warn",
   unreadable: "hs-warn",
   unsupported: "hs-none",
@@ -30,6 +31,8 @@ const HEALTH_HELP: Record<string, Record<string, string>> = {
   hooks: {
     ours: "This CLI's config points its events at Canopy",
     missing: "No Canopy hooks in this CLI's config — nothing will stream in",
+    untrusted:
+      "Codex skips Canopy's hooks until you trust them, so team rules and gates don't apply. Run /hooks in Codex and trust the Canopy entries.",
   },
   mcp: {
     ours: "The Canopy MCP server is registered for this CLI",
