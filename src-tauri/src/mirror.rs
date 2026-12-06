@@ -633,8 +633,13 @@ fn prepare_with(
     prepared = package_files(top, files, dir, prepared)?;
     if state.stashes > 0 {
         prepared.skipped.push(format!(
-            "{} stash entries stayed on this Mac",
-            state.stashes
+            "{} stash {} stayed on this Mac",
+            state.stashes,
+            if state.stashes == 1 {
+                "entry"
+            } else {
+                "entries"
+            }
         ));
     }
     Ok(prepared)
