@@ -16,7 +16,6 @@ import { useBrainConnection } from "../brainConnect";
 import { useEscape } from "../useEscape";
 import {
   THEMES,
-  type DefaultProjectLens,
   type Settings,
   type Theme,
   applyTheme,
@@ -42,11 +41,6 @@ const STEPS = ["Welcome", "Connect your agent", "Make it yours", "Permissions", 
 
 const PLATFORM = currentPlatform();
 const PLATFORM_LABEL = PLATFORM === "macos" ? "macOS" : PLATFORM === "windows" ? "Windows" : "Linux";
-
-const LENSES: [DefaultProjectLens, string, string][] = [
-  ["build", "I build with AI", "Plain words, fewer panels"],
-  ["engineer", "I'm an engineer", "Code, git and terminals up front"],
-];
 
 /** A skin's swatch colours. Auto follows the OS, so it shows both ends. */
 function swatch(theme: Theme): React.CSSProperties {
@@ -216,18 +210,8 @@ export function Onboarding({ onClose, onCreateProject }: OnboardingProps) {
         {step === 2 && (
           <>
             <h1 className="ob-h">Make it yours</h1>
-            <p className="ob-lead">Three choices. Each applies as you pick it.</p>
+            <p className="ob-lead">Two choices. Each applies as you pick it.</p>
             <div className="ob-cards">
-              <section className="ob-card">
-                <h2>How you work</h2>
-                <Choices
-                  name="ob-lens"
-                  label="How you work"
-                  value={settings.defaultProjectLens}
-                  options={LENSES.map(([id, label, hint]) => ({ id, label, hint }))}
-                  onChange={(defaultProjectLens) => patch({ defaultProjectLens })}
-                />
-              </section>
               <section className="ob-card">
                 <h2>Shortcuts</h2>
                 <Choices

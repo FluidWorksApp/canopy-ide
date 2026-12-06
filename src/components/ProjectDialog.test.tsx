@@ -46,7 +46,7 @@ describe("ProjectDialog project structure identity", () => {
     expect(getProjectPreference("p1")).toEqual(automaticPreference());
   });
 
-  it("stamps the onboarding default lens onto a new project", async () => {
+  it("starts a new project in the engineer lens while the builder lens is off", async () => {
     localStorage.clear();
     updateSettings({ defaultProjectLens: "build" });
     const onSave = vi.fn();
@@ -63,7 +63,7 @@ describe("ProjectDialog project structure identity", () => {
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
-        vibe: { version: 1, enabled: true },
+        vibe: { version: 1, enabled: false },
       }),
     );
   });

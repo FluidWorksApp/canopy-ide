@@ -140,7 +140,7 @@ import { companionName, summonCompanion } from "./companion";
 import type { CompanionProposal } from "./companionSession";
 import { personaBinding } from "./personaBinding";
 import { getSettings, subscribeSettings, THEME_CHANGE_EVENT } from "./settings";
-import { builderRoot, defaultLens, initialLensConfig, projectLens, toggleProjectLens } from "./projectLens";
+import { builderRoot, defaultLens, initialLensConfig, projectLens } from "./projectLens";
 import { startLensSteps } from "./lensSteps";
 import { setBrainProjectResolver } from "./brainMeter";
 import { startLensApprovals } from "./lensApprovals";
@@ -1052,7 +1052,7 @@ export default function App() {
       projectFor,
       isPrototype: (cwd) => {
         const id = projectIdentityRef.current(cwd).projectId;
-        return !!wsRef.current.projects.find((p) => p.id === id)?.vibe?.enabled;
+        return projectLens(wsRef.current.projects.find((p) => p.id === id)) === "builder";
       },
     });
     return () => {
@@ -3536,15 +3536,6 @@ export default function App() {
     (p: Project) => setDialog({ mode: "edit", project: p }),
     [],
   );
-  const toggleVibe = useCallback(
-    (id: string) => {
-      const project = wsRef.current.projects.find((p) => p.id === id);
-      if (!project) return;
-      // Only the lens bit flips; sessions, files and setup stay put.
-      void saveProject(toggleProjectLens(project));
-    },
-    [saveProject],
-  );
   const openManager = useCallback(() => setManager(true), []);
 
   // Update-toast handlers.
@@ -4646,7 +4637,6 @@ export default function App() {
         onTogglePinProject={togglePinProject}
         onHibernateWorkspace={hibernateWorkspace}
         onWakeProject={wakeProject}
-        onToggleVibe={toggleVibe}
         onEditProject={editProject}
         onStopCollab={stopCollab}
         onNewProject={newProject}

@@ -5,6 +5,7 @@ import {
   lensFromStoredDefault,
   projectLens,
   storedDefaultFor,
+  storedProjectLens,
   toggleProjectLens,
   withProjectLens,
 } from "./projectLens";
@@ -53,11 +54,11 @@ describe("lens migration from the old Build/Engineer mode setting", () => {
     expect(getSettings().defaultProjectLens).toBe(expected);
   });
 
-  it("defaults to the engineer lens when nothing was ever chosen", () => {
+  it("defaults to the engineer lens, whatever was chosen while the builder lens is off", () => {
     expect(getSettings().defaultProjectLens).toBe("engineer");
     expect(defaultLens()).toBe("engineer");
     store({ defaultProjectLens: "build" });
-    expect(defaultLens()).toBe("builder");
+    expect(defaultLens()).toBe("engineer");
   });
 });
 
@@ -85,12 +86,20 @@ const fullProject = (): Project => ({
 });
 
 describe("one project, two lenses", () => {
-  it("reads the lens from the stored per-project bit", () => {
-    expect(projectLens(fullProject())).toBe("builder");
-    expect(projectLens({ vibe: { version: 1, enabled: false } })).toBe("engineer");
-    expect(projectLens({})).toBe("engineer");
-    expect(projectLens(undefined)).toBe("engineer");
-    expect(projectLens({}, "builder")).toBe("builder");
+  it("reads the stored lens from the per-project bit", () => {
+    expect(storedProjectLens(fullProject())).toBe("builder");
+    expect(storedProjectLens({ vibe: { version: 1, enabled: false } })).toBe("engineer");
+    expect(storedProjectLens({})).toBe("engineer");
+    expect(storedProjectLens(undefined)).toBe("engineer");
+    expect(storedProjectLens({}, "builder")).toBe("builder");
+  });
+
+  it("shows every project in the engineer lens while the builder lens is off", () => {
+    expect(projectLens(fullProject())).toBe("engineer");
+    expect(projectLens({}, "builder")).toBe("engineer");
+    // The stored bit is left alone, so turning the builder lens back on
+    // restores the project's last lens.
+    expect(fullProject().vibe?.enabled).toBe(true);
   });
 
   it("switching changes only the lens — components, setup and integrations survive", () => {
@@ -119,7 +128,9 @@ describe("one project, two lenses", () => {
   it("adopts the onboarding default once, through the migration", () => {
     store({ defaultProjectLens: "builder" });
     const adopted = adoptDefaultProjectLens({ id: "x", name: "x", components: [] });
-    expect(projectLens(adopted)).toBe("builder");
+    // The builder lens is off, so a new project starts in the engineer lens
+    // even when onboarding once chose Build.
+    expect(storedProjectLens(adopted)).toBe("engineer");
     // A project that already chose keeps its choice whatever the default says.
     expect(adoptDefaultProjectLens(withProjectLens(fullProject(), "engineer")).vibe?.enabled).toBe(false);
   });

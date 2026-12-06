@@ -102,7 +102,6 @@ interface TitleBarProps {
   onTogglePinProject: (id: string) => void;
   onHibernateWorkspace?: (onProgress?:HibernateProgressListener,confirmOthers?:ConfirmOthers) => Promise<void>;
   onWakeProject: (id: string) => void;
-  onToggleVibe: (id: string) => void;
   onEditProject: (p: Project) => void;
   onStopCollab: () => void;
   onNewProject: () => void;
@@ -268,7 +267,6 @@ function TitleBarImpl({
   onTogglePinProject,
   onHibernateWorkspace,
   onWakeProject,
-  onToggleVibe,
   onEditProject,
   onStopCollab,
   onNewProject,
@@ -412,22 +410,6 @@ function TitleBarImpl({
       )}
       <div className="titlebar-context">
       <WorkspaceSelector onHibernateWorkspace={onHibernateWorkspace} />
-      {activeProject && !(activeProject.id in hibernated) && (
-        <button
-          type="button"
-          className="project-mode-toggle"
-          aria-label={`Switch to the ${buildMode ? "Engineer" : "Builder"} lens`}
-          aria-pressed={buildMode}
-          title={`Look at ${activeProject.name} through the ${buildMode ? "Engineer" : "Builder"} lens. Same project, same sessions, same files — only the view changes.`}
-          onClick={() => onToggleVibe(activeProject.id)}
-        >
-          <span className={buildMode ? "active" : ""}>Builder</span>
-          <span className="project-mode-arrow" aria-hidden>
-            ⇄
-          </span>
-          <span className={buildMode ? "" : "active"}>Engineer</span>
-        </button>
-      )}
       </div>
       {collabActive && !buildMode && (
         <div
