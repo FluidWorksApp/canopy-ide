@@ -9,9 +9,10 @@ export async function resolveWorkspacePath(value,{workspace=WORKSPACE_ROOT,scrat
  const roots=[workspace,...(scratch?[scratch]:[])];
  const inside=target=>roots.some(root=>target===root||target.startsWith(root+'/'));
  const candidate=path.resolve(workspace,value);
- if(!inside(candidate))throw Error('Path outside selected workspace');
+ // The requested path, never what a symlink resolved to: says which one without revealing the machine.
+ if(!inside(candidate))throw Error(`Path outside selected workspace: ${value}`);
  let resolved;
  try{resolved=await realpath(candidate);}catch(error){if(!create||error.code!=='ENOENT')throw error;resolved=path.join(await realpath(path.dirname(candidate)),path.basename(candidate));}
- if(!inside(resolved))throw Error('Symlink outside selected workspace');
+ if(!inside(resolved))throw Error(`Symlink outside selected workspace: ${value}`);
  return resolved;
 }
