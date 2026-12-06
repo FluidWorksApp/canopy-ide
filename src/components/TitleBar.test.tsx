@@ -118,7 +118,6 @@ describe("TitleBar project icons", () => {
         onHibernateProject={() => {}}
         onTogglePinProject={() => {}}
         onWakeProject={() => {}}
-        onToggleVibe={() => {}}
         onEditProject={() => {}}
         onStopCollab={() => {}}
         onNewProject={() => {}}
@@ -207,7 +206,6 @@ describe("TitleBar in All workspaces", () => {
     onHibernateProject: () => {},
     onTogglePinProject: () => {},
     onWakeProject: () => {},
-    onToggleVibe: () => {},
     onEditProject: () => {},
     onStopCollab: () => {},
     onNewProject: () => {},
