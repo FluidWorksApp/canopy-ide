@@ -1046,6 +1046,7 @@ fn hooks_are_ours_in(agent: &str, cfg: &str, home: &str) -> bool {
         "amp" => [
             "event?.thread?.id",
             "amp?.system?.workspaceRoot",
+            "filePathFromURI",
             "event?.message",
             "canopy_signal: \"turn-progress\"",
             "let pending = Promise.resolve()",
@@ -1992,18 +1993,25 @@ const send = (obj) => {
 
 // Amp runs plugins from its plugin folder, so process.cwd() is that folder,
 // not the project, and gate rules (looked up by cwd) never matched. Use the
-// workspace Amp reports, then the shell's own folder.
-const projectDir = (amp, event) => {
-  const named = [event?.thread?.workingDirectory, amp?.system?.workspaceRoot, process.env.PWD]
-  for (const dir of named) {
-    if (typeof dir === "string" && dir) return dir.startsWith("file://") ? decodeURIComponent(dir.slice(7)) : dir
+// workspace Amp reports (`system.workspaceRoot`, a URI, or null without a
+// workspace), then the shell's own folder.
+const projectDir = (amp) => {
+  const root = amp?.system?.workspaceRoot
+  if (root) {
+    try {
+      const path = amp?.helpers?.filePathFromURI?.(root)
+      if (typeof path === "string" && path) return path
+    } catch {}
+    const text = typeof root === "string" ? root : (root?.fsPath ?? String(root))
+    if (text.startsWith("file://")) return decodeURIComponent(new URL(text).pathname)
+    if (text.startsWith("/")) return text
   }
-  return process.cwd()
+  return process.env.PWD || process.cwd()
 }
 
 export default function canopyBridge(amp) {
   const base = (event) => ({
-    cwd: projectDir(amp, event),
+    cwd: projectDir(amp),
     agent: "amp",
     session_id:
       event?.thread?.id ?? process.env.AMP_THREAD_ID ?? `amp-pty${process.env.CANOPY_PTY ?? ""}`,
@@ -6675,7 +6683,8 @@ mod integration_tests {
         // project, so gate rules (found by cwd) never applied.
         assert!(src.contains("amp?.system?.workspaceRoot"));
         assert!(src.contains("process.env.PWD"));
-        assert!(!src.contains("workingDirectory ?? process.cwd()"));
+        assert!(src.contains("filePathFromURI"));
+        assert!(!src.contains("workingDirectory"));
     }
 
     #[test]
