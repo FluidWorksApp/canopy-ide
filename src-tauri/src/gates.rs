@@ -512,6 +512,8 @@ pub fn reads_untrusted(tool: &str) -> bool {
         || t.contains("puppeteer")
         || t.contains("fetch_url")
         || t == "read_url_content"
+        // Cursor's fetch tool is plain `Fetch` (cursor-agent 2026.12.04).
+        || t == "fetch"
         || t == "read_web_page"
         // Text from a tracker or a pull request: whoever filed the issue or
         // left the comment wrote it.

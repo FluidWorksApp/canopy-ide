@@ -2207,11 +2207,15 @@ const CODEX_GATE_MATCHER: &str =
 
 /// Cursor's preToolUse tool names (cursor.com/docs/hooks): `Shell`, `Write`,
 /// `Read`, `Delete`, and `MCP:<tool>` for MCP tools (the vault, browsers).
-const CURSOR_GATE_MATCHER: &str = "Shell|Write|Read|Delete|WebFetch|MCP";
+const CURSOR_GATE_MATCHER: &str = "Shell|Write|Read|Delete|WebFetch|Fetch|MCP";
 
 /// Grok matches Claude's tool names onto its own (docs.x.ai/build/features/
-/// hooks), so one matcher covers shell, edits, reads, fetches and MCP tools.
-const GATE_TOOLS_ANY_MATCHER: &str = "Bash|Edit|Write|MultiEdit|Read|WebFetch|mcp__.*";
+/// hooks), so one matcher covers shell, edits, reads and fetches. Its MCP tools
+/// carry no `mcp__` prefix in a hook matcher (grok 1.0.13 docs: matchers test
+/// the real `server__tool` name; the prefix is for permission rules only), and
+/// its fetch tool is `web_fetch`, so both spellings are matched.
+const GATE_TOOLS_ANY_MATCHER: &str =
+    "Bash|Edit|Write|MultiEdit|Read|WebFetch|web_fetch|mcp__.*|.*__.*";
 
 /// Antigravity's own tool names (antigravity.google/docs/hooks): shell, the
 /// writers, file and URL reads, and Canopy's MCP tools. agy carries two tool

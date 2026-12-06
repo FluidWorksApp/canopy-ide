@@ -229,11 +229,14 @@ fn gate_deny_output(agent: Option<&str>, reason: &str) -> Option<serde_json::Val
                 "permissionDecisionReason": reason,
             }
         })),
+        // cursor-agent builds the rejection the model sees from `user_message`
+        // alone (its own Claude-output converter puts the reason there), so a
+        // reason only in `agent_message` never reached the model.
         Some("cursor") => Some(serde_json::json!({
             "continue": true,
             "permission": "deny",
             "agent_message": reason,
-            "user_message": "Canopy stopped this tool call — see the card on the agent's terminal.",
+            "user_message": reason,
         })),
         // Kiro blocks on exit code 2 with the reason on stderr, not on stdout;
         // the caller prints this value's `reason` that way (see real_main).
@@ -663,10 +666,27 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
     // with no payload (aider's notifications-command), so we build the event
     // ourselves from the flags and the environment.
     let mut raw = String::new();
-    // A signal with no --event still synthesizes: the flag says everything the
-    // event name would have.
+    // Cursor and Grok send a real payload on stdin even on the hooks Canopy
+    // registers with `--signal`. Throwing it away gave every lifecycle event a
+    // made-up per-terminal session id while gated tool calls carried the real
+    // one (two sessions per terminal, no restore, no edit attribution, and a
+    // Grok subagent's SessionEnd ending the whole terminal). So their payload
+    // is read and the signal is stamped onto it. Aider, which has none, still
+    // gets the synthesized event below.
+    let payload_signal = signal.is_some()
+        && synth_event.is_none()
+        && matches!(agent_override.as_deref(), Some("cursor") | Some("grok"));
+    let signalled = if payload_signal {
+        read_stdin_payload(&mut raw)
+    } else {
+        None
+    };
+    // A signal with no --event (and no payload) still synthesizes: the flag
+    // says everything the event name would have.
     let synth_event = synth_event.or_else(|| signal.as_ref().map(|_| "Notification".to_string()));
-    let mut event: serde_json::Value = if let Some(payload) = argv_payload {
+    let mut event: serde_json::Value = if let Some(payload) = signalled {
+        payload
+    } else if let Some(payload) = argv_payload {
         raw = payload;
         match serde_json::from_str(&raw) {
             Ok(v) => v,
@@ -717,15 +737,28 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    normalize_event(&mut event, agent_override.as_deref().unwrap_or("claude"));
-
-    if event["agent"].as_str() == Some("grok") && event["subagent_type"].is_string() {
+    // Cursor always loads ~/.claude/settings.json as "claude-user" hooks, so
+    // Canopy's Claude hook ran for every Cursor event too and recorded it a
+    // second time, as claude. Cursor's own hooks already carry it; its payload
+    // has `cursor_version`, which Claude never sends.
+    if foreign_hook_run_by_cursor(agent_override.as_deref(), &event) {
         return Ok(());
     }
+
+    normalize_event(&mut event, agent_override.as_deref().unwrap_or("claude"));
 
     let session_id = event["session_id"].as_str().unwrap_or("").to_string();
     let cwd = event["cwd"].as_str().unwrap_or("").to_string();
     let hook_event = event["hook_event_name"].as_str().unwrap_or("").to_string();
+
+    // A Grok subagent's events are not the terminal's: its SessionEnd or Stop
+    // must not end the session the person is watching. Its tool calls are
+    // still gated, though, since grok fails open on a hook that says nothing.
+    let grok_subagent =
+        event["agent"].as_str() == Some("grok") && event["subagent_type"].is_string();
+    if grok_subagent && hook_event != "PreToolUse" {
+        return Ok(());
+    }
 
     // Team rules and the irreversible-action gate. Decided before the bus
     // publish so the verdict rides on the event the app sees — that is how a
@@ -744,9 +777,11 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let task = authenticated_task_identity();
-    publish_to_bus(&raw, &event, task.as_ref());
-    if safe_session_id(&session_id) {
-        let _ = update_digest(&session_id, &cwd, &event, &hook_event, task.as_ref());
+    if !grok_subagent {
+        publish_to_bus(&raw, &event, task.as_ref());
+        if safe_session_id(&session_id) {
+            let _ = update_digest(&session_id, &cwd, &event, &hook_event, task.as_ref());
+        }
     }
 
     // Inside a research session, prose belongs in the entry and nowhere else.
@@ -918,6 +953,31 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+/// A payload on stdin, if one was piped: `None` for a terminal, an empty or
+/// unreadable stream, or anything but a JSON object. What was read stays in
+/// `raw`, so the bus still gets the CLI's own bytes.
+fn read_stdin_payload(raw: &mut String) -> Option<serde_json::Value> {
+    use std::io::{IsTerminal, Read};
+    if std::io::stdin().is_terminal() {
+        return None;
+    }
+    std::io::stdin().read_to_string(raw).ok()?;
+    let value: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
+    if value.is_object() {
+        Some(value)
+    } else {
+        raw.clear();
+        None
+    }
+}
+
+/// Canopy's Claude hook, run by Cursor: Cursor loads ~/.claude/settings.json
+/// as its own "claude-user" hooks, so without this every Cursor event was
+/// recorded twice, once as claude. Only Cursor's payload has `cursor_version`.
+fn foreign_hook_run_by_cursor(agent: Option<&str>, event: &serde_json::Value) -> bool {
+    matches!(agent, None | Some("claude")) && event.get("cursor_version").is_some()
 }
 
 /// Grok loads Claude's and Cursor's hook files by default, so Canopy's own
@@ -8207,6 +8267,59 @@ mod tests {
         assert_eq!(fnv1a("abc"), fnv1a("abc"));
         assert_ne!(fnv1a("abc"), fnv1a("abd"));
         assert_ne!(fnv1a(""), fnv1a("a"));
+    }
+
+    /// Cursor runs Canopy's Claude hook too (it loads ~/.claude/settings.json
+    /// as "claude-user" hooks); only its payload carries `cursor_version`.
+    #[test]
+    fn cursor_events_through_the_claude_hook_are_dropped() {
+        let cursor = serde_json::json!({
+            "hook_event_name": "stop", "conversation_id": "c1",
+            "cursor_version": "2026.12.04", "workspace_roots": ["/w"]
+        });
+        assert!(foreign_hook_run_by_cursor(None, &cursor));
+        assert!(foreign_hook_run_by_cursor(Some("claude"), &cursor));
+        assert!(!foreign_hook_run_by_cursor(Some("cursor"), &cursor));
+        let claude = serde_json::json!({ "hook_event_name": "Stop", "session_id": "s" });
+        assert!(!foreign_hook_run_by_cursor(None, &claude));
+    }
+
+    /// cursor-agent shows the model `user_message` only, so the reason goes
+    /// there; a reason only in `agent_message` never reached the model.
+    #[test]
+    fn a_cursor_deny_tells_the_model_why() {
+        let out = gate_deny_output(Some("cursor"), "wait, then run it again").unwrap();
+        assert_eq!(out["permission"], "deny");
+        assert_eq!(out["user_message"], "wait, then run it again");
+        assert_eq!(out["agent_message"], "wait, then run it again");
+    }
+
+    /// The real payload of a Cursor or Grok lifecycle hook, with the signal the
+    /// installer chose stamped on: the real conversation id, not `<agent>-pty`.
+    #[test]
+    fn cursor_and_grok_lifecycle_payloads_keep_their_session() {
+        let mut cursor = serde_json::json!({
+            "hook_event_name": "stop", "conversation_id": "conv-1",
+            "session_id": "conv-1", "workspace_roots": ["/w"], "cursor_version": "x",
+            "canopy_signal": "turn-end"
+        });
+        normalize_event(&mut cursor, "cursor");
+        assert_eq!(cursor["hook_event_name"], "Stop");
+        assert_eq!(cursor["session_id"], "conv-1");
+        assert_eq!(cursor["cwd"], "/w");
+        assert_eq!(
+            declared_state("cursor", "Stop", &cursor),
+            Some(("idle", "turn-boundary", "proven"))
+        );
+        let mut grok = serde_json::json!({
+            "hookEventName": "session_end", "sessionId": "g-1",
+            "subagentType": "explore", "canopy_signal": "session-end"
+        });
+        normalize_event(&mut grok, "grok");
+        assert_eq!(grok["hook_event_name"], "SessionEnd");
+        assert_eq!(grok["session_id"], "g-1");
+        // A subagent's end is dropped by real_main before it reaches a digest.
+        assert!(grok["subagent_type"].is_string());
     }
 
     /// Codex 0.174 ends an interrupted turn (Esc, Ctrl-C) with `Interrupt` and
