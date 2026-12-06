@@ -129,6 +129,8 @@ import { handleMachineOp, relaySources } from "./machines/directory";
 import { peekMachines, savedMachines } from "./machines/inventory";
 import { AgentRelays } from "./machines/agentRelay";
 import { liveEnvironments } from "./environments/live";
+import { isTauri } from "@tauri-apps/api/core";
+import { startRemoteAndroid } from "./devices/remoteAndroidLive";
 import { AllWorkspacesView } from "./components/AllWorkspacesView";
 import { useAllWorkspaces } from "./remoteExecution/allMode";
 import { useAllWorkspacesPlan } from "./environments/useAllWorkspacesPlan";
@@ -904,6 +906,9 @@ export default function App() {
       relays.stop();
     };
   }, [projectIdentity]);
+  // Android devices on the machines this window is connected to join this
+  // computer's adb, so the Device tab and agents see them (devices/remoteAndroid.ts).
+  useEffect(() => (isTauri() ? startRemoteAndroid() : undefined), []);
   const relayIntentional = useRef(false);
   const prevRelayRole = useRef(relayStatus.role);
   useEffect(() => {

@@ -1,6 +1,7 @@
 import {WORKSPACE_ROOT,AGENT_HOME,RUNNER_URL,NATIVE_PORT,RUNNER_BIND} from './paths.mjs';
 import {resolveWorkspacePath} from './workspace-file-paths.mjs';
 import {servePortForward} from './port-forward.mjs';
+import {readAndroidHostDevices} from './android-host-reader.mjs';
 import {safeGitRead,GIT_READ_COMMANDS} from './git-read.mjs';
 import {gitIdentityEnvironment} from './git-identity.mjs';
 // Native IDE command boundary for a Linux workspace. Files and subprocesses
@@ -230,6 +231,9 @@ export async function nativeInvoke(command,args={}){
   if(command==='receipt_isolate')return receiptIsolate(args,{scoped,home:HOME});
   if(command==='receipt_release')return receiptRelease(args,{scoped});
   if(command==='workspace_activity')return workspaceActivity();
+  // Android devices whose adbd is on this machine's loopback, for the desktop
+  // to reach through the preview tunnel (android-host-devices.mjs).
+  if(command==='android_host_devices')return readAndroidHostDevices();
   if(command==='workspace_metrics')return {...await workspaceMetrics(),sessions:sessionUsage(lastSessionPass)};
   if(command==='workspace_browser_request'){
     const directory=HOME+'/.canopy/browser-requests';

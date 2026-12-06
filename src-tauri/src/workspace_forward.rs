@@ -414,20 +414,47 @@ async fn bind(port: u16) -> Result<TcpListener, String> {
     }
 }
 
+/// Where a forward listens when the caller says: `local` when it is free, else
+/// whichever port the system offers. Never the workspace's own number, which
+/// matters for adb: this computer's adb server adopts anything on loopback
+/// 5555-5585 as an emulator (`emulator-5554`), so a device's adbd forwarded to
+/// the same number would show up twice and be driven as an emulator.
+async fn bind_local(local: u16) -> Result<TcpListener, String> {
+    if local != 0 && !ADB_EMULATOR_PORTS.contains(&local) {
+        if let Ok(listener) = TcpListener::bind(("127.0.0.1", local)).await {
+            return Ok(listener);
+        }
+    }
+    TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|e| format!("Cannot open a local port: {e}"))
+}
+
+/// The local ports adb scans for emulators.
+const ADB_EMULATOR_PORTS: std::ops::RangeInclusive<u16> = 5554..=5585;
+
 /// Forwards a workspace port to this machine and returns the local port.
+///
+/// `local` asks for a particular local port instead of the workspace's own
+/// number (0 for any): a device forwarded again after a drop keeps its adb
+/// serial `127.0.0.1:<local>` when that port is still free.
 #[tauri::command]
 pub async fn workspace_forward_open(
     app: tauri::AppHandle,
     state: tauri::State<'_, WorkspaceForwards>,
     key: String,
     port: u16,
+    local: Option<u16>,
 ) -> Result<u16, String> {
     let tunnel = tunnel_for(&app, &state, &key);
     let mut ports = tunnel.ports.lock().await;
     if let Some(local) = ports.get(&port) {
         return Ok(*local);
     }
-    let listener = bind(port).await?;
+    let listener = match local {
+        Some(local) => bind_local(local).await?,
+        None => bind(port).await?,
+    };
     let local = listener.local_addr().map_err(|e| e.to_string())?.port();
     ports.insert(port, local);
     tokio::spawn(listen(
@@ -649,6 +676,21 @@ mod tests {
         .await
         .expect("a silent path should be redialled");
         let _ = h.stop.send(true);
+    }
+
+    #[tokio::test]
+    async fn a_chosen_local_port_is_used_when_free_and_never_an_adb_emulator_port() {
+        let probe = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let free = probe.local_addr().unwrap().port();
+        drop(probe);
+        let chosen = bind_local(free).await.unwrap();
+        assert_eq!(chosen.local_addr().unwrap().port(), free);
+        // Taken: any other port rather than an error.
+        let other = bind_local(free).await.unwrap();
+        assert_ne!(other.local_addr().unwrap().port(), free);
+        // adb would adopt 5555 as emulator-5554.
+        let avoided = bind_local(5555).await.unwrap();
+        assert!(!ADB_EMULATOR_PORTS.contains(&avoided.local_addr().unwrap().port()));
     }
 
     #[test]

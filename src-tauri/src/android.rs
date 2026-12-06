@@ -48,6 +48,10 @@ pub struct Device {
     pub model: String,
     /// An emulator (serial `emulator-NNNN`) rather than something plugged in.
     pub emulator: bool,
+    /// What to call a device another machine lent this one ("redroid12 on
+    /// build-box"), set while `src/devices/remoteAndroid.ts` keeps it attached.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
@@ -216,10 +220,15 @@ fn adb(sdk: &Sdk, serial: Option<&str>) -> Command {
 
 // ---------- devices ----------
 
-/// Everything adb can see, parsed from `devices -l`.
+/// Everything adb can see, parsed from `devices -l`, with the label of each
+/// device another machine lent this one.
 pub fn devices(sdk: &Sdk) -> Result<Vec<Device>, String> {
     let out = run(adb(sdk, None).args(["devices", "-l"]))?;
-    Ok(parse_devices(&out))
+    let mut list = parse_devices(&out);
+    for device in &mut list {
+        device.label = remote_label(&device.serial);
+    }
+    Ok(list)
 }
 
 fn parse_devices(out: &str) -> Vec<Device> {
@@ -245,6 +254,7 @@ fn parse_devices(out: &str) -> Vec<Device> {
             state: state.to_string(),
             model,
             emulator: serial.starts_with("emulator-"),
+            label: None,
         });
     }
     list
@@ -258,6 +268,141 @@ pub fn android_sdk_status(project_dir: Option<String>) -> SdkStatus {
 #[tauri::command]
 pub fn android_devices(project_dir: Option<String>) -> Result<Vec<Device>, String> {
     devices(&sdk_or_err(project_dir.as_deref())?)
+}
+
+// ---------- devices on other machines ----------
+//
+// A device whose adbd listens on another machine's loopback reaches this
+// computer through that machine's preview tunnel (workspace_forward.rs) as a
+// local port. `adb connect 127.0.0.1:<port>` then makes it an ordinary device
+// of this computer's adb server, so the Device tab, the device hub's stream and
+// the `canopy_device_*` tools all use it unchanged. The renderer decides when
+// (src/devices/remoteAndroid.ts); this keeps the names and the teardown.
+
+type Labels = std::sync::Mutex<std::collections::HashMap<String, String>>;
+/// Serial (`127.0.0.1:<port>`) to label, for devices attached here.
+static REMOTE: std::sync::LazyLock<Labels> = std::sync::LazyLock::new(Default::default);
+
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(12);
+const DISCONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+pub fn remote_label(serial: &str) -> Option<String> {
+    REMOTE.lock().ok()?.get(serial).cloned()
+}
+
+/// Only a forwarded port on this computer's loopback: nothing here may point
+/// this computer's adb at an arbitrary host.
+fn forwarded_address(address: &str) -> Result<u16, String> {
+    address
+        .strip_prefix("127.0.0.1:")
+        .and_then(|port| port.parse::<u16>().ok())
+        .filter(|port| *port > 0)
+        .ok_or_else(|| format!("not a forwarded device address: {address}"))
+}
+
+/// `adb connect` exits 0 when it fails, so its words decide.
+fn connect_succeeded(out: &str) -> bool {
+    let out = out.to_ascii_lowercase();
+    out.contains("connected to") && !out.contains("failed") && !out.contains("cannot")
+}
+
+fn adb_timed(sdk: &Sdk, args: &[&str], timeout: std::time::Duration) -> Result<String, String> {
+    let mut cmd = adb(sdk, None);
+    cmd.args(args);
+    match crate::devicehub::run_with_timeout(cmd, timeout) {
+        Ok(out) => {
+            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Ok(match (text.is_empty(), err.is_empty()) {
+                (_, true) => text,
+                (true, false) => err,
+                (false, false) => format!("{text}\n{err}"),
+            })
+        }
+        Err(crate::devicehub::RunFailure::TimedOut) => {
+            Err(format!("adb {} did not finish in time", args.join(" ")))
+        }
+        Err(crate::devicehub::RunFailure::Spawn(e)) => Err(e),
+    }
+}
+
+/// Attach a forwarded device to this computer's adb under `label`, and say
+/// what adb then thinks of it (`device`, `offline`, `unauthorized`, or
+/// `missing` when adb accepted the address but lists nothing there).
+#[tauri::command]
+pub async fn android_remote_connect(
+    project_dir: Option<String>,
+    address: String,
+    label: String,
+) -> Result<String, String> {
+    forwarded_address(&address)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let sdk = sdk_or_err(project_dir.as_deref())?;
+        let out = adb_timed(&sdk, &["connect", &address], CONNECT_TIMEOUT)?;
+        if !connect_succeeded(&out) {
+            return Err(if out.is_empty() {
+                format!("adb could not connect to {address}")
+            } else {
+                out
+            });
+        }
+        let label = label.trim();
+        if let Ok(mut remote) = REMOTE.lock() {
+            if label.is_empty() {
+                remote.remove(&address);
+            } else {
+                remote.insert(address.clone(), label.chars().take(120).collect());
+            }
+        }
+        let state = devices(&sdk)?
+            .into_iter()
+            .find(|d| d.serial == address)
+            .map(|d| d.state)
+            .unwrap_or_else(|| "missing".into());
+        Ok(state)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Let go of a forwarded device. Not an error when adb had already let go.
+#[tauri::command]
+pub async fn android_remote_disconnect(
+    project_dir: Option<String>,
+    address: String,
+) -> Result<(), String> {
+    forwarded_address(&address)?;
+    if let Ok(mut remote) = REMOTE.lock() {
+        remote.remove(&address);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let sdk = sdk_or_err(project_dir.as_deref())?;
+        adb_timed(&sdk, &["disconnect", &address], DISCONNECT_TIMEOUT).map(|_| ())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// On quit: every forwarded device goes with the tunnels that carried it, so
+/// this computer's adb is not left holding dead `127.0.0.1:<port>` entries.
+pub fn disconnect_remote_all() {
+    let serials: Vec<String> = match REMOTE.lock() {
+        Ok(mut remote) => remote.drain().map(|(serial, _)| serial).collect(),
+        Err(_) => return,
+    };
+    if serials.is_empty() {
+        return;
+    }
+    let Some(sdk) = resolve(None).sdk else {
+        return;
+    };
+    for serial in serials {
+        let _ = adb_timed(
+            &sdk,
+            &["disconnect", &serial],
+            std::time::Duration::from_secs(2),
+        );
+    }
 }
 
 // ---------- emulators ----------
@@ -976,6 +1121,42 @@ mod tests {
     #[test]
     fn ignores_comments_and_other_keys() {
         assert_eq!(parse_sdk_dir("#sdk.dir=/nope\nndk.dir=/x\n"), None);
+    }
+
+    #[test]
+    fn only_a_loopback_port_may_be_attached() {
+        assert_eq!(forwarded_address("127.0.0.1:52011"), Ok(52011));
+        assert!(forwarded_address("10.0.0.5:5555").is_err());
+        assert!(forwarded_address("127.0.0.1:0").is_err());
+        assert!(forwarded_address("127.0.0.1:5555 x").is_err());
+        assert!(forwarded_address("emulator-5554").is_err());
+    }
+
+    #[test]
+    fn reads_adb_connect_by_its_words_not_its_exit_code() {
+        assert!(connect_succeeded("connected to 127.0.0.1:52011"));
+        assert!(connect_succeeded("already connected to 127.0.0.1:52011"));
+        assert!(!connect_succeeded(
+            "failed to connect to '127.0.0.1:52011': Connection refused"
+        ));
+        assert!(!connect_succeeded(
+            "cannot connect to 127.0.0.1:52011: Operation timed out"
+        ));
+        assert!(!connect_succeeded(""));
+    }
+
+    #[test]
+    fn a_lent_device_carries_its_label_until_let_go() {
+        REMOTE
+            .lock()
+            .unwrap()
+            .insert("127.0.0.1:52999".into(), "redroid12 on build-box".into());
+        assert_eq!(
+            remote_label("127.0.0.1:52999").as_deref(),
+            Some("redroid12 on build-box")
+        );
+        REMOTE.lock().unwrap().remove("127.0.0.1:52999");
+        assert_eq!(remote_label("127.0.0.1:52999"), None);
     }
 
     #[test]
