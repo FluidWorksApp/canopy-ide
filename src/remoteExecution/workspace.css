@@ -37,7 +37,9 @@
 .workspace-action-row small {display:block;color:var(--text-dim);}
 .workspace-tools details {border-top:1px solid var(--border);padding-top:12px;}
 .workspace-tools summary {cursor:pointer;}
-.workspace-tools label {display:block;margin:8px 0;}
+/* Field labels stack above their input. A checkbox label is a row of its own
+   (box, then text) and keeps the flex layout `.set-inline-check` gives it. */
+.workspace-tools label:where(:not(.set-inline-check)) {display:block;margin:8px 0;}
 .workspace-tools .ctl {max-width:100%;}
 .workspace-inline-actions {display:flex;gap:8px;flex-wrap:wrap;}
 .workspace-feedback {color:var(--ok);overflow-wrap:anywhere;}
@@ -502,10 +504,16 @@
 .add-workspace-footer {display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--border);padding-top:14px;margin-top:4px;}
 .add-workspace-footer .workspace-plan-note {margin:0;}
 .add-workspace-machine {display:flex;flex-direction:column;gap:16px;}
+/* The sign-ins option sits in the steps' content column (past the 24px number
+   and its 12px gap), box and text centered on one line. */
+.add-workspace-machine > .set-inline-check {display:flex;align-items:center;gap:10px;margin:0 0 0 36px;font-size:var(--fs-sm);cursor:pointer;}
+.add-workspace-machine > .set-inline-check > input {flex:0 0 auto;margin:0;}
 .add-workspace-steps {margin:0;padding:0;list-style:none;counter-reset:step;display:flex;flex-direction:column;gap:20px;}
 .add-workspace-steps > li {counter-increment:step;display:grid;grid-template-columns:24px minmax(0,1fr);column-gap:12px;row-gap:8px;}
 .add-workspace-steps > li::before {content:counter(step);grid-row:1;width:24px;height:24px;border-radius:50%;background:var(--bg-raised);color:var(--text);font-size:var(--fs-xs);display:flex;align-items:center;justify-content:center;}
 .add-workspace-steps > li > * {grid-column:2;}
+/* The heading line is as tall as the number beside it, so the two share a center. */
+.add-workspace-steps > li > :first-child {line-height:24px;}
 .add-workspace-steps label {margin:0;}
 .add-workspace-steps small {color:var(--text-dim);font-size:var(--fs-xs);}
 .add-workspace-command {display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg-deep);padding:4px 4px 4px 12px;}
@@ -513,9 +521,13 @@
 .add-workspace-ok {margin:0;color:var(--ok);font-size:var(--fs-sm);}
 .add-workspace-busy {margin:0;color:var(--text-dim);font-size:var(--fs-sm);}
 .add-workspace-steps .workspace-feedback {margin:0;}
-.add-workspace-choices {border:1px solid var(--border);border-radius:var(--r-sm);padding:0;margin:0;overflow:hidden;}
+/* The question sits above the box, not on its border (a fieldset's own border
+   runs through its legend), and the rows are separated, not the first from the top. */
+.add-workspace-choices {border:0;padding:0;margin:0;min-width:0;}
 .add-workspace-choices legend {padding:0 0 10px;font-weight:600;}
-.add-workspace-choices label {display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:12px;margin:0;padding:12px 14px;border-top:1px solid var(--border);cursor:pointer;}
+.add-workspace-choice-list {border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;}
+.add-workspace-choices label {display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:12px;margin:0;padding:12px 14px;cursor:pointer;}
+.add-workspace-choices label + label {border-top:1px solid var(--border);}
 .add-workspace-choices label.is-selected {background:var(--bg-raised);}
 .add-workspace-choices code {color:var(--text-dim);font-family:var(--font-mono);font-size:var(--fs-xs);}
 .add-workspace-choice-name {font-weight:550;}
