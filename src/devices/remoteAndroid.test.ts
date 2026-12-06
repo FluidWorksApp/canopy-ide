@@ -14,7 +14,7 @@ import {
 // The machine as it really is: redroid's adbd on its loopback 5555, known to
 // its own adb server as 127.0.0.1:5555.
 const REDROID = { port: 5555, serial: "127.0.0.1:5555", state: "device", model: "redroid12_arm64_only" };
-const NAME = "ip-172-31-10-189";
+const NAME = "build-box";
 const LISTEN = [
   "   4: 0100007F:13AD 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 34933 1 0000000000000000 100 0 0 10 0",
   "   5: 0100007F:15B3 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 2235151 1 0000000000000000 100 0 0 10 0",
@@ -66,8 +66,8 @@ describe("naming", () => {
     expect(shortModel("redroid12_arm64_only")).toBe("redroid12");
     expect(shortModel("sdk_gphone64_x86_64")).toBe("sdk gphone64");
     expect(shortModel("Pixel_10")).toBe("Pixel 10");
-    expect(deviceLabel("redroid12_arm64_only", NAME)).toBe("redroid12 on ip-172-31-10-189");
-    expect(deviceLabel("", NAME)).toBe("Android device on ip-172-31-10-189");
+    expect(deviceLabel("redroid12_arm64_only", NAME)).toBe("redroid12 on build-box");
+    expect(deviceLabel("", NAME)).toBe("Android device on build-box");
   });
 });
 
@@ -79,8 +79,8 @@ describe("RemoteAndroidDevices", () => {
     await devices.sync();
     expect(m.invoke).toHaveBeenCalledWith("android_host_devices");
     expect(m.forwardDevicePort).toHaveBeenCalledWith(5555, preferredLocalPort("work-d7b83d6c", 5555));
-    expect(local.connect).toHaveBeenCalledWith("127.0.0.1:52011", "redroid12 on ip-172-31-10-189");
-    expect(devices.labels()).toEqual(new Map([["127.0.0.1:52011", "redroid12 on ip-172-31-10-189"]]));
+    expect(local.connect).toHaveBeenCalledWith("127.0.0.1:52011", "redroid12 on build-box");
+    expect(devices.labels()).toEqual(new Map([["127.0.0.1:52011", "redroid12 on build-box"]]));
   });
 
   it("asks an older host through its command runner, never with a command it lacks", async () => {
@@ -88,7 +88,7 @@ describe("RemoteAndroidDevices", () => {
     const local = adb();
     await new RemoteAndroidDevices({ machines: async () => [m.lent], adb: local }).sync();
     expect(m.invoke.mock.calls.map(([command]) => command)).toEqual(["host_capabilities", "receipt_run_check"]);
-    expect(local.connect).toHaveBeenCalledWith("127.0.0.1:52011", "redroid12 on ip-172-31-10-189");
+    expect(local.connect).toHaveBeenCalledWith("127.0.0.1:52011", "redroid12 on build-box");
   });
 
   it("leaves a healthy device alone and does not ask the machine again before it is due", async () => {
@@ -177,7 +177,7 @@ describe("RemoteAndroidDevices", () => {
       const pass = devices.sync();
       await vi.advanceTimersByTimeAsync(ASK_TIMEOUT_MS);
       await pass;
-      expect(local.connect).toHaveBeenCalledWith("127.0.0.1:52011", "redroid12 on ip-172-31-10-189");
+      expect(local.connect).toHaveBeenCalledWith("127.0.0.1:52011", "redroid12 on build-box");
       // Still answering the first ask: not asked again.
       const before = stuck.invoke.mock.calls.length;
       await devices.sync();
