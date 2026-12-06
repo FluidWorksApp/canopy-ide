@@ -973,6 +973,8 @@ pub fn run() {
             android::android_describe,
             android::android_run,
             android::android_stage_file,
+            android::android_remote_connect,
+            android::android_remote_disconnect,
             preview_host::preview_host_start,
             canopy_host_package::canopy_host_package,
             canopy_host_package::canopy_host_package_read,
@@ -1373,6 +1375,8 @@ pub fn run() {
                 app.state::<browser::BrowserManager>().shutdown_all(app);
                 app.state::<workspace_forward::WorkspaceForwards>()
                     .shutdown_all();
+                // ... and the Android devices those tunnels carried.
+                android::disconnect_remote_all();
                 // ... and any public-link tunnel process.
                 app.state::<tunnel::TunnelManager>().kill_all();
                 // ... and the device hub (expo-device-hub), whose record is

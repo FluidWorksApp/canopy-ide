@@ -5340,6 +5340,9 @@ export interface AndroidDevice {
   state: string;
   model: string;
   emulator: boolean;
+  /** Set for a device another machine lent this computer ("redroid12 on
+   *  build-box"); its serial is only the local end of the tunnel. */
+  label?: string;
 }
 
 /** `projectDir` locates the SDK: a project's local.properties pins one, and it

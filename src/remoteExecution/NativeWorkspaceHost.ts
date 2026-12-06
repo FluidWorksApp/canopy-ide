@@ -59,7 +59,7 @@ for(const command of BRAIN_DESKTOP_COMMANDS)LOCAL_UI.add(command);
 for(const command of ['vault_status','vault_create','vault_unlock','vault_lock','vault_change_passphrase','vault_list','vault_matches','vault_save','vault_delete','vault_reveal','vault_read','vault_fill','vault_import_kdbx','vault_approvals','vault_approve','vault_revoke'])LOCAL_UI.add(command);
 // Android phones and emulators are attached to this computer, and the VM image
 // has no Android SDK, so device tools act on this computer's devices.
-for(const command of ['android_sdk_status','android_devices','android_avds','android_emulator_start','android_emulator_stop','android_screencap','android_ui_dump','android_layout','android_foreground','android_tap','android_reverse','android_reverse_remove','android_text','android_swipe','android_key','android_logcat','android_run','android_describe','android_stage_file'])LOCAL_UI.add(command);
+for(const command of ['android_sdk_status','android_devices','android_avds','android_emulator_start','android_emulator_stop','android_screencap','android_ui_dump','android_layout','android_foreground','android_tap','android_reverse','android_reverse_remove','android_text','android_swipe','android_key','android_logcat','android_run','android_describe','android_stage_file','android_remote_connect','android_remote_disconnect'])LOCAL_UI.add(command);
 // Granting a clicked terminal link is about this computer's files and its Privacy setting.
 for(const command of ['fs_set_link_grants','fs_grant_link_file','workspace_forward_probe','gates_set_global'])LOCAL_UI.add(command);
 // The LAN relay is hosted by the desktop app between people's computers; its
@@ -109,7 +109,11 @@ export class NativeWorkspaceHost implements Host {
   private forwardTickets?: Promise<UnlistenFn>;
   private probeListening=false;
   private get forwardKey(){return connectionKey(this.connection.endpoint,this.connection.workspaceId);}
-  private async forward(port:number){
+  /** Whether a preview has asked for the tunnel: only then are the project's
+   *  other detected servers forwarded too (forwardDetected). */
+  private previewForwarding=false;
+  /** Answer the tunnel's ticket requests for this connection, once. */
+  private async listenForwardTickets(){
     const key=this.forwardKey;
     // Rust owns the connection and its retries; a ticket is one-use and managed
     // tokens rotate here, so it asks for a fresh one before every attempt.
@@ -119,6 +123,11 @@ export class NativeWorkspaceHost implements Host {
     });
     await this.forwardTickets;
     if(!this.probeListening){this.probeListening=true;window.addEventListener('online',this.probeForward);document.addEventListener('visibilitychange',this.probeForward);}
+  }
+  private async forward(port:number){
+    const key=this.forwardKey;
+    this.previewForwarding=true;
+    await this.listenForwardTickets();
     const known=this.forwardedPorts.get(port);if(known)return known;
     const local=await this.desktopCall<number>('workspace_forward_open',{key,port});
     this.forwardedPorts.set(port,local);
@@ -127,6 +136,17 @@ export class NativeWorkspaceHost implements Host {
     await this.desktopCall('preview_allow_ports',{ports:[...this.forwardedPorts].filter(([remote,here])=>remote===here).map(([remote])=>remote)});
     return local;
   }
+  /** A port on this machine's loopback, carried to this computer for
+   *  something that is not a page: an Android device's adbd
+   *  (devices/remoteAndroid.ts). Unlike a preview it never keeps the machine's
+   *  port number, is not offered to pages or to a device's adb reverse, and
+   *  starts no forwarding of the project's servers. `local` asks for the local
+   *  port an earlier forward had, so the device keeps its adb serial. */
+  async forwardDevicePort(port:number,local=0):Promise<number>{
+    if(this.readOnly)throw Error('This workspace is read-only');
+    await this.listenForwardTickets();
+    return this.desktopCall<number>('workspace_forward_open',{key:this.forwardKey,port,local});
+  }
   /** Workspace ports that kept their number on this computer's loopback, so a local device or browser can use the same address. */
   forwardedLoopbackPorts():number[]{return [...this.forwardedPorts].filter(([remote,here])=>remote===here).map(([remote])=>remote);}
   /** The network came back, or the window came to the front: a forwarded path is
@@ -134,7 +154,7 @@ export class NativeWorkspaceHost implements Host {
    *  instead of waiting for the routine ping to notice. */
   private probeForward=()=>{if(this.disposed||!this.forwardTickets||document.visibilityState==='hidden')return;void this.desktop.invoke('workspace_forward_probe',{key:this.forwardKey}).catch(()=>{});};
   private forwardDetected(stats:unknown){
-    if(!this.forwardTickets||!Array.isArray(stats))return;
+    if(!this.previewForwarding||!Array.isArray(stats))return;
     for(const port of new Set(stats.flatMap((session:{ports?:number[]})=>session.ports??[])))if(!this.forwardedPorts.has(port))void this.forward(port).catch(()=>{});
   }
   private projectIdle = false;
