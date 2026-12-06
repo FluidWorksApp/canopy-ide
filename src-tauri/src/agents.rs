@@ -3233,15 +3233,42 @@ fn codex_toml_with_canopy(existing: &str, helper: &str) -> Result<Option<String>
         // the user's — `env`, `startup_timeout_ms` and `tool_timeout_sec` are
         // all real codex options, and setup runs on every launch, so replacing
         // the table wholesale deleted them again each time the app started.
-        let extras = lines[start + 1..end].iter().filter(|line| {
-            let key = line.split('=').next().unwrap_or("").trim();
-            !key.is_empty() && key != "command" && key != "args" && key != "env_vars"
-        });
-        let replacement: Vec<String> = wanted
-            .lines()
-            .map(str::to_string)
-            .chain(extras.cloned())
-            .collect();
+        //
+        // A value can span lines (a multi-line `env_vars = [ … ]` array), so a
+        // key's continuation lines go wherever its first line goes. Judging
+        // line by line kept an old multi-line `env_vars`'s items as "extras"
+        // after the new one-line `env_vars`, a TOML error that stopped grok
+        // from starting and that every later run carried forward. Lines left
+        // stranded that way, with no key and outside any value, are dropped,
+        // which also repairs a file an older Canopy broke.
+        let mut extras: Vec<String> = vec![];
+        let mut depth = 0i32;
+        let mut keeping = false;
+        for line in &lines[start + 1..end] {
+            let opens = |l: &str| l.matches('[').count() as i32 - l.matches(']').count() as i32;
+            if depth > 0 {
+                depth += opens(line);
+                if keeping {
+                    extras.push(line.clone());
+                }
+                continue;
+            }
+            let t = line.trim();
+            let Some((key, _)) = t.split_once('=') else {
+                // Blank, a comment, or a stranded continuation line.
+                if t.starts_with('#') {
+                    extras.push(line.clone());
+                }
+                continue;
+            };
+            let key = key.trim();
+            keeping = !matches!(key, "command" | "args" | "env_vars");
+            depth = opens(line).max(0);
+            if keeping {
+                extras.push(line.clone());
+            }
+        }
+        let replacement: Vec<String> = wanted.lines().map(str::to_string).chain(extras).collect();
         if old.trim_end() == replacement.join("\n") {
             return Ok(None);
         }
@@ -3254,6 +3281,16 @@ fn codex_toml_with_canopy(existing: &str, helper: &str) -> Result<Option<String>
     }
     let mut out = lines.join("\n");
     out.push('\n');
+    // Never write a config the CLI can't read: a broken one stops it starting.
+    // An input that was already unreadable outside our section is left for the
+    // user rather than overwritten with a guess.
+    if out.parse::<toml::Table>().is_err() {
+        return Err(
+            "the merged config would not be valid TOML, so it was left unchanged — check the \
+             file for a syntax error outside [mcp_servers.canopy]"
+                .into(),
+        );
+    }
     Ok(Some(out))
 }
 
@@ -6077,7 +6114,8 @@ mod integration_tests {
             .to_string()
             .contains(&*helper_path_in(h).to_string_lossy()));
         assert_eq!(stop[1]["hooks"][0]["command"], "say done");
-        assert_eq!(hooks_state("codex", h, h), "ours");
+        // Ours and current; nothing here has been trusted through /hooks yet.
+        assert_eq!(hooks_state("codex", h, h), "untrusted");
     }
 
     /// Codex hands a stdio MCP server none of the app's variables, so the
@@ -6112,6 +6150,64 @@ mod integration_tests {
             codex_toml_with_canopy(&out, "/h/.canopy/bin/canopy-hook").unwrap(),
             None
         );
+    }
+
+    /// The shape that stopped grok from starting: a one-line `env_vars`
+    /// followed by the stranded items and closing bracket of an older
+    /// multi-line one. Setup must repair it, keep the user's own keys
+    /// (multi-line ones included), and stay byte-stable afterwards.
+    #[test]
+    fn a_stranded_multi_line_env_vars_is_repaired_not_carried_forward() {
+        let broken = concat!(
+            "[cli]\n",
+            "theme = \"dark\"\n",
+            "[mcp_servers.canopy]\n",
+            "command = \"/h/.canopy/bin/canopy-hook\"\n",
+            "args = [\"--mcp\"]\n",
+            "env_vars = [\"CANOPY_PTY\"]\n",
+            "  \"CANOPY_CTX_PORT\",\n",
+            "  \"CANOPY_CTX_TOKEN\",\n",
+            "]\n",
+            "tool_timeout_sec = 120\n",
+            "enabled_tools = [\n",
+            "  \"canopy_project\",\n",
+            "]\n",
+            "[plugins]\n",
+        );
+        assert!(
+            broken.parse::<toml::Table>().is_err(),
+            "the fixture is the broken file"
+        );
+        let out = codex_toml_with_canopy(broken, "/h/.canopy/bin/canopy-hook")
+            .unwrap()
+            .expect("a broken section is rewritten");
+        let parsed: toml::Table = out.parse().unwrap_or_else(|e| panic!("{e}\n{out}"));
+        let canopy = &parsed["mcp_servers"]["canopy"];
+        assert_eq!(canopy["tool_timeout_sec"].as_integer(), Some(120));
+        assert_eq!(canopy["enabled_tools"].as_array().map(|a| a.len()), Some(1));
+        assert!(canopy["env_vars"].as_array().unwrap().len() > 3);
+        assert_eq!(parsed["cli"]["theme"].as_str(), Some("dark"));
+        assert!(parsed.contains_key("plugins"));
+        assert_eq!(out.matches("env_vars").count(), 1, "{out}");
+        assert_eq!(
+            codex_toml_with_canopy(&out, "/h/.canopy/bin/canopy-hook").unwrap(),
+            None
+        );
+
+        // An older Canopy's own multi-line env_vars is replaced whole.
+        let multi = concat!(
+            "[mcp_servers.canopy]\n",
+            "command = \"/h/.canopy/bin/canopy-hook\"\n",
+            "env_vars = [\n",
+            "  \"CANOPY_PTY\",\n",
+            "]\n",
+        );
+        let out = codex_toml_with_canopy(multi, "/h/.canopy/bin/canopy-hook")
+            .unwrap()
+            .unwrap();
+        out.parse::<toml::Table>()
+            .unwrap_or_else(|e| panic!("{e}\n{out}"));
+        assert_eq!(out.matches("env_vars").count(), 1, "{out}");
     }
 
     /// A section that points somewhere else is not ours to rewrite.
@@ -7002,7 +7098,13 @@ mod integration_tests {
                 "{agent} was not repaired: {:?}",
                 report.repaired
             );
-            assert_eq!(hooks_state(agent, h, h), "ours");
+            // Codex's hooks are current but not yet trusted through /hooks.
+            let want = if agent == "codex" {
+                "untrusted"
+            } else {
+                "ours"
+            };
+            assert_eq!(hooks_state(agent, h, h), want);
         }
         assert_eq!(
             mcp_state("codex", h, h),
@@ -7071,7 +7173,7 @@ mod integration_tests {
         let healed = std::fs::read_to_string(config).unwrap();
         assert!(healed.contains(&current));
         assert!(!healed.contains(old));
-        assert_eq!(hooks_state("codex", h, h), "ours");
+        assert_eq!(hooks_state("codex", h, h), "untrusted");
     }
 
     /// A version bump re-applies owned integrations, because that is when a
