@@ -1004,7 +1004,13 @@ fn hooks_are_ours_in(agent: &str, cfg: &str, home: &str) -> bool {
         "agy" => serde_json::from_str::<serde_json::Value>(&raw)
             .ok()
             .and_then(|v| v.get("canopy").cloned())
-            .is_some_and(|hooks| complete(&hooks, AGY_HOOK_EVENTS)),
+            // The gate's matcher too: an install from before agy's 1.5 tool
+            // names must read as stale so setup rewrites it, or file writes
+            // and reads under the new names never reach the gate.
+            .is_some_and(|hooks| {
+                complete(&hooks, AGY_HOOK_EVENTS)
+                    && hooks["PreToolUse"][0]["matcher"].as_str() == Some(AGY_GATE_MATCHER)
+            }),
         "opencode" => [
             "chat.message",
             "case \"message.updated\"",
@@ -2139,8 +2145,11 @@ const CURSOR_GATE_MATCHER: &str = "Shell|Write|Read|Delete|WebFetch|MCP";
 const GATE_TOOLS_ANY_MATCHER: &str = "Bash|Edit|Write|MultiEdit|Read|WebFetch|mcp__.*";
 
 /// Antigravity's own tool names (antigravity.google/docs/hooks): shell, the
-/// three writers, file and URL reads, and Canopy's MCP tools.
-const AGY_GATE_MATCHER: &str = "run_command|write_to_file|replace_file_content|multi_replace_file_content|view_file|read_url_content|.*canopy_vault.*|.*browser_.*";
+/// writers, file and URL reads, and Canopy's MCP tools. agy carries two tool
+/// sets and the model picks which: the 1.2.x `write_to_file` family keyed on
+/// `TargetFile`, and the `write_file` / `edit_file` / `read_file` set keyed on
+/// `Path` that gemini-4 sessions use in 1.5.25.
+const AGY_GATE_MATCHER: &str = "run_command|write_to_file|replace_file_content|multi_replace_file_content|write_file|edit_file|delete_file|view_file|read_file|read_url_content|.*canopy_vault.*|.*browser_.*";
 
 /// Where the hook helper lives once installed. Hooks reference this stable path
 /// rather than the app bundle, so they keep working across upgrades and don't
@@ -6475,6 +6484,29 @@ mod integration_tests {
         for flat in ["SessionStart", "PreInvocation", "PostInvocation", "Stop"] {
             assert_eq!(canopy[flat][0]["type"], "command", "{flat}");
             assert!(canopy[flat][0].get("hooks").is_none(), "{flat}");
+        }
+    }
+
+    /// An install written before agy 1.5's `write_file`/`edit_file`/`read_file`
+    /// tools has every event but the old matcher. It must read as not set up,
+    /// so the integration check offers setup and the gate starts seeing them.
+    #[test]
+    fn antigravity_install_with_an_older_gate_matcher_reads_as_stale() {
+        let home = scratch_home("agy-old-matcher");
+        let h = home.to_str().unwrap();
+        setup_agent("agy", h).unwrap();
+        assert!(hooks_are_ours("agy", h));
+        let shared = home.join(".gemini/config/hooks.json");
+        let mut cfg = read_json_config(&shared).unwrap();
+        cfg["canopy"]["PreToolUse"][0]["matcher"] = serde_json::json!(
+            "run_command|write_to_file|replace_file_content|multi_replace_file_content|view_file|read_url_content|.*canopy_vault.*|.*browser_.*"
+        );
+        write(&shared, &serde_json::to_string(&cfg).unwrap());
+        assert!(!hooks_are_ours("agy", h));
+        setup_agent("agy", h).unwrap();
+        assert!(hooks_are_ours("agy", h));
+        for tool in ["write_file", "edit_file", "read_file"] {
+            assert!(AGY_GATE_MATCHER.split('|').any(|m| m == tool), "{tool}");
         }
     }
 

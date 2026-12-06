@@ -870,7 +870,8 @@ const READ_TOOLS: &[&str] = &[
     "fs_read",
 ];
 /// The keys a CLI puts a path under: Claude/Codex/Grok `file_path`, OpenCode
-/// `filePath`, Amp/omp/Cursor `path`, Antigravity `TargetFile`/`AbsolutePath`.
+/// `filePath`, Amp/omp/Cursor `path`, Antigravity `TargetFile`/`AbsolutePath`
+/// (1.2.x tools) and `Path` (1.5.x `write_file`/`edit_file`/`read_file`).
 const PATH_KEYS: &[&str] = &[
     "file_path",
     "notebook_path",
@@ -878,6 +879,7 @@ const PATH_KEYS: &[&str] = &[
     "filePath",
     "TargetFile",
     "AbsolutePath",
+    "Path",
     "target_file",
 ];
 
@@ -3913,6 +3915,15 @@ mod tests {
             ("search_replace", serde_json::json!({"file_path": "a.rs"})),
             ("Delete", serde_json::json!({"path": "a.rs"})),
             ("Edit", serde_json::json!({"filePath": "a.rs"})),
+            // Antigravity 1.5.25's set, keyed on a capitalised `Path`.
+            (
+                "write_file",
+                serde_json::json!({"Path": "/w/a.rs", "Content": "x"}),
+            ),
+            (
+                "edit_file",
+                serde_json::json!({"Path": "/w/a.rs", "Target": "x"}),
+            ),
         ] {
             assert_eq!(
                 act(tool, input).writes,
@@ -3923,6 +3934,10 @@ mod tests {
         // Reads and fetches.
         assert_eq!(
             act("view_file", serde_json::json!({"AbsolutePath": "/w/.env"})).reads,
+            vec![PathBuf::from("/w/.env")]
+        );
+        assert_eq!(
+            act("read_file", serde_json::json!({"Path": "/w/.env"})).reads,
             vec![PathBuf::from("/w/.env")]
         );
         assert_eq!(

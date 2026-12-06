@@ -1063,8 +1063,10 @@ fn normalize_event(event: &mut serde_json::Value, agent: &str) {
         }
     }
     if agent == "agy" {
-        // Antigravity 1.1.x uses protojson camelCase, unlike the Claude-shaped
-        // contract every downstream consumer reads.
+        // Antigravity uses protojson camelCase, unlike the Claude-shaped
+        // contract every downstream consumer reads. The event name too: 1.5.25
+        // sends `hookEventName` and no `hook_event_name`, and without this
+        // every agy event arrived nameless and was ignored.
         for (from, to) in [
             ("conversationId", "session_id"),
             ("transcriptPath", "transcript_path"),
@@ -1072,6 +1074,15 @@ fn normalize_event(event: &mut serde_json::Value, agent: &str) {
         ] {
             if let Some(value) = map.get(from).cloned() {
                 map.insert(to.into(), value);
+            }
+        }
+        if map
+            .get("hook_event_name")
+            .and_then(|v| v.as_str())
+            .is_none()
+        {
+            if let Some(value) = map.get("hookEventName").cloned() {
+                map.insert("hook_event_name".into(), value);
             }
         }
         if map.get("cwd").and_then(|v| v.as_str()).is_none() {
@@ -1099,11 +1110,15 @@ fn normalize_event(event: &mut serde_json::Value, agent: &str) {
             .to_string();
         map.insert("agy_event".into(), serde_json::json!(name));
         // Invocation hooks bracket individual model calls, not a human turn.
-        // They prove activity; only Stop proves that the whole loop is idle.
+        // They prove activity; only Stop proves that the whole loop is idle,
+        // and only when agy says so: a Stop with `fullyIdle: false` still has
+        // subagents or background work running.
+        let still_running = map.get("fullyIdle").and_then(|v| v.as_bool()) == Some(false);
         let sig = match name.as_str() {
             "PreToolUse" | "PostToolUse" | "PreInvocation" | "PostInvocation" => {
                 Some("turn-progress")
             }
+            "Stop" if still_running => Some("turn-progress"),
             "Stop" => Some("turn-end"),
             _ => None,
         };
@@ -1793,7 +1808,9 @@ struct EditRecord {
 ///   CodeContent}, replace_file_content {TargetFile, TargetContent,
 ///   ReplacementContent}, multi_replace_file_content {TargetFile,
 ///   ReplacementChunks[]}, edit_file {TargetFile, CodeEdit} (CodeEdit is a
-///   sketch with `{{...}}` elisions, so only its path is kept).
+///   sketch with `{{...}}` elisions, so only its path is kept). And the set
+///   gemini-4 sessions use in 1.5.25, seen on a live run: write_file {Path,
+///   Content} and edit_file {Path, Target, Replacement}.
 ///
 /// Amp, Cursor and Aider edit tools are unverified and fall through to
 /// nothing, which is today's behaviour. Native tools count only on
@@ -1894,9 +1911,17 @@ fn edit_records(agent: &str, event: &serde_json::Value) -> Vec<EditRecord> {
                 _ => vec![rec(&p, None, None)],
             })
             .unwrap_or_default(),
-        ("agy", "edit_file") => first_path(&["TargetFile"])
-            .map(|p| vec![rec(&p, None, None)])
+        ("agy", "write_file") => first_path(&["Path", "TargetFile"])
+            .map(|p| vec![rec(&p, None, s(&input["Content"]))])
             .unwrap_or_default(),
+        ("agy", "edit_file") => {
+            if let Some(p) = first_path(&["Path"]) {
+                return vec![rec(&p, s(&input["Target"]), s(&input["Replacement"]))];
+            }
+            first_path(&["TargetFile"])
+                .map(|p| vec![rec(&p, None, None)])
+                .unwrap_or_default()
+        }
         _ => vec![],
     }
 }
@@ -9203,7 +9228,7 @@ mod tests {
     fn antigravity_file_tools_are_recognised_from_its_tool_call() {
         let ev = |name: &str, args: serde_json::Value| {
             let mut e = serde_json::json!({
-                "hook_event_name": "PostToolUse", "conversationId": "c-1",
+                "hookEventName": "PostToolUse", "conversationId": "c-1",
                 "workspacePaths": ["/w"], "stepIdx": 4, "modelName": "gemini-3",
                 "toolCall": { "name": name, "args": args },
             });
@@ -9256,6 +9281,32 @@ mod tests {
             ),
             vec![rec("/w/d.go", None, None)]
         );
+        // The 1.5.25 set, as a live gemini-4 session sent it.
+        assert_eq!(
+            edit_records(
+                "agy",
+                &ev(
+                    "write_file",
+                    serde_json::json!({ "Path": "/w/notes.txt", "Content": "alpha\n" })
+                )
+            ),
+            vec![rec("/w/notes.txt", None, Some("alpha\n"))]
+        );
+        assert_eq!(
+            edit_records(
+                "agy",
+                &ev(
+                    "edit_file",
+                    serde_json::json!({ "Path": "/w/notes.txt", "Target": "alpha", "Replacement": "beta" })
+                )
+            ),
+            vec![rec("/w/notes.txt", Some("alpha"), Some("beta"))]
+        );
+        assert!(edit_records(
+            "agy",
+            &ev("read_file", serde_json::json!({ "Path": "/w/notes.txt" }))
+        )
+        .is_empty());
         assert!(edit_records(
             "agy",
             &ev("run_command", serde_json::json!({ "CommandLine": "ls" }))
@@ -9908,7 +9959,7 @@ mod tests {
             "workspacePaths": ["/repo"],
             "transcriptPath": "/repo/transcript.jsonl",
             "modelName": "auto",
-            "hook_event_name": "PreInvocation"
+            "hookEventName": "PreInvocation"
         });
         normalize_event(&mut event, "agy");
         assert_eq!(event["session_id"], "agy-1");
@@ -9928,14 +9979,63 @@ mod tests {
         let mut event = serde_json::json!({
             "conversationId": "agy-1",
             "workspacePaths": ["/repo"],
-            "hook_event_name": "Stop"
+            "hookEventName": "Stop",
+            "fullyIdle": true,
+            "terminationReason": "NO_TOOL_CALL"
         });
         normalize_event(&mut event, "agy");
+        assert_eq!(event["hook_event_name"], "Stop");
         assert_eq!(event["canopy_signal"], "turn-end");
         assert_eq!(
             declared_state("agy", "Stop", &event),
             Some(("idle", "turn-boundary", "proven"))
         );
+    }
+
+    #[test]
+    fn antigravity_stop_with_work_still_running_is_not_idle() {
+        // agy fires Stop per execution; `fullyIdle: false` means subagents or
+        // background work are still going, so the tab must not read finished.
+        let mut event = serde_json::json!({
+            "conversationId": "agy-1",
+            "workspacePaths": ["/repo"],
+            "hookEventName": "Stop",
+            "fullyIdle": false
+        });
+        normalize_event(&mut event, "agy");
+        assert_eq!(event["canopy_signal"], "turn-progress");
+        assert_eq!(
+            declared_state("agy", "Stop", &event),
+            Some(("working", "tool-activity", "proven"))
+        );
+    }
+
+    #[test]
+    fn antigravity_1_5_payload_carries_its_event_name_through() {
+        // The shape agy 1.5.25 hands a hook, trimmed: camelCase throughout,
+        // the event name only as `hookEventName`, and `cwd` already present.
+        let mut event = serde_json::json!({
+            "conversationId": "7a22",
+            "rootConversationId": "7a22",
+            "cwd": "/repo",
+            "workspacePaths": ["/repo"],
+            "hookEventName": "PreToolUse",
+            "modelName": "gemini-4-neon-high",
+            "stepIdx": 2,
+            "toolCall": {
+                "id": "call_1",
+                "name": "run_command",
+                "args": { "CommandLine": "echo hi", "WaitMsBeforeAsync": 5000 }
+            }
+        });
+        normalize_event(&mut event, "agy");
+        assert_eq!(event["hook_event_name"], "PreToolUse");
+        assert_eq!(event["agy_event"], "PreToolUse");
+        assert_eq!(event["session_id"], "7a22");
+        assert_eq!(event["cwd"], "/repo");
+        assert_eq!(event["tool_name"], "run_command");
+        assert_eq!(event["tool_input"]["CommandLine"], "echo hi");
+        assert_eq!(event["canopy_signal"], "turn-progress");
     }
 
     #[test]
