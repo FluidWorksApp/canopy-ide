@@ -2109,21 +2109,6 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
                   <BrainAutomation />
                 </Item>
                 <Item
-                  name="Builder lens summaries"
-                  desc="Explain each saved step in plain words."
-                >
-                  <Checkbox
-                    checked={s.lensAutoSummaries}
-                    onChange={(v) => patch({ lensAutoSummaries: v })}
-                    label="Summarise changes automatically"
-                    hint={
-                      s.lensAutoSummaries
-                        ? "Written in the background, once per step."
-                        : "Steps show your request. Layers on demand."
-                    }
-                  />
-                </Item>
-                <Item
                   name="Agent awareness"
                   desc="Tell other agents on the same code what changed."
                 >

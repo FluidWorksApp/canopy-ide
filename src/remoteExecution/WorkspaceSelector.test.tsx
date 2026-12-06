@@ -22,9 +22,8 @@ it('separates new workspace setup and scopes controls to the selected workspace 
  expect(screen.getByRole('button',{name:'Use this workspace'})).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'+ Add a workspace'}));
  expect(screen.getByRole('dialog',{name:'Add a workspace'})).toBeInTheDocument();
- expect(screen.getByRole('radio',{name:'Canopy cloud'})).toHaveAttribute('aria-checked','true');
- expect(screen.getByLabelText('Name')).toBeInTheDocument();expect(screen.queryByText(/T3/)).toBeNull();
- fireEvent.click(screen.getByRole('radio',{name:'Your own machine'}));
+ // Canopy cloud is hidden: adding a workspace means connecting your own machine.
+ expect(screen.queryByRole('radio',{name:'Canopy cloud'})).toBeNull();expect(screen.queryByText(/T3/)).toBeNull();
  expect(screen.getByText('npx canopy-host up')).toBeInTheDocument();expect(screen.getByLabelText('Paste the link it prints')).toBeInTheDocument();
  expect(screen.queryByRole('tablist',{name:'Workspaces'})).toBeNull();
 });

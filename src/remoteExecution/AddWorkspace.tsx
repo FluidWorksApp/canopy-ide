@@ -10,9 +10,17 @@ import { ManagedWorkspaces } from './ManagedWorkspaces';
 type Host = { endpoint: string; token: string };
 export type OpenMachine = (workspace: RemoteWorkspace, host: Host, copyAccounts: boolean) => Promise<void>;
 
-/** "Add a workspace": a Canopy cloud workspace, or a machine running canopy-host. */
+/** Whether "Add a workspace" offers new Canopy cloud workspaces. Hidden for now:
+ *  workspaces are your own machines. Cloud workspaces that already exist still
+ *  show in the Workspaces panel, so they can be opened, stopped or deleted. */
+export const CANOPY_CLOUD_AVAILABLE = false;
+
+/** "Add a workspace": a machine running canopy-host, or (when offered) a Canopy cloud workspace. */
 export function AddWorkspace({ onCancel, onCreated, onOpen }: { onCancel: () => void; onCreated: () => void; onOpen: OpenMachine }) {
-  const [tab, setTab] = useState<'cloud' | 'machine'>('cloud');
+  const [tab, setTab] = useState<'cloud' | 'machine'>(CANOPY_CLOUD_AVAILABLE ? 'cloud' : 'machine');
+  if (!CANOPY_CLOUD_AVAILABLE) {
+    return <div className="workspace-tools add-workspace"><ConnectMachine onCancel={onCancel} onOpen={onOpen}/></div>;
+  }
   return <div className="workspace-tools add-workspace">
     <Segmented aria-label="Where it runs" value={tab} onChange={setTab} options={[
       { id: 'cloud', label: <span className="add-workspace-tab"><CloudIcon size={14}/>Canopy cloud</span> },
