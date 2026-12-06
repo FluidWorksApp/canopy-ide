@@ -11931,6 +11931,21 @@ input[type="checkbox"]:checked::after {
   transform: rotate(45deg);
 }
 
+/* Some of what it covers is ticked (a folder in a file tree): a dash. */
+input[type="checkbox"]:indeterminate {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+input[type="checkbox"]:indeterminate::after {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 2px;
+  margin: 7px auto 0;
+  background: var(--on-accent);
+}
+
 /* A radio is a dot, not a tick. */
 input[type="radio"]:checked::after {
   content: "";

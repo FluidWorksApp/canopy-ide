@@ -34,6 +34,9 @@ export interface ChannelMachine {
   desktop: boolean;
   /** Connected view-only: nothing may be run or written there. */
   readOnly?: boolean;
+  /** A host's workspace folder, where a command runs when there is no
+   *  checkout to run it in. Unset: the host's default (/workspace). */
+  root?: string;
 }
 
 /** A refusal or failure the person (or the agent) can act on. `detail` holds

@@ -281,7 +281,43 @@ fn env_files(top: &Path) -> Vec<(String, u64)> {
 }
 
 fn in_heavy_dir(name: &str) -> bool {
-    name.split('/').any(|part| HEAVY_DIRS.contains(&part))
+    name.split('/')
+        .any(|part| HEAVY_DIRS.contains(&part) || JUNK_DIRS.contains(&part))
+}
+
+/// Tool caches and logs: regenerated on the other side, never worth a tick.
+const JUNK_DIRS: [&str; 11] = [
+    ".playwright-mcp",
+    ".astro",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".svelte-kit",
+    ".nuxt",
+    ".parcel-cache",
+    ".nyc_output",
+    "coverage",
+    "logs",
+];
+
+/// OS litter and logs, by file name.
+fn is_junk_file(name: &str) -> bool {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    let lower = base.to_ascii_lowercase();
+    matches!(lower.as_str(), ".ds_store" | "thumbs.db" | "desktop.ini")
+        || lower.starts_with("._")
+        || [".log", ".tmp", ".swp", ".swo", ".pid"]
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+}
+
+/// Another checkout inside this one: a worktree (`.claude/worktrees/x`, whose
+/// `.git` is a file), a nested repository, or a bare `*.git` folder. Its files
+/// belong to that checkout and arrive with it, not as this one's extras.
+fn is_other_checkout(top: &Path, rel: &str) -> bool {
+    let rel = rel.trim_end_matches('/');
+    rel.rsplit('/').next().is_some_and(|n| n.ends_with(".git"))
+        || top.join(rel).join(".git").exists()
 }
 
 /// env/secret, config, data or other, from the file name alone.
@@ -330,15 +366,20 @@ fn expand_dir(top: &Path, dir: &str, out: &mut Vec<String>, budget: &mut usize) 
             continue;
         };
         let rel = format!("{}{}", dir, name);
-        if HEAVY_DIRS.contains(&name.as_str()) {
+        if HEAVY_DIRS.contains(&name.as_str()) || JUNK_DIRS.contains(&name.as_str()) {
             continue;
         }
         match entry.file_type() {
             Ok(t) if t.is_file() => {
+                if is_junk_file(&rel) {
+                    continue;
+                }
                 *budget -= 1;
                 out.push(rel);
             }
-            Ok(t) if t.is_dir() && rel.matches('/').count() < 4 => {
+            Ok(t)
+                if t.is_dir() && rel.matches('/').count() < 4 && !is_other_checkout(top, &rel) =>
+            {
                 expand_dir(top, &format!("{rel}/"), out, budget)
             }
             _ => {}
@@ -361,10 +402,13 @@ fn ignored_candidates(top: &Path) -> Vec<Candidate> {
     let mut paths = Vec::new();
     let mut budget = 2000usize;
     for name in names.split('\0').filter(|n| !n.is_empty()) {
-        if in_heavy_dir(name) {
+        if in_heavy_dir(name) || is_junk_file(name) {
             continue;
         }
         if name.ends_with('/') {
+            if is_other_checkout(top, name) {
+                continue;
+            }
             expand_dir(top, name, &mut paths, &mut budget);
         } else {
             paths.push(name.to_string());
@@ -633,8 +677,13 @@ fn prepare_with(
     prepared = package_files(top, files, dir, prepared)?;
     if state.stashes > 0 {
         prepared.skipped.push(format!(
-            "{} stash entries stayed on this Mac",
-            state.stashes
+            "{} stash {} stayed on this Mac",
+            state.stashes,
+            if state.stashes == 1 {
+                "entry"
+            } else {
+                "entries"
+            }
         ));
     }
     Ok(prepared)
@@ -1042,9 +1091,19 @@ mod tests {
         std::fs::write(mac.join("node_modules/pkg/a.js"), "x").unwrap();
         std::fs::create_dir_all(mac.join(".canopy/spot")).unwrap();
         std::fs::write(mac.join(".canopy/spot/shot.png"), "x").unwrap();
+        // Litter, logs, tool caches and other checkouts are not offered.
+        std::fs::write(mac.join(".DS_Store"), "x").unwrap();
+        std::fs::create_dir_all(mac.join("local/.playwright-mcp")).unwrap();
+        std::fs::write(mac.join("local/.playwright-mcp/console.log"), "x").unwrap();
+        std::fs::write(mac.join("local/dev.log"), "x").unwrap();
+        std::fs::create_dir_all(mac.join(".claude/worktrees/feature/src")).unwrap();
+        std::fs::write(mac.join(".claude/worktrees/feature/.git"), "gitdir: /x\n").unwrap();
+        std::fs::write(mac.join(".claude/worktrees/feature/src/a.ts"), "x").unwrap();
+        std::fs::create_dir_all(mac.join(".claude/worktrees/store.git")).unwrap();
+        std::fs::write(mac.join(".claude/worktrees/store.git/config"), "x").unwrap();
         std::fs::write(
             mac.join(".gitignore"),
-            ".env\nnode_modules\nlocal/\n*.sqlite\n.canopy/\n",
+            ".env\nnode_modules\nlocal/\n*.sqlite\n.canopy/\n.DS_Store\n.claude/worktrees/\n",
         )
         .unwrap();
         let found = ignored_candidates(&mac);

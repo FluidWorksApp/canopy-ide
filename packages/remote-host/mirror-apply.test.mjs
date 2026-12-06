@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdtemp,mkdir,readFile,rm,writeFile,symlink,lstat} from 'node:fs/promises';
 import path from 'node:path';import os from 'node:os';import {randomUUID} from 'node:crypto';
-import {MirrorJobs,checkMembers,installPlan,mirrorStaging,toolchainNotes,validBranch} from './mirror-apply.mjs';
+import {MirrorJobs,checkMembers,installPlan,mirrorStaging,toolchainNotes,validBranch,startFailure,bootstrapFor,toolEnv} from './mirror-apply.mjs';
 
 const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8',env:{...process.env,GIT_AUTHOR_NAME:'T',GIT_AUTHOR_EMAIL:'t@e',GIT_COMMITTER_NAME:'T',GIT_COMMITTER_EMAIL:'t@e'}});
 const wait=async(jobs,id)=>{for(let i=0;i<400;i++){const status=jobs.status(id);if(status.state!=='running')return status;await new Promise(r=>setTimeout(r,25));}throw Error('job did not finish');};
@@ -247,4 +247,43 @@ test('a normal setup still requires a valid commit',async()=>{
  const f=await fixture();
  try{await assert.rejects(f.jobs.start({id:randomUUID(),repo:'repo',install:false}),/Invalid commit/);}
  finally{await f.cleanup();}
+});
+
+test('a missing install tool is reported as not installed, not as "could not start"', () => {
+ assert.match(startFailure('bun',Object.assign(Error('spawn bun ENOENT'),{code:'ENOENT'})),/^bun is not installed on this machine/);
+ assert.equal(startFailure('bun',Object.assign(Error('spawn bun EACCES'),{code:'EACCES'})),'bun could not start: spawn bun EACCES');
+});
+
+test('a package manager missing on the machine is installed from npm, then the install runs',async()=>{
+ const f=await fixture();
+ try{
+  const {spawn}=await import('node:child_process');
+  const ran=[],envs=[];let bunThere=false;
+  const enoent=()=>{const child=spawn('/bin/sh',['-c','exit 0']);queueMicrotask(()=>child.emit('error',Object.assign(Error('spawn bun ENOENT'),{code:'ENOENT'})));return child;};
+  const launch=(bin,args,options)=>{
+   ran.push([bin,...args].join(' '));
+   if(bin==='bun'||bin==='npm')envs.push(options.env);
+   if(bin==='bun'&&!bunThere)return enoent();
+   if(bin==='npm'){bunThere=true;return spawn('/bin/sh',['-c','exit 0'],options);}
+   if(bin==='bun')return spawn('/bin/sh',['-c','mkdir node_modules'],options);
+   return spawn(bin,args,options);
+  };
+  const jobs=new MirrorJobs({scoped:async p=>path.resolve(f.root,p),root:f.root,home:f.home,launch});
+  await writeFile(path.join(f.repo,'bun.lock'),'{}');
+  const id=randomUUID();await mkdir(mirrorStaging(f.root,id),{recursive:true});
+  await jobs.start({id,repo:'repo',head:git(f.repo,'rev-parse','HEAD').trim(),branch:'main'});
+  const status=await wait(jobs,id);
+  assert.deepEqual(ran.filter(r=>/^(bun|npm) /.test(r)),['bun install --frozen-lockfile','npm install -g --no-audit --no-fund bun','bun install --frozen-lockfile']);
+  assert.deepEqual(status.installs.map(i=>[i.tool,i.state,i.detail]),[['bun','done',undefined]]);
+  assert.ok(status.notes.includes('bun was not installed on this machine; Canopy installed it.'));
+  for(const env of envs){assert.equal(env.NPM_CONFIG_PREFIX,path.join(f.home,'.local'));assert.ok(env.PATH.startsWith(path.join(f.home,'.local','bin')+':'));}
+ }finally{await f.cleanup();}
+});
+
+test('only package managers npm can supply are installed for you',()=>{
+ assert.deepEqual(bootstrapFor('pnpm',['corepack','pnpm','install','--frozen-lockfile']).argv,['pnpm','install','--frozen-lockfile']);
+ assert.equal(bootstrapFor('pnpm',['pnpm','install']),null);
+ assert.equal(bootstrapFor('npm',['npm','ci']),null);
+ assert.equal(bootstrapFor('pip',['/bin/sh','-c','x']),null);
+ assert.equal(toolEnv('/h',{PATH:'/usr/bin'},'/opt/node/bin/node').PATH,'/h/.local/bin:/h/.bun/bin:/opt/node/bin:/usr/bin');
 });

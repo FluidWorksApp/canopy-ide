@@ -24,15 +24,41 @@ beforeEach(()=>{
  host.mockImplementation(async()=>'{"projects":[],"openIds":[]}');
 });
 
-it('groups candidate files by category and leaves secret-looking ones unchecked with a warning',async()=>{
+it('lists credentials apart and unticked, ticks settings and data, and leaves the rest for the person',async()=>{
  render(<ProjectSetupDialog projectId="p1" projectName="Shop" workspaceName="Studio" components={[component]}/>);
  expect(await screen.findByLabelText(/config\/local\.json/)).toBeTruthy();
  expect((screen.getByLabelText(/^\.env/) as HTMLInputElement).checked).toBe(false);
  expect((screen.getByLabelText(/config\/local\.json/) as HTMLInputElement).checked).toBe(true);
  expect((screen.getByLabelText(/data\/dev\.sqlite/) as HTMLInputElement).checked).toBe(true);
- expect(screen.getByText(/Credentials\. Copied only if ticked/)).toBeTruthy();
- for(const heading of ['Secrets','Config','Data','Other'])expect(screen.getByText(heading)).toBeTruthy();
+ expect((screen.getByLabelText('notes.txt') as HTMLInputElement).checked).toBe(false);
+ expect(screen.getByText('Credentials')).toBeTruthy();
+ expect(screen.getByText(/Copied only if ticked/)).toBeTruthy();
+ expect(screen.getByText(/2 of 3 files ticked/)).toBeTruthy();
  expect((screen.getByLabelText(/Install dependencies/) as HTMLInputElement).checked).toBe(true);
+});
+
+it('shows a long list as closed folders that a tick covers whole',async()=>{
+ const many=[
+  ...Array.from({length:20},(_,i)=>({path:`.astro/cache/f${i}.json`,size:100,category:'config'})),
+  {path:'.claude/settings.local.json',size:3000,category:'config'},
+  {path:'notes.txt',size:5,category:'other'},
+ ];
+ tauri.mockImplementation(async(c:string)=>c==='execution_mirror_candidates'?{relative:'',files:many}:c==='store_load'?'null':[]);
+ render(<ProjectSetupDialog projectId="p1" projectName="Shop" workspaceName="Studio" components={[component]}/>);
+ // One row per folder, a chain of single folders as one, none of their files yet.
+ const folder=await screen.findByLabelText('.astro/cache/');
+ expect(screen.getByText('.astro/cache/')).toBeTruthy();
+ expect(screen.getByText(/20 files · 2 KB/)).toBeTruthy();
+ expect(screen.queryByLabelText('.astro/cache/f0.json')).toBeNull();
+ expect((folder as HTMLInputElement).checked).toBe(true);
+ fireEvent.click(folder);
+ expect((folder as HTMLInputElement).checked).toBe(false);
+ expect(screen.getByText(/1 of 22 files ticked/)).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Open .astro/cache'}));
+ const one=screen.getByLabelText('.astro/cache/f0.json') as HTMLInputElement;
+ expect(one.checked).toBe(false);
+ fireEvent.click(one);
+ expect((folder as HTMLInputElement).indeterminate).toBe(true);
 });
 
 it('sends nothing until the button is pressed, then sets up only the chosen files',async()=>{
@@ -40,7 +66,7 @@ it('sends nothing until the button is pressed, then sets up only the chosen file
  await screen.findByLabelText(/config\/local\.json/);
  expect(tauri.mock.calls.some(c=>c[0]==='execution_mirror_send')).toBe(false);
  fireEvent.click(screen.getByLabelText(/^\.env/));
- fireEvent.click(screen.getByLabelText(/notes\.txt/));
+ fireEvent.click(screen.getByLabelText('notes.txt'));
  fireEvent.click(screen.getByRole('button',{name:'Set up on Studio'}));
  // The project is not on this Mac per the mocked inspection, which the progress view reports.
  expect(await screen.findByText(/not on this Mac/)).toBeTruthy();

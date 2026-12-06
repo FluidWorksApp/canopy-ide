@@ -28,3 +28,10 @@ test('project execution remains workspace-only and file access rejects traversal
  await writeFile(path.join(options.workspace,'source.ts'),'source');
  assert.equal(await resolveWorkspacePath('source.ts',options),path.join(options.workspace,'source.ts'));
 });
+test('a path outside the workspace is named in the error, so a failed setup says which one',async t=>{
+ const options=await fixture(t);
+ await assert.rejects(resolveWorkspacePath('/workspace/p-1',{workspace:options.workspace}),{message:'Path outside selected workspace: /workspace/p-1'});
+ await assert.rejects(resolveWorkspacePath('../elsewhere',{workspace:options.workspace}),{message:'Path outside selected workspace: ../elsewhere'});
+ await symlink(options.outside,path.join(options.workspace,'link'));
+ await assert.rejects(resolveWorkspacePath('link/x',{workspace:options.workspace,create:true}),{message:'Symlink outside selected workspace: link/x'});
+});

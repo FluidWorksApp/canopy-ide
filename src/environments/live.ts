@@ -7,6 +7,7 @@
 // host and never rewrites the saved active workspace.
 import type { Host } from "../host/contract";
 import { openTemporaryWorkspace, type TemporaryDeps, type TemporaryWorkspace } from "../remoteExecution/temporaryWorkspace";
+import type { MirrorTarget } from "../remoteExecution/mirror";
 import { EnvironmentRegistry } from "./registry";
 import { forgetEnvironment } from "./ptyRoute";
 import { stopListeningToMachine } from "../ipc";
@@ -26,6 +27,11 @@ export interface ConnectedMachine {
   host: Host;
   readOnly: boolean;
   invoke: TemporaryWorkspace["invoke"];
+  /** Its workspace folder, when the host reports one. */
+  root?: string;
+  /** Its current credential, for work this Mac sends there directly (the
+   *  project setup's upload). Read when sending: it is renewed in place. */
+  target?: () => MirrorTarget;
 }
 
 /** Connect to a workspace for work on it, reusing a connection already open.
@@ -52,7 +58,7 @@ export async function connectMachine(
       { secondary: true },
     );
   }
-  return { env, name: ws.workspaceName, host: ws.host, readOnly: ws.readOnly, invoke: ws.invoke };
+  return { env, name: ws.workspaceName, host: ws.host, readOnly: ws.readOnly, invoke: ws.invoke, ...(ws.root ? { root: ws.root } : {}), ...(ws.connection ? { target: ws.connection } : {}) };
 }
 
 /** Let go of a machine: close the connection and forget its terminals. */

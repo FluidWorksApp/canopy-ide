@@ -1,4 +1,5 @@
 import { activeWorkspace } from "../../remoteExecution/workspace";
+import { takeSetupFollowUp, withSetupFollowUp } from "../../remoteExecution/setupFollowUp";
 import { publishAgentLives, type AgentLifeEntry } from "../../agentLifeRegistry";
 import { TELEPORT_CLI_ID } from "../../../shared/agentCliIdentity";
 import { effectivePreference } from "../../placement/balancer";
@@ -10,7 +11,7 @@ import { fetchMachineDigests } from "../../environments/remoteDigests";
 import { activeExecutionTarget, canLaunchOnActiveTarget, requestTargetTransition } from "../../placement/transitions";
 import { TELEPORT_TO_MAC, TeleportFlow } from "../TeleportFlow";
 import type { ForeignSession } from "../../environments/allProjects";
-import { connectMachine } from "../../environments/live";
+import { connectMachine, type ConnectedMachine } from "../../environments/live";
 import { closedKey, rememberableTab, sessionsNeedingTabs, THIS_MAC_ENV, withoutClosed } from "../../environments/allWorkspaceTabs";
 import { routeOf } from "../../environments/ptyRoute";
 import { setPendingLaunch, takePendingLaunch, type PendingLaunch } from "../../placement/pendingLaunch";
@@ -1932,9 +1933,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
   };
   const teleportCandidateRef = useRef(teleportCandidate);
   teleportCandidateRef.current = teleportCandidate;
-  type RemoteStart = { kind: "started" } | { kind: "failed" } | { kind: "not-set-up"; invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T> };
+  type RemoteStart = { kind: "started" } | { kind: "failed" } | { kind: "not-set-up"; invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T>; target?: ConnectedMachine["target"]; root?: string };
   const [machineTransition, setMachineTransition] = useState<{ target: Target; name: string; resumeAgent?: string; resumeLabel?: string; resumeThen?: PendingLaunch["then"] } | null>(null);
-  const [placementSetup, setPlacementSetup] = useState<{ name: string; resolve: (ready: boolean) => void; remoteInvoke?: <T>(command: string, args?: Record<string, unknown>) => Promise<T> } | null>(null);
+  const [placementSetup, setPlacementSetup] = useState<{ name: string; resolve: (ready: boolean) => void; remoteInvoke?: <T>(command: string, args?: Record<string, unknown>) => Promise<T>; target?: ConnectedMachine["target"]; root?: string } | null>(null);
   const [placementSetupReady, setPlacementSetupReady] = useState(false);
   // The setup finished cleanly: start the launch that was waiting for it, with
   // no further click. Launch stays as the manual route if this never fires.
@@ -2071,7 +2072,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
           // everything pre-selected), then start. Never a switch dialog.
           const ready = await new Promise<boolean>((resolve) => {
             setPlacementSetupReady(false);
-            setPlacementSetup({ name: outcome.name, resolve, remoteInvoke: first.invoke });
+            // Its credential and folder too: without them the setup would upload to
+            // this window's workspace and create folders under its root.
+            setPlacementSetup({ name: outcome.name, resolve, remoteInvoke: first.invoke, target: first.target, root: first.root });
           });
           if (ready) {
             const second = await onRemote(outcome.target, outcome.name);
@@ -10312,7 +10315,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             component,
           );
           // No complete copy of the project there: the setup flow owns that.
-          if (found.kind !== "found") return { kind: "not-set-up", invoke: connected.invoke };
+          if (found.kind !== "found") return { kind: "not-set-up", invoke: connected.invoke, target: connected.target, root: connected.root };
           // The agent's own workspace on that machine, by the same setting the
           // local launch honours, made through that machine's git.
           const prepared = await prepareRemoteWorkspace({
@@ -10332,7 +10335,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
           // when a non-default account was chosen.
           if (profileId && profileId !== DEFAULT_PROFILE)
             onNotice(`${cli.name} on ${name} uses that workspace's own sign-in, not the account chosen here.`, "info");
-          const seed = remoteSeedRef.current;
+          // A setup that left work behind there hands it to this agent first.
+          const seed = withSetupFollowUp(takeSetupFollowUp(remote.workspaceId, project.id), remoteSeedRef.current);
           remoteSeedRef.current = undefined;
           const terminalId = addTerminal(prepared.cwd, launchCommand(cli), cli.name, cli.icon, false, undefined, undefined, true, undefined, undefined, undefined, connected.env);
           if (terminalId && seed) pendingTerminalPrompts.current.set(terminalId, seed);
@@ -10445,8 +10449,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
           profile: env.length ? profile : undefined,
         };
         if (pendingSplitRef.current) completePendingSplit(terminal);
-        else
-          addTerminal(
+        else {
+          const id = addTerminal(
             launchCwd,
             terminal.command,
             terminal.title,
@@ -10455,6 +10459,11 @@ const ProjectViewBody = memo(function ProjectViewBody({
             terminal.env,
             terminal.profile,
           );
+          // This window is on the machine a setup just left work on.
+          const machineId = activeWorkspace()?.connection.workspaceId;
+          const brief = machineId ? takeSetupFollowUp(machineId, project.id) : undefined;
+          if (id && brief) pendingTerminalPrompts.current.set(id, brief);
+        }
       } else if (cli.rebound || !cli.install) {
         pendingSplitRef.current = null;
         setPendingSplit(null);
@@ -16770,6 +16779,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
               components={project.components.map((component) => ({ componentId: component.id, label: component.label }))}
               onComplete={setPlacementSetupReady}
               remoteInvoke={placementSetup.remoteInvoke}
+              target={placementSetup.target}
+              root={placementSetup.root}
               autoStart
             />
           }

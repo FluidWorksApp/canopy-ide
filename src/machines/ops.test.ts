@@ -251,10 +251,45 @@ describe("machine ops", () => {
     await expect(runMachineOp("sync", { to: "Build Box" }, from(mac, hereDir))).rejects.toThrow(/is not set up on Build Box/);
   });
 
-  it("refuses a folder that is no repository, and a repository with no origin", async () => {
-    await expect(runMachineOp("list", {}, from(mac, mac.home))).rejects.toThrow(/not inside a git repository/);
+  it("runs outside a repository, but will not sync or copy without one", async () => {
+    const listed = (await runMachineOp("list", {}, from(mac, mac.home))) as { repository: unknown; noRepository: string };
+    expect(listed.repository).toBeNull();
+    expect(listed.noRepository).toMatch(/not inside a git repository/);
+    const run = (await runMachineOp("run", { machine: "Build Box", command: "pwd" }, from(mac, mac.home))) as { ok: boolean; cwd: string; stdout: string; note: string };
+    expect(run.ok).toBe(true);
+    expect(run.cwd).toBe(box.home);
+    expect(run.stdout.trim()).toBe(box.home);
+    expect(run.note).toMatch(/Not in a repository/);
+    expect(asked.at(-1)?.repository).toBe("");
+    await expect(runMachineOp("sync", { to: "Build Box" }, from(mac, mac.home))).rejects.toThrow(/not inside a git repository/);
+    await expect(runMachineOp("workflow", { name: "build" }, from(mac, mac.home))).rejects.toThrow(/not inside a git repository/);
     git(hereDir, "remote", "remove", "origin");
-    await expect(runMachineOp("list", {}, from(mac, hereDir))).rejects.toThrow(/has no origin remote/);
+    await expect(runMachineOp("sync", { to: "Build Box" }, from(mac, hereDir))).rejects.toThrow(/has no origin remote/);
+  });
+
+  it("runs on a machine where the repository is not set up, in that machine's own folder", async () => {
+    box.projects.length = 0;
+    forgetCheckouts();
+    const run = (await runMachineOp("run", { machine: "Build Box", command: "pwd; ls" }, from(mac, hereDir))) as {
+      ok: boolean;
+      cwd: string;
+      synced?: string;
+      note: string;
+    };
+    expect(run.ok).toBe(true);
+    expect(run.cwd).toBe(box.home);
+    expect(run.synced).toBeUndefined();
+    expect(run.note).toMatch(/is not set up on Build Box/);
+    // An absolute dir is taken as given, inside what the host allows.
+    const inside = (await runMachineOp("run", { machine: "Build Box", command: "pwd", dir: path.dirname(thereDir) }, from(mac, hereDir))) as { stdout: string };
+    expect(inside.stdout.trim()).toBe(path.dirname(thereDir));
+    // A workflow's run steps are written for the repository: they still need it.
+    const flow = (await runMachineOp("workflow", { name: "broken" }, from(mac, hereDir))) as { ok: boolean; steps: { problem?: string }[] };
+    expect(flow.ok).toBe(false);
+    expect(flow.steps[0].problem).toMatch(/is not set up on Build Box/);
+    // This Mac has no workspace folder: its runs start at home.
+    const home = (await runMachineOp("run", { machine: "this-mac", command: "pwd" }, from(box, box.home))) as { cwd: string };
+    expect(home.cwd).toBe(process.env.HOME);
   });
 
   it("carries the files in the way when a sync is refused", async () => {

@@ -32,6 +32,10 @@ interface DestEnd {
   invoke: Invoke;
   workspaceId: string;
   workspaceName: string;
+  /** Another machine's credential and folder, so files go there and land
+   *  under its root rather than the window's own workspace. */
+  connection?: TemporaryWorkspace["connection"];
+  root?: string;
 }
 
 export interface TeleportAgent {
@@ -208,6 +212,8 @@ export function TeleportFlow({
             componentId: component.id,
             files,
             sourceRepo: component.path,
+            ...(temp.connection ? { target: temp.connection } : {}),
+            ...(temp.root ? { root: temp.root } : {}),
           });
     const io = transcriptIo({
       source: sourceInvoke,
