@@ -3,7 +3,7 @@
 import { invokeDesktop, isRemoteHost } from "../host";
 import { activeWorkspace } from "../remoteExecution/workspace";
 import { connectedMachines, liveEnvironments } from "../environments/live";
-import type { AndroidDevice } from "../ipc";
+import type { AndroidDevice, AndroidSdkStatus } from "../ipc";
 import { ASK_WITH_DEVICES_MS, RemoteAndroidDevices, type LendingMachine, type LocalAdb } from "./remoteAndroid";
 
 type Forwarding = { forwardDevicePort?: (port: number, local?: number) => Promise<number> };
@@ -38,6 +38,11 @@ export async function lendingMachines(): Promise<LendingMachine[]> {
 }
 
 export const desktopAdb: LocalAdb = {
+  // android_sdk_status only looks for the tools; it never starts adb's server.
+  available: async () => {
+    const status = await invokeDesktop<AndroidSdkStatus>("android_sdk_status", {});
+    return !!status.sdk && !status.missing.some((item) => item.startsWith("platform-tools"));
+  },
   devices: () => invokeDesktop<AndroidDevice[]>("android_devices", {}),
   connect: (address, label) => invokeDesktop<string>("android_remote_connect", { address, label }),
   disconnect: (address) => invokeDesktop<void>("android_remote_disconnect", { address }),

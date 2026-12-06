@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { DISCOVERY_SCRIPT } from "../../packages/remote-host/android-host-devices.mjs";
 import {
+  ASK_TIMEOUT_MS,
   ASK_WITH_DEVICES_MS,
   deviceLabel,
+  preferredLocalPort,
   RemoteAndroidDevices,
   shortModel,
   type LendingMachine,
@@ -33,7 +35,8 @@ function machine(options: { native?: boolean; devices?: (typeof REDROID)[]; root
     }
     throw new Error(`unexpected ${command}`);
   });
-  const forwardDevicePort = vi.fn(async (_port: number, wanted?: number) => (wanted ? wanted : state.local));
+  // This computer gives whatever port it can: the preferred one may be taken.
+  const forwardDevicePort = vi.fn(async (_port: number, _wanted?: number) => state.local);
   const lent: LendingMachine = { id: "work-d7b83d6c", name: NAME, invoke: invoke as LendingMachine["invoke"], forwardDevicePort, root };
   return { lent, invoke, forwardDevicePort, state };
 }
@@ -42,6 +45,7 @@ function adb(initial: { serial: string; state: string; model: string }[] = []) {
   const listed = [...initial];
   const local = {
     listed,
+    available: vi.fn(async () => true),
     devices: vi.fn(async () => [...listed]),
     connect: vi.fn(async (address: string) => {
       const found = listed.find((d) => d.serial === address);
@@ -74,7 +78,7 @@ describe("RemoteAndroidDevices", () => {
     const devices = new RemoteAndroidDevices({ machines: async () => [m.lent], adb: local });
     await devices.sync();
     expect(m.invoke).toHaveBeenCalledWith("android_host_devices");
-    expect(m.forwardDevicePort).toHaveBeenCalledWith(5555, 0);
+    expect(m.forwardDevicePort).toHaveBeenCalledWith(5555, preferredLocalPort("work-d7b83d6c", 5555));
     expect(local.connect).toHaveBeenCalledWith("127.0.0.1:52011", "redroid12 on ip-172-31-10-189");
     expect(devices.labels()).toEqual(new Map([["127.0.0.1:52011", "redroid12 on ip-172-31-10-189"]]));
   });
@@ -145,10 +149,54 @@ describe("RemoteAndroidDevices", () => {
   it("asks no machine when this computer has no adb", async () => {
     const m = machine();
     const local = adb();
-    local.devices.mockRejectedValue(new Error("the Android SDK — install Android Studio"));
+    local.available.mockResolvedValue(false);
     await new RemoteAndroidDevices({ machines: async () => [m.lent], adb: local }).sync();
     expect(m.invoke).not.toHaveBeenCalled();
     expect(m.forwardDevicePort).not.toHaveBeenCalled();
+    expect(local.devices).not.toHaveBeenCalled();
+  });
+
+  it("does not touch this computer's adb while no machine offers anything", async () => {
+    const m = machine({ devices: [] });
+    const local = adb();
+    await new RemoteAndroidDevices({ machines: async () => [m.lent], adb: local }).sync();
+    expect(m.invoke).toHaveBeenCalledWith("android_host_devices");
+    expect(local.devices).not.toHaveBeenCalled();
+    expect(local.connect).not.toHaveBeenCalled();
+  });
+
+  it("does not let a machine that never answers hold up another", async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = machine();
+      stuck.lent.id = "work-stuck";
+      stuck.invoke.mockImplementation(() => new Promise(() => {}));
+      const m = machine();
+      const local = adb();
+      const devices = new RemoteAndroidDevices({ machines: async () => [stuck.lent, m.lent], adb: local });
+      const pass = devices.sync();
+      await vi.advanceTimersByTimeAsync(ASK_TIMEOUT_MS);
+      await pass;
+      expect(local.connect).toHaveBeenCalledWith("127.0.0.1:52011", "redroid12 on ip-172-31-10-189");
+      // Still answering the first ask: not asked again.
+      const before = stuck.invoke.mock.calls.length;
+      await devices.sync();
+      expect(stuck.invoke.mock.calls.length).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks for the same local port for the same device on every run", () => {
+    const first = preferredLocalPort("work-d7b83d6c", 5555);
+    expect(preferredLocalPort("work-d7b83d6c", 5555)).toBe(first);
+    expect(preferredLocalPort("work-d7b83d6c", 5557)).not.toBe(first);
+    for (const port of [5555, 5557, 5585])
+      for (const id of ["work-d7b83d6c", "ws-1", "a"]) {
+        const local = preferredLocalPort(id, port);
+        expect(local).toBeGreaterThanOrEqual(40_000);
+        expect(local).toBeLessThan(49_000);
+      }
   });
 
   it("backs off a device that will not attach instead of retrying it every pass", async () => {
