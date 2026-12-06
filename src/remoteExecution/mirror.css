@@ -12,3 +12,18 @@
 
 .mirror-setup fieldset { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; }
 .mirror-setup fieldset > * { min-width: 0; overflow-wrap: anywhere; }
+
+/* The ignored-file picker: folders that open, one line per row. */
+.mirror-tree { display: grid; gap: 4px; min-width: 0; }
+.mirror-tree ul { list-style: none; margin: 0; padding: 0; }
+.mirror-tree-summary { display: flex; align-items: center; gap: 8px; }
+.mirror-tree-summary small { flex: 1; color: var(--text-dim); }
+.mirror-tree-summary button { font: inherit; font-size: 12px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--text-dim); cursor: pointer; }
+.mirror-tree-summary button:disabled { opacity: 0.4; cursor: default; }
+.mirror-tree-row { display: flex; align-items: center; gap: 6px; min-height: 24px; min-width: 0; }
+.mirror-tree-row:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); border-radius: 4px; }
+.mirror-tree-row label { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; cursor: pointer; }
+.mirror-tree-row small { flex: none; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.mirror-tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mirror-tree-toggle { flex: none; width: 16px; padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: 11px; line-height: 1; cursor: pointer; text-align: center; }
+.mirror-tree > ul { max-height: 320px; overflow-y: auto; }

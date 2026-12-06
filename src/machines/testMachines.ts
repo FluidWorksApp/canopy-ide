@@ -170,7 +170,7 @@ export async function workspaceMachine(name = "Build Box", id = "work-0a1b2c3d")
     if (command.startsWith("fs_upload_")) return uploads.invoke(command, args);
     throw new Error(`Workspace host does not support ${command} yet`);
   };
-  return { id, name, desktop: false, home, calls, projects, invoke: invoke as ChannelMachine["invoke"] };
+  return { id, name, desktop: false, root: home, home, calls, projects, invoke: invoke as ChannelMachine["invoke"] };
 }
 
 export function dispose(...machines: TestMachine[]): void {

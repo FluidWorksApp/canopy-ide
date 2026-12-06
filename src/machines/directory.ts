@@ -11,6 +11,7 @@
 import { invoke as hostInvoke, isReadOnlyHost, isRemoteHost } from "../host";
 import { nativeHost } from "../host/native";
 import { activeWorkspace } from "../remoteExecution/workspace";
+import { remoteRoot } from "../remoteExecution/remoteRoot";
 import { connectMachine, connectedMachines } from "../environments/live";
 import type { RelaySource } from "./agentRelay";
 import type { ChannelMachine } from "./channel";
@@ -41,10 +42,17 @@ export const windowDirectory: MachineDirectory = {
     const active = activeMachine();
     if (active?.workspaceId === id) {
       // The window's own workspace: its connection is already open.
-      return { id, name: active.workspaceName || "This workspace", desktop: false, readOnly: isReadOnlyHost(), invoke: hostInvoke as ChannelMachine["invoke"] };
+      return { id, name: active.workspaceName || "This workspace", desktop: false, readOnly: isReadOnlyHost(), root: remoteRoot(), invoke: hostInvoke as ChannelMachine["invoke"] };
     }
     const machine = await connectMachine(id);
-    return { id, name: machine.name, desktop: false, readOnly: machine.readOnly, invoke: machine.invoke as ChannelMachine["invoke"] };
+    return {
+      id,
+      name: machine.name,
+      desktop: false,
+      readOnly: machine.readOnly,
+      ...(machine.root ? { root: machine.root } : {}),
+      invoke: machine.invoke as ChannelMachine["invoke"],
+    };
   },
 };
 
@@ -89,7 +97,9 @@ export function forgetConsent(): void {
 }
 
 export const consentQuestion = (request: ConsentRequest): string =>
-  `Let agents on ${request.from.name} run commands and move files on ${request.to.name} for ${request.repository}?`;
+  request.repository
+    ? `Let agents on ${request.from.name} run commands and move files on ${request.to.name} for ${request.repository}?`
+    : `Let agents on ${request.from.name} run commands on ${request.to.name}?`;
 
 /** One question at a time per pair: a workflow and a run arriving together
  *  must not put the same dialog up twice. */

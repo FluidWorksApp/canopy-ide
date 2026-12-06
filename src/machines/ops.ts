@@ -10,8 +10,15 @@
 //   - the repository is the one that folder is a checkout of;
 //   - "over there" is the checkout of that same repository on the machine
 //     named (found by its origin, never by a path the agent supplies);
-//   - files are named relative to the repository, so nothing outside it is
-//     read or written on any machine.
+//   - files are named relative to the repository, so sync and copy never
+//     read or write outside it on any machine.
+//
+// A run is the exception, on purpose. It is a shell on that machine, the
+// channel the person would otherwise open with ssh, so it must not depend on
+// a project being set up there first: with no checkout of the repository (or
+// no repository at all where the agent is), it runs in the machine's own
+// folder (the workspace folder of a host, the home folder of this Mac), and
+// `dir` may be an absolute path.
 //
 // One thing is the person's to decide: whether agents on one machine may drive
 // another at all. The first time it comes up for a repository they are asked
@@ -34,6 +41,7 @@ import {
 import { parseRecipe, RECIPE_EXAMPLE, RECIPE_PATH, workflowMachines, type Recipe, type Step } from "./recipe";
 import { repoIdFromOrigin, repoIdLabel, sameRepoId, type RepoId } from "./repoIdentity";
 import { syncCheckout } from "./sync";
+import { DEFAULT_REMOTE_ROOT } from "../remoteExecution/remoteRoot";
 
 export interface KnownMachine {
   /** "local" for the computer showing the IDE, else the workspace id. */
@@ -56,7 +64,8 @@ export interface MachineDirectory {
 export interface ConsentRequest {
   from: { id: string; name: string };
   to: { id: string; name: string };
-  /** The repository, as shown to the person. */
+  /** The repository, as shown to the person; empty when the agent is in no
+   *  repository and asks for a plain shell on the machine. */
   repository: string;
 }
 
@@ -111,11 +120,16 @@ export async function checkoutsOf(machine: ChannelMachine, repo: RepoId, now = D
     const top = dir.replace(/\/+$/, "");
     if (id && sameRepoId(id, repo) && !tops.includes(top)) tops.push(top);
   };
+  // A lookup that fails says so rather than answering "none": a run falls back
+  // to the machine's own folder only when there is truly no checkout.
+  const failed = (error: unknown): never => {
+    throw new ChannelError(`Could not look for the repository on ${machine.name}: ${String((error as { message?: string })?.message ?? error)}`);
+  };
   if (machine.desktop) {
-    const rows = await machine.invoke<{ dir: string; root?: string; origin: string }[]>("git_project_checkouts").catch(() => []);
+    const rows = await machine.invoke<{ dir: string; root?: string; origin: string }[]>("git_project_checkouts").catch(failed);
     for (const row of Array.isArray(rows) ? rows : []) if (typeof row?.origin === "string") add(row.root || row.dir, row.origin);
   } else {
-    const raw = await machine.invoke<unknown>("store_load").catch(() => null);
+    const raw = await machine.invoke<unknown>("store_load").catch(failed);
     let store: unknown = raw;
     if (typeof raw === "string") {
       try {
@@ -131,8 +145,8 @@ export async function checkoutsOf(machine: ChannelMachine, repo: RepoId, now = D
       }
     }
     if (paths.length) {
-      const out = await shOn(machine, paths[0], SCAN, paths.slice(0, 32), { head: true, keepBytes: 256 * 1024 }).catch(() => null);
-      for (const line of parseFields(out?.stdout ?? "").all.repo ?? []) {
+      const out = await shOn(machine, paths[0], SCAN, paths.slice(0, 32), { head: true, keepBytes: 256 * 1024 }).catch(failed);
+      for (const line of parseFields(out.stdout).all.repo ?? []) {
         const tab = line.indexOf("\t");
         if (tab > 0) add(line.slice(0, tab), line.slice(tab + 1));
       }
@@ -151,19 +165,32 @@ export async function checkoutsOf(machine: ChannelMachine, repo: RepoId, now = D
 class Session {
   readonly ctx: MachineOpContext;
   readonly origin: ChannelMachine;
-  readonly here: Checkout;
-  readonly repo: RepoId;
+  /** Null when the agent is not in a repository with an origin: only a run,
+   *  in a machine's own folder, is possible then. */
+  readonly here: Checkout | null;
+  readonly repo: RepoId | null;
+  /** Why there is no repository, for the ops that need one. */
+  readonly noRepo: string;
   readonly recipe: Recipe;
   readonly roles: Record<string, string>;
   private known: KnownMachine[] | null = null;
   private readonly allowed = new Set<string>();
   private readonly opened = new Map<string, Promise<ChannelMachine>>();
 
-  constructor(ctx: MachineOpContext, origin: ChannelMachine, here: Checkout, repo: RepoId, recipe: Recipe, roles: Record<string, string>) {
+  constructor(
+    ctx: MachineOpContext,
+    origin: ChannelMachine,
+    here: Checkout | null,
+    repo: RepoId | null,
+    recipe: Recipe,
+    roles: Record<string, string>,
+    noRepo = "",
+  ) {
     this.ctx = ctx;
     this.origin = origin;
     this.here = here;
     this.repo = repo;
+    this.noRepo = noRepo;
     this.recipe = recipe;
     this.roles = roles;
     this.opened.set(origin.id, Promise.resolve(origin));
@@ -218,31 +245,59 @@ class Session {
     const ok = await this.ctx.consent({
       from: { id: this.origin.id, name: this.origin.name },
       to: { id: target.id, name: target.name },
-      repository: repoIdLabel(this.repo),
+      repository: this.repo ? repoIdLabel(this.repo) : "",
     });
     if (!ok) throw new ChannelError(`Not allowed: the person did not let agents on ${this.origin.name} work on ${target.name}.`);
     this.allowed.add(target.id);
   }
 
+  /** The repository, for the ops that only make sense inside one. */
+  repository(): { here: Checkout; repo: RepoId } {
+    if (!this.here || !this.repo) throw new ChannelError(this.noRepo);
+    return { here: this.here, repo: this.repo };
+  }
+
+  /** The repository's checkout on a machine, or null when it has none (or the
+   *  agent is in no repository). */
+  async findCheckout(machine: ChannelMachine, ref?: string): Promise<Checkout | null> {
+    if (!this.here || !this.repo) return null;
+    if (machine.id === this.origin.id) return this.here;
+    const pinned = (ref && this.recipe.checkouts[ref]) || this.recipe.checkouts[machine.name] || this.recipe.checkouts[machine.id];
+    if (pinned) return this.checkout(machine, ref);
+    const tops = await checkoutsOf(machine, this.repo);
+    return tops.length ? checkoutAt(machine, tops[0]) : null;
+  }
+
+  /** Where a command runs on a machine that has no checkout to run in: a
+   *  host's workspace folder (the only place its runner may start a process),
+   *  this Mac's home folder. */
+  async base(machine: ChannelMachine): Promise<string> {
+    if (!machine.desktop) return machine.root || DEFAULT_REMOTE_ROOT;
+    const home = (await shOn(machine, "/", 'printf %s "$HOME"', [], { head: true })).stdout.trim();
+    return home.startsWith("/") ? home : "/";
+  }
+
   /** The repository's checkout on a machine. `ref` is how the caller named the
    *  machine, for a recipe's `checkouts` entry. */
   async checkout(machine: ChannelMachine, ref?: string): Promise<Checkout> {
-    if (machine.id === this.origin.id) return this.here;
+    const { here, repo } = this.repository();
+    if (machine.id === this.origin.id) return here;
     const pinned = (ref && this.recipe.checkouts[ref]) || this.recipe.checkouts[machine.name] || this.recipe.checkouts[machine.id];
-    const label = repoIdLabel(this.repo);
+    const label = repoIdLabel(repo);
     if (pinned) {
       const checkout = await checkoutAt(machine, pinned).catch(() => null);
       const origin = checkout ? (await shOn(machine, checkout.top, "git remote get-url origin 2>/dev/null || true", [], { head: true })).stdout.trim() : "";
       const id = repoIdFromOrigin(origin);
-      if (!checkout || !id || !sameRepoId(id, this.repo)) {
+      if (!checkout || !id || !sameRepoId(id, repo)) {
         throw new ChannelError(`${RECIPE_PATH} says ${label} is at ${pinned} on ${machine.name}, but that is not a checkout of it.`);
       }
       return checkout;
     }
-    const tops = await checkoutsOf(machine, this.repo);
+    const tops = await checkoutsOf(machine, repo);
     if (!tops.length) {
       throw new ChannelError(
-        `${label} is not set up on ${machine.name}. Clone it there first (Send to workspace, or Teleport, from the project), then try again.`,
+        `${label} is not set up on ${machine.name}. Clone it there first (Send to workspace, or Teleport, from the project), then try again. ` +
+          `canopy_machine_run still works there without it: it runs in the machine's own folder.`,
       );
     }
     return checkoutAt(machine, tops[0]);
@@ -256,23 +311,25 @@ async function openSession(ctx: MachineOpContext, roles: unknown): Promise<Sessi
   } catch (error) {
     throw new ChannelError(`The machine this session runs on could not be reached: ${String((error as { message?: string })?.message ?? error)}`);
   }
-  if (!ctx.cwd.startsWith("/")) throw new ChannelError("This session has no working directory, so there is no repository to work on.");
-  const here = await checkoutAt(origin, ctx.cwd).catch(() => {
-    throw new ChannelError(`${ctx.cwd} is not inside a git repository. The machine tools work on a repository's checkouts.`);
-  });
-  const remote = (await mustSh(origin, here.top, "git remote get-url origin 2>/dev/null || true", [], "Reading the repository's origin")).trim();
-  const repo = repoIdFromOrigin(remote);
-  if (!repo) {
-    throw new ChannelError(
-      `${here.top} has no origin remote. Its checkout on another machine is found by the origin they share, so add one (git remote add origin …) first.`,
-    );
-  }
-  const text = (await shOn(origin, here.top, 'cat -- "$1" 2>/dev/null || true', [joinPath(here.top, RECIPE_PATH)], { head: true, keepBytes: 256 * 1024 })).stdout;
-  const recipe = parseRecipe(text);
   const given: Record<string, string> = {};
   if (roles && typeof roles === "object" && !Array.isArray(roles)) {
     for (const [key, value] of Object.entries(roles as Record<string, unknown>)) if (typeof value === "string" && value.trim()) given[key] = value.trim();
   }
+  // No repository is no reason to refuse a run: the agent gets a plain shell
+  // on the machine. Only sync, copy and workflows need one, and they say so.
+  const bare = (why: string) => new Session(ctx, origin, null, null, parseRecipe(""), given, why);
+  if (!ctx.cwd.startsWith("/")) return bare("This session has no working directory, so there is no repository to sync or copy.");
+  const here = await checkoutAt(origin, ctx.cwd).catch(() => null);
+  if (!here) return bare(`${ctx.cwd} is not inside a git repository, so there is nothing to sync or copy. canopy_machine_run works without one.`);
+  const remote = (await mustSh(origin, here.top, "git remote get-url origin 2>/dev/null || true", [], "Reading the repository's origin")).trim();
+  const repo = repoIdFromOrigin(remote);
+  if (!repo) {
+    return bare(
+      `${here.top} has no origin remote. Its checkout on another machine is found by the origin they share, so add one (git remote add origin …) first. canopy_machine_run works without one.`,
+    );
+  }
+  const text = (await shOn(origin, here.top, 'cat -- "$1" 2>/dev/null || true', [joinPath(here.top, RECIPE_PATH)], { head: true, keepBytes: 256 * 1024 })).stdout;
+  const recipe = parseRecipe(text);
   return new Session(ctx, origin, here, repo, recipe, { ...recipe.machines, ...given });
 }
 
@@ -284,8 +341,9 @@ async function list(ctx: MachineOpContext): Promise<unknown> {
   const rows = await Promise.all(
     all.map(async (m) => {
       const base = { name: m.name, id: m.id, kind: m.kind, here: m.id === session.origin.id };
-      if (m.id === session.origin.id) return { ...base, checkout: session.here.top };
+      if (m.id === session.origin.id) return { ...base, checkout: session.here?.top ?? null };
       if (!m.reachable) return { ...base, checkout: null, note: "not running" };
+      if (!session.repo) return { ...base, checkout: null };
       try {
         // Looking is not driving: the list never asks for consent.
         const machine = await Promise.race([
@@ -295,7 +353,7 @@ async function list(ctx: MachineOpContext): Promise<unknown> {
         const tops = await checkoutsOf(machine, session.repo);
         return tops.length
           ? { ...base, checkout: tops[0], ...(tops.length > 1 ? { otherCheckouts: tops.slice(1) } : {}), ...(machine.readOnly ? { note: "view-only" } : {}) }
-          : { ...base, checkout: null, note: "this repository is not set up there" };
+          : { ...base, checkout: null, note: "this repository is not set up there; canopy_machine_run runs in the machine's own folder" };
       } catch (error) {
         return { ...base, checkout: null, note: `could not be reached: ${String((error as { message?: string })?.message ?? error)}` };
       }
@@ -308,16 +366,18 @@ async function list(ctx: MachineOpContext): Promise<unknown> {
     machines: workflowMachines(w),
   }));
   return {
-    repository: repoIdLabel(session.repo),
+    repository: session.repo ? repoIdLabel(session.repo) : null,
+    ...(session.repo ? {} : { noRepository: session.noRepo }),
     machines: rows,
     roles: session.roles,
     workflows,
     ...(workflows.length
       ? {}
-      : { recipe: `No workflows yet. Add ${RECIPE_PATH} to the repository to define them, for example:\n${RECIPE_EXAMPLE}` }),
+      : session.repo ? { recipe: `No workflows yet. Add ${RECIPE_PATH} to the repository to define them, for example:\n${RECIPE_EXAMPLE}` } : {}),
     note:
       "Name a machine by its name, \"here\" (where you are running) or \"this-mac\" (the computer showing the IDE). Paths are relative to the repository. " +
-      "canopy_machine_run syncs your working tree to the other machine first unless sync is false.",
+      "canopy_machine_run syncs your working tree to the other machine first unless sync is false. " +
+      "On a machine with no checkout of the repository it still runs, in that machine's own folder (dir may be absolute), like a shell over ssh.",
   };
 }
 
@@ -339,20 +399,32 @@ interface RunOutcome {
   stderr: string;
   problem?: string;
   synced?: string;
+  /** Set when the command ran outside any checkout of the repository. */
+  note?: string;
 }
 
 async function doRun(
   session: Session,
   on: string,
   command: string,
-  opts: { dir?: string; timeoutMinutes?: number; sync?: boolean },
+  opts: { dir?: string; timeoutMinutes?: number; sync?: boolean; needCheckout?: boolean },
 ): Promise<RunOutcome> {
   if (typeof command !== "string" || !command.trim()) throw new ChannelError("A command is needed.");
   const machine = await session.machine(on);
-  const checkout = await session.checkout(machine, on);
+  // A workflow's steps are written against the repository: one never runs
+  // anywhere else. A run asked for directly is a shell, and goes ahead.
+  const checkout = opts.needCheckout ? await session.checkout(machine, on) : await session.findCheckout(machine, on);
   let synced: string | undefined;
-  if (opts.sync && machine.id !== session.origin.id) synced = describeSync(await doSync(session, "here", on, false));
-  const cwd = opts.dir ? joinPath(checkout.top, safeRelativePath(opts.dir)) : checkout.top;
+  let note: string | undefined;
+  if (checkout && opts.sync && machine.id !== session.origin.id) synced = describeSync(await doSync(session, "here", on, false));
+  if (!checkout) {
+    note = session.repo
+      ? `${repoIdLabel(session.repo)} is not set up on ${machine.name}, so this ran in the machine's own folder and nothing was synced. Send to workspace (or Teleport) clones it there.`
+      : "Not in a repository, so this ran in the machine's own folder.";
+  }
+  const top = checkout?.top ?? (await session.base(machine));
+  // A shell is a shell: an absolute dir goes where it says.
+  const cwd = !opts.dir ? top : opts.dir.startsWith("/") ? opts.dir : joinPath(top, safeRelativePath(opts.dir));
   const minutes = Math.min(RUN_CEILING_MS / 60_000, Math.max(0.1, opts.timeoutMinutes ?? 10));
   const result = await shOn(machine, cwd, command, [], { timeoutMs: Math.round(minutes * 60_000), keepBytes: 64 * 1024 });
   const problem = runFailure(result);
@@ -368,6 +440,7 @@ async function doRun(
     stderr: tail(result.stderr),
     ...(problem ? { problem } : {}),
     ...(synced ? { synced } : {}),
+    ...(note ? { note } : {}),
   };
 }
 
@@ -431,6 +504,7 @@ async function doCopy(session: Session, fromRef: string, toRef: string, path: st
 }
 
 async function workflow(session: Session, name: string): Promise<unknown> {
+  session.repository();
   const names = Object.keys(session.recipe.workflows);
   const flow = session.recipe.workflows[name];
   if (!flow) {
@@ -454,7 +528,7 @@ async function workflow(session: Session, name: string): Promise<unknown> {
         const copied = await doCopy(session, step.from, step.to, step.path, step.toPath);
         steps.push({ step: label, ok: true, result: `${copied.size} → ${copied.path} on ${copied.to}` });
       } else {
-        const run = await doRun(session, step.on, step.command, { dir: step.dir, timeoutMinutes: step.timeoutMinutes });
+        const run = await doRun(session, step.on, step.command, { dir: step.dir, timeoutMinutes: step.timeoutMinutes, needCheckout: true });
         // A step that worked needs only its last lines; one that failed, all of them.
         steps.push({
           step: label,

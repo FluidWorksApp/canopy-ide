@@ -361,9 +361,20 @@ function write(items: AttentionItem[]) {
     localStorage.setItem(KEY, s);
     cache = { raw: s, items: next };
   } catch {
-    // Storage full or unavailable. The item still reached the user through the
-    // toast and the OS; losing the history entry is not worth an interruption.
-    cache = null;
+    // Storage full or unavailable. The origin's 5 MiB is shared with every
+    // other store in the app, so this happens without anything here being
+    // large. Keep the change in memory, keyed on what is actually stored, so
+    // `read()` serves it until something else rewrites the key. Dropping it
+    // (the old `cache = null`) threw away every dismissal and answer made while
+    // storage was full: the toast's × did nothing, and an answered question
+    // stayed outstanding. The next write that fits saves it.
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem(KEY);
+    } catch {
+      /* unreadable too: memory is all there is */
+    }
+    cache = { raw: stored, items: next };
   }
   window.dispatchEvent(new CustomEvent(ATTENTION_EVENT));
 }

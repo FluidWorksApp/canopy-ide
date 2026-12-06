@@ -570,6 +570,50 @@ describe("reading versus resolving", () => {
   });
 });
 
+describe("when storage is full", () => {
+  // The origin's localStorage is shared with every other store in the app; once
+  // it reaches WebKit's 5 MiB quota, any write that grows a value throws. A
+  // toast whose × then did nothing, because the change was thrown away with
+  // the failed write, is the bug these pin. (The test setup's localStorage is
+  // a plain object, not a Storage, so the spy goes on the instance.)
+  const fillStorage = () =>
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("still hides a dismissed question's toast, leaving it outstanding", () => {
+    const id = post({ kind: "question", title: "q" });
+    fillStorage();
+    dismissToast(id);
+    const items = attentionItems();
+    expect(liveToasts(items, Date.now())).toHaveLength(0);
+    expect(outstandingQuestions(items)).toHaveLength(1);
+  });
+
+  it("still retires an answered question", () => {
+    const id = post({ kind: "question", title: "q" });
+    fillStorage();
+    resolveAttention(id, "answered");
+    expect(outstandingQuestions(attentionItems())).toHaveLength(0);
+    expect(liveToasts(attentionItems(), Date.now())).toHaveLength(0);
+  });
+
+  it("saves the dismissal with the next write that fits", () => {
+    const id = post({ kind: "question", title: "q" });
+    const spy = fillStorage();
+    dismissToast(id);
+    spy.mockRestore();
+    post({ title: "later" });
+    // The in-memory dismissal was never saved, and the newer write was made
+    // from it, so it is saved now.
+    expect(attentionItems().find((x) => x.id === id)?.toastDismissedAt).toBeDefined();
+  });
+});
+
 describe("the badge", () => {
   it("counts waiting work ahead of unread arrivals", () => {
     post({ title: "fyi one" });

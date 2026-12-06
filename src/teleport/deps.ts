@@ -6,7 +6,7 @@
 //
 // What is NOT here: stopping and resuming the agent (those are the app's own
 // terminal paths, passed in as callbacks) and saving project records.
-import { ensureProjectOnRemote } from "../remoteExecution/mirror";
+import { ensureProjectOnRemote, type MirrorTarget } from "../remoteExecution/mirror";
 import type { Invoke } from "../remoteExecution/temporaryWorkspace";
 import type { MoveDeps, MovePlan, RepoState, SendResult } from "./sessionMove";
 
@@ -170,10 +170,14 @@ export function mirrorSendFiles(input: {
   /** Repo-relative ignored files to carry. */
   files: string[];
   sourceRepo: string;
+  /** The destination's credential and folder when it is not the window's own
+   *  workspace: without them the files upload to the wrong machine. */
+  target?: () => MirrorTarget | undefined;
+  root?: string;
 }): MoveDeps["sendFiles"] {
   return async (plan: MovePlan, _selection: unknown, onProgress: (fraction: number) => void): Promise<SendResult> => {
     const final = await ensureProjectOnRemote(
-      { local: input.source, remote: input.dest },
+      { local: input.source, remote: input.dest, ...(input.target ? { target: input.target } : {}), ...(input.root ? { root: input.root } : {}) },
       {
         projectId: input.projectId,
         componentIds: [input.componentId],
