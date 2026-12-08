@@ -4830,14 +4830,17 @@ fn mesh_tool_defs() -> Vec<serde_json::Value> {
         }),
         serde_json::json!({
             "name": "canopy_machine_run",
-            "description": "Run a shell command on one of the user's machines and get its exit code and output: in this repository's checkout there, or, when the repository is not set up on that machine (or you are not in a repository), in the machine's own folder (a host's workspace folder, the Mac's home), like a shell over ssh. Use it to compile or test on a machine with more headroom, to look around or set up a new machine, or to install an artifact on the machine that has the device. When the machine is not the one you are on and has a checkout, your working tree (uncommitted changes and new files included) is synced there first, so the command sees what you just changed; pass sync=false to skip that. Blocks until the command ends (20 minutes at most). A non-zero exit is returned as a result with the output, not as an error.",
+            "description": "Run a shell command on one of the user's machines and get its exit code and output: in this repository's checkout there, or, when the repository is not set up on that machine (or you are not in a repository), in the machine's own folder (a host's workspace folder, the Mac's home), like a shell over ssh. Use it to compile or test on a machine with more headroom, to look around or set up a new machine, or to install an artifact on the machine that has the device. When the machine is not the one you are on and has a checkout, your working tree (uncommitted changes and new files included) is synced there first, so the command sees what you just changed; pass sync=false to skip that. Waits for the command to end (timeout_minutes, 20 at most); a long one need not be split into steps. With background=true it returns at once with a job instead; call again with job (and wait_seconds) for the result. If a call stops waiting before the command ends, its answer carries the job to look at. A non-zero exit is returned as a result with the output, not as an error. Processes the command leaves behind are stopped when it ends.",
             "inputSchema": { "type": "object", "properties": {
-                "command": { "type": "string", "description": "The shell command, as you would type it at the top of the repository" },
+                "command": { "type": "string", "description": "The shell command, as you would type it at the top of the repository (not needed with job)" },
                 "machine": { "type": "string", "description": "A machine name or id from canopy_machines, a role from the repository's recipe, \"this-mac\" (the computer showing the IDE) or \"here\" (default: the machine you are on)" },
                 "dir": { "type": "string", "description": "The folder to run in: relative to the checkout's top (or the machine's own folder when there is no checkout), or an absolute path (default: the top)" },
                 "timeout_minutes": { "type": "number", "description": "How long the command may run (default 10, at most 20)" },
-                "sync": { "type": "boolean", "description": "Sync your working tree to that machine first (default true; ignored when the machine is the one you are on)" }
-            }, "required": ["command"], "additionalProperties": false }
+                "sync": { "type": "boolean", "description": "Sync your working tree to that machine first (default true; ignored when the machine is the one you are on)" },
+                "background": { "type": "boolean", "description": "Start the command and return at once with a job to look at later, rather than waiting (default false). This Mac runs it before answering" },
+                "job": { "type": "string", "description": "A job an earlier call returned: report how that run is doing, and its exit code and output once it has ended. Nothing else is needed with it" },
+                "wait_seconds": { "type": "number", "description": "With job: how long to wait for the run to end before answering that it is still running (default 0, at most 25)" }
+            }, "additionalProperties": false }
         }),
         serde_json::json!({
             "name": "canopy_machine_sync",
@@ -6356,27 +6359,13 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
         "canopy_team_people" => text(ui_op("team_people", &serde_json::json!({}), 25)),
         "canopy_machines" => text(machine_op("list", &serde_json::json!({}), 90)),
         "canopy_machine_run" => {
-            if args
-                .get("command")
-                .and_then(|v| v.as_str())
-                .map_or(true, |c| c.trim().is_empty())
-            {
-                return Err("missing required argument: command".into());
-            }
-            let minutes = args
-                .get("timeout_minutes")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(10.0)
-                .clamp(0.1, 20.0);
-            let body = serde_json::json!({
-                "machine": args.get("machine"),
-                "command": args.get("command"),
-                "dir": args.get("dir"),
-                "timeoutMinutes": minutes,
-                "sync": args.get("sync"),
-            });
-            // The command's own time, plus the sync that may come before it.
-            text(machine_op("run", &body, (minutes * 60.0) as u64 + 660))
+            let started = std::time::Instant::now();
+            text(machine_run(
+                args,
+                &mut |kind, body, secs| machine_op_raw(kind, body, secs),
+                &mut std::thread::sleep,
+                &|| started.elapsed(),
+            ))
         }
         "canopy_machine_sync" => {
             if args
@@ -6672,11 +6661,158 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
 /// A whole workflow: several steps, each of which may be a twenty-minute run.
 const MACHINE_WORKFLOW_SECS: u64 = 3 * 60 * 60;
 
+/// How long one look at a background run waits on the machine for it to end
+/// (src/machines/ops.ts allows up to 25 s), and how much longer the request
+/// may take on its way through the window.
+const MACHINE_JOB_WAIT_SECS: u64 = 20;
+const MACHINE_JOB_SLACK_SECS: u64 = 60;
+/// The longest one canopy_machine_run call waits before handing the agent the
+/// run to look at later. A client drops a stdio tool call that has been quiet
+/// for 30 minutes (Claude Code), and sync before a run can take minutes.
+const MACHINE_RUN_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(25 * 60);
+/// Looks that may fail in a row (the window reloading, a reconnect) before the
+/// call stops waiting and says what it knows.
+const MACHINE_JOB_MAX_FAILURES: u32 = 8;
+
+/// canopy_machine_run.
+///
+/// The command runs as a job on the machine and this waits on it with short
+/// looks, each a request of its own. It used to be one request held open for
+/// the run's whole budget, through the window that carries machine ops out:
+/// when that window reloaded (the watchdog replaces a renderer that stops
+/// answering), the request was never answered, and the agent heard nothing
+/// for up to 31 minutes, and then only a socket timeout. Now a lost look costs
+/// a look: the run, and its result, are on the machine.
+///
+/// `op` posts one machine op and returns its raw answer; `sleep` and `clock`
+/// (time since the call began) are the real ones outside tests.
+fn machine_run(
+    args: &serde_json::Value,
+    op: &mut dyn FnMut(&str, &serde_json::Value, u64) -> Result<String, String>,
+    sleep: &mut dyn FnMut(std::time::Duration),
+    clock: &dyn Fn() -> std::time::Duration,
+) -> Result<String, String> {
+    let nonempty = |key: &str| {
+        args.get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+    };
+    // A look at a run started earlier.
+    if let Some(job) = nonempty("job") {
+        let wait = args
+            .get("wait_seconds")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0)
+            .clamp(0.0, 25.0);
+        let body = serde_json::json!({ "job": job, "wait": wait });
+        return op("run", &body, wait as u64 + MACHINE_JOB_SLACK_SECS).map(pretty);
+    }
+    if nonempty("command").is_none() {
+        return Err(
+            "missing required argument: command (or job, to look at a run started earlier)".into(),
+        );
+    }
+    let minutes = args
+        .get("timeout_minutes")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(10.0)
+        .clamp(0.1, 20.0);
+    let background = args.get("background").and_then(|v| v.as_bool()) == Some(true);
+    let body = serde_json::json!({
+        "machine": args.get("machine"),
+        "command": args.get("command"),
+        "dir": args.get("dir"),
+        "timeoutMinutes": minutes,
+        "sync": args.get("sync"),
+        "background": true,
+    });
+    // The sync that may come first, plus the command's own time: a machine
+    // that keeps no jobs (this Mac, an older host) runs it inside this request.
+    let answer = op("run", &body, (minutes * 60.0) as u64 + 660).map_err(|e| {
+        if e.contains("nothing was started") || e.contains("outcome is unknown") {
+            e
+        } else {
+            format!("{e}\n\nIt is not known whether the command started: look at the machine before running it again.")
+        }
+    })?;
+    let mut started: serde_json::Value = match serde_json::from_str(&answer) {
+        Ok(value) => value,
+        Err(_) => return Ok(answer),
+    };
+    let job = match (started["state"].as_str(), started["job"].as_str()) {
+        (Some("running"), Some(job)) => job.to_string(),
+        // It ran to the end inside that request.
+        _ => return Ok(pretty(answer)),
+    };
+    let look_later = format!(
+        "Call canopy_machine_run with job=\"{job}\" (and wait_seconds, up to 25) for its exit code and output. It keeps running whether or not anyone looks; its result is kept for ten minutes after it ends."
+    );
+    if background {
+        started["note"] = format!("Started in the background. {look_later}").into();
+        return Ok(pretty(started.to_string()));
+    }
+    // The machine stops the command at its timeout; a little after that, or
+    // at the call's own limit, stop waiting and hand the run over instead.
+    let run_ends = clock() + std::time::Duration::from_secs((minutes * 60.0) as u64 + 90);
+    let until = run_ends.min(MACHINE_RUN_MAX_WAIT);
+    let look = serde_json::json!({ "job": job, "wait": MACHINE_JOB_WAIT_SECS });
+    let mut failures = 0u32;
+    loop {
+        if clock() >= until {
+            started["note"] = format!(
+                "Still running after {} minutes, so this call stopped waiting. {look_later}",
+                (clock().as_secs() + 30) / 60
+            )
+            .into();
+            return Ok(pretty(started.to_string()));
+        }
+        match op("run", &look, MACHINE_JOB_WAIT_SECS + MACHINE_JOB_SLACK_SECS) {
+            Ok(answer) => {
+                failures = 0;
+                let value: serde_json::Value =
+                    serde_json::from_str(&answer).unwrap_or(serde_json::Value::Null);
+                if value["state"].as_str() != Some("running") {
+                    return Ok(pretty(answer));
+                }
+            }
+            // Said by the window about this run: asking again changes nothing.
+            Err(e)
+                if e.contains("no record of that run")
+                    || e.contains("is not a run canopy_machine_run started") =>
+            {
+                return Err(e)
+            }
+            Err(e) => {
+                failures += 1;
+                if failures >= MACHINE_JOB_MAX_FAILURES {
+                    return Err(format!(
+                        "{e}\n\nLost touch with the run while it was going on; it may still be running. {look_later}"
+                    ));
+                }
+                sleep(std::time::Duration::from_secs(
+                    u64::from(failures.min(5)) * 2,
+                ));
+            }
+        }
+    }
+}
+
 /// One machine-channel op (run, sync, copy, a workflow), carried out by the
 /// window, which is the one place connected to every machine the user works
 /// on. The op and its arguments travel as one value: the window validates
 /// them (src/machines/ops.ts), the bridge only relays.
 fn machine_op(kind: &str, args: &serde_json::Value, timeout_secs: u64) -> Result<String, String> {
+    machine_op_raw(kind, args, timeout_secs).map(pretty)
+}
+
+/// `machine_op`'s answer as it came.
+fn machine_op_raw(
+    kind: &str,
+    args: &serde_json::Value,
+    timeout_secs: u64,
+) -> Result<String, String> {
     let body = serde_json::json!({ "machineOp": kind, "machineArgs": args });
     // On a remote machine the window that carries these out is elsewhere: the
     // host relays the op to it. A session there has the relay whether or not
@@ -6696,10 +6832,9 @@ fn machine_op(kind: &str, args: &serde_json::Value, timeout_secs: u64) -> Result
             "/ctx/ui",
             Some(body.to_string()),
             std::time::Duration::from_secs(timeout_secs),
-        )
-        .map(pretty);
+        );
     }
-    ui_op("machine", &body, timeout_secs).map(pretty)
+    ui_op("machine", &body, timeout_secs)
 }
 
 /// The host's machine relay (packages/remote-host/machine-relay.mjs): a socket
@@ -7687,7 +7822,14 @@ fn exchange<S: std::io::Read + std::io::Write>(
 ) -> Result<Vec<u8>, String> {
     std::io::Write::write_all(&mut stream, request.as_bytes()).map_err(|e| e.to_string())?;
     let mut raw = Vec::new();
-    std::io::Read::read_to_end(&mut stream, &mut raw).map_err(|e| e.to_string())?;
+    std::io::Read::read_to_end(&mut stream, &mut raw).map_err(|e| match e.kind() {
+        // A read timeout surfaces as "Resource temporarily unavailable (os
+        // error 35)", which tells the agent nothing it can act on.
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+            format!("Canopy did not answer in the time this call allows ({e})")
+        }
+        _ => e.to_string(),
+    })?;
     Ok(raw)
 }
 
@@ -8720,10 +8862,181 @@ mod tests {
                 .unwrap_or_default()
         };
         assert!(required("canopy_machines").is_empty());
-        assert_eq!(required("canopy_machine_run"), ["command"]);
+        // A command, or the job of a run started earlier: neither alone.
+        assert!(required("canopy_machine_run").is_empty());
         assert_eq!(required("canopy_machine_sync"), ["to"]);
         assert_eq!(required("canopy_machine_copy"), ["from", "to", "path"]);
         assert_eq!(required("canopy_workflow_run"), ["name"]);
+    }
+
+    /// canopy_machine_run against a scripted window: each answer in turn, and
+    /// a clock that moves only when something waits.
+    fn scripted_run(
+        args: serde_json::Value,
+        answers: Vec<Result<&'static str, &'static str>>,
+        secs_per_look: u64,
+    ) -> (Result<String, String>, Vec<(serde_json::Value, u64)>, u64) {
+        let clock = std::cell::Cell::new(0u64);
+        let mut answers = answers.into_iter();
+        let mut seen = Vec::new();
+        let result = super::machine_run(
+            &args,
+            &mut |kind, body, secs| {
+                assert_eq!(kind, "run");
+                seen.push((body.clone(), secs));
+                if body.get("job").is_some() {
+                    clock.set(clock.get() + secs_per_look);
+                }
+                answers
+                    .next()
+                    .expect("asked more than the script answers")
+                    .map(str::to_string)
+                    .map_err(str::to_string)
+            },
+            &mut |d| clock.set(clock.get() + d.as_secs()),
+            &|| std::time::Duration::from_secs(clock.get()),
+        );
+        (result, seen, clock.get())
+    }
+
+    const STARTED: &str = r#"{"machine":"Build Box","cwd":"/w/app","command":"make","job":"w1/abc-123-456","state":"running"}"#;
+    const RUNNING: &str = r#"{"job":"w1/abc-123-456","state":"running"}"#;
+    const DONE: &str =
+        r#"{"job":"w1/abc-123-456","state":"done","ok":true,"code":0,"stdout":"built\n"}"#;
+
+    #[test]
+    fn a_long_run_is_waited_on_with_short_looks_and_returns_its_output() {
+        let (result, seen, _) = scripted_run(
+            serde_json::json!({ "command": "make", "machine": "Build Box", "timeout_minutes": 20 }),
+            vec![Ok(STARTED), Ok(RUNNING), Ok(RUNNING), Ok(DONE)],
+            20,
+        );
+        let out: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(out["state"], "done");
+        assert_eq!(out["stdout"], "built\n");
+        // The start asks for a job; every look is short, however long the run.
+        assert_eq!(seen[0].0["background"], true);
+        assert_eq!(seen[0].0["timeoutMinutes"], 20.0);
+        for (body, secs) in &seen[1..] {
+            assert_eq!(body["job"], "w1/abc-123-456");
+            assert!(*secs <= 90, "a look may take {secs} s");
+        }
+    }
+
+    #[test]
+    fn a_lost_look_is_asked_again_not_waited_out() {
+        // The window reloaded under one look, and another timed out.
+        let (result, seen, _) = scripted_run(
+            serde_json::json!({ "command": "make" }),
+            vec![
+                Ok(STARTED),
+                Err("Canopy answered 400: The Canopy window reloaded while it was carrying this out"),
+                Err("Canopy did not answer in the time this call allows (Resource temporarily unavailable (os error 35))"),
+                Ok(DONE),
+            ],
+            20,
+        );
+        assert!(result.unwrap().contains("\"done\""));
+        assert_eq!(seen.len(), 4);
+    }
+
+    #[test]
+    fn a_run_that_outlasts_the_call_is_handed_over_with_its_job() {
+        let (result, _, clock) = scripted_run(
+            serde_json::json!({ "command": "make", "timeout_minutes": 20 }),
+            std::iter::once(Ok(STARTED))
+                .chain(std::iter::repeat(Ok(RUNNING)).take(200))
+                .collect(),
+            20,
+        );
+        let out: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(out["state"], "running");
+        assert_eq!(out["job"], "w1/abc-123-456");
+        assert!(out["note"]
+            .as_str()
+            .unwrap()
+            .contains("job=\"w1/abc-123-456\""));
+        // Under a client's 30-minute limit on a quiet tool call.
+        assert!(clock < 30 * 60, "waited {clock} s");
+    }
+
+    #[test]
+    fn background_returns_the_job_at_once_and_a_job_is_looked_at_once() {
+        let (result, seen, _) = scripted_run(
+            serde_json::json!({ "command": "make", "background": true }),
+            vec![Ok(STARTED)],
+            20,
+        );
+        let out: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(out["state"], "running");
+        assert!(out["note"]
+            .as_str()
+            .unwrap()
+            .contains("Started in the background"));
+        assert_eq!(seen.len(), 1);
+        let (result, seen, _) = scripted_run(
+            serde_json::json!({ "job": "w1/abc-123-456", "wait_seconds": 60 }),
+            vec![Ok(RUNNING)],
+            20,
+        );
+        assert!(result.unwrap().contains("running"));
+        assert_eq!(
+            seen[0].0,
+            serde_json::json!({ "job": "w1/abc-123-456", "wait": 25.0 })
+        );
+    }
+
+    #[test]
+    fn a_machine_without_jobs_answers_in_the_start_request() {
+        let blocking = r#"{"machine":"This Mac","ok":true,"code":0,"stdout":"here\n"}"#;
+        let (result, seen, _) = scripted_run(
+            serde_json::json!({ "command": "echo here", "machine": "this-mac" }),
+            vec![Ok(blocking)],
+            20,
+        );
+        assert!(result.unwrap().contains("here"));
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].1, 600 + 660);
+    }
+
+    #[test]
+    fn what_cannot_be_known_is_said_plainly() {
+        let (result, _, _) = scripted_run(serde_json::json!({}), vec![], 20);
+        assert!(result
+            .unwrap_err()
+            .contains("missing required argument: command"));
+        let (result, _, _) = scripted_run(
+            serde_json::json!({ "command": "make" }),
+            vec![Err(
+                "Canopy did not answer in the time this call allows (timed out)",
+            )],
+            20,
+        );
+        assert!(result
+            .unwrap_err()
+            .contains("not known whether the command started"));
+        let (result, seen, _) = scripted_run(
+            serde_json::json!({ "command": "make" }),
+            vec![
+                Ok(STARTED),
+                Err("Canopy answered 400: Build Box has no record of that run: …"),
+            ],
+            20,
+        );
+        assert!(result.unwrap_err().contains("no record of that run"));
+        assert_eq!(seen.len(), 2, "an unknown run is not asked about again");
+        let (result, _, _) = scripted_run(
+            serde_json::json!({ "command": "make" }),
+            std::iter::once(Ok(STARTED))
+                .chain(std::iter::repeat(Err("Canopy answered 503: down")).take(20))
+                .collect(),
+            20,
+        );
+        let err = result.unwrap_err();
+        assert!(
+            err.contains("may still be running") && err.contains("job=\"w1/abc-123-456\""),
+            "{err}"
+        );
     }
 
     /// A machine op posted to the host's relay is the body the relay expects,

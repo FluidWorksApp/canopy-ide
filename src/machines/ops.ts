@@ -28,6 +28,7 @@ import {
   checkoutAt,
   copyPath,
   formatBytes,
+  jobOn,
   joinPath,
   mustSh,
   parseFields,
@@ -35,8 +36,10 @@ import {
   RUN_CEILING_MS,
   safeRelativePath,
   shOn,
+  startOn,
   type ChannelMachine,
   type Checkout,
+  type RunResult,
 } from "./channel";
 import { parseRecipe, RECIPE_EXAMPLE, RECIPE_PATH, workflowMachines, type Recipe, type Step } from "./recipe";
 import { repoIdFromOrigin, repoIdLabel, sameRepoId, type RepoId } from "./repoIdentity";
@@ -389,8 +392,10 @@ function describeStep(step: Step): string {
 
 interface RunOutcome {
   machine: string;
-  cwd: string;
-  command: string;
+  /** Unset only for a background run this window did not start (it reloaded
+   *  since): the machine keeps the result, not the command. */
+  cwd?: string;
+  command?: string;
   ok: boolean;
   code: number | null;
   timedOut: boolean;
@@ -401,14 +406,43 @@ interface RunOutcome {
   synced?: string;
   /** Set when the command ran outside any checkout of the repository. */
   note?: string;
+  /** Set when it ran in the background: the job it was. */
+  job?: string;
+  state?: "done";
 }
 
+/** A run started in the background: everything but its result. */
+interface StartedRun {
+  machine: string;
+  cwd?: string;
+  command?: string;
+  /** What to pass as `job` to look at it again. */
+  job: string;
+  state: "running";
+  synced?: string;
+  note?: string;
+}
+
+/** A run asked for by an agent with `background`, or by the sidecar, which
+ *  then looks at it every few seconds until it ends (canopy_hook.rs). */
 async function doRun(
   session: Session,
   on: string,
   command: string,
-  opts: { dir?: string; timeoutMinutes?: number; sync?: boolean; needCheckout?: boolean },
-): Promise<RunOutcome> {
+  opts: { dir?: string; timeoutMinutes?: number; sync?: boolean; needCheckout?: boolean; background?: false },
+): Promise<RunOutcome>;
+async function doRun(
+  session: Session,
+  on: string,
+  command: string,
+  opts: { dir?: string; timeoutMinutes?: number; sync?: boolean; needCheckout?: boolean; background?: boolean },
+): Promise<RunOutcome | StartedRun>;
+async function doRun(
+  session: Session,
+  on: string,
+  command: string,
+  opts: { dir?: string; timeoutMinutes?: number; sync?: boolean; needCheckout?: boolean; background?: boolean },
+): Promise<RunOutcome | StartedRun> {
   if (typeof command !== "string" || !command.trim()) throw new ChannelError("A command is needed.");
   const machine = await session.machine(on);
   // A workflow's steps are written against the repository: one never runs
@@ -426,12 +460,26 @@ async function doRun(
   // A shell is a shell: an absolute dir goes where it says.
   const cwd = !opts.dir ? top : opts.dir.startsWith("/") ? opts.dir : joinPath(top, safeRelativePath(opts.dir));
   const minutes = Math.min(RUN_CEILING_MS / 60_000, Math.max(0.1, opts.timeoutMinutes ?? 10));
-  const result = await shOn(machine, cwd, command, [], { timeoutMs: Math.round(minutes * 60_000), keepBytes: 64 * 1024 });
+  const request = { cwd, argv: ["sh", "-c", command, "canopy"], timeoutMs: Math.round(minutes * 60_000), keepBytes: 64 * 1024 };
+  if (opts.background) {
+    const id = await startOn(machine, request);
+    if (id) {
+      const job = `${machine.id}/${id}`;
+      rememberJob(job, { machine: machine.name, cwd, command });
+      return { machine: machine.name, cwd, command, job, state: "running", ...(synced ? { synced } : {}), ...(note ? { note } : {}) };
+    }
+    // This Mac, or a host from before background runs: it runs here and now.
+  }
+  const result = await shOn(machine, cwd, command, [], { timeoutMs: request.timeoutMs, keepBytes: request.keepBytes });
+  return { ...outcome({ machine: machine.name, cwd, command }, result), ...(synced ? { synced } : {}), ...(note ? { note } : {}) };
+}
+
+function outcome(what: { machine: string; cwd?: string; command?: string }, result: RunResult): RunOutcome {
   const problem = runFailure(result);
   return {
-    machine: machine.name,
-    cwd,
-    command,
+    machine: what.machine,
+    ...(what.cwd ? { cwd: what.cwd } : {}),
+    ...(what.command ? { command: what.command } : {}),
     ok: !problem,
     code: result.code,
     timedOut: result.timedOut,
@@ -439,9 +487,53 @@ async function doRun(
     stdout: tail(result.stdout),
     stderr: tail(result.stderr),
     ...(problem ? { problem } : {}),
-    ...(synced ? { synced } : {}),
-    ...(note ? { note } : {}),
   };
+}
+
+// ---- background runs -------------------------------------------------------
+//
+// The run itself is a job on the machine (channel.ts startOn/jobOn), so what
+// this window remembers about one is only for the answer's wording: a window
+// that reloads forgets it, and the run and its result are still there.
+
+/** `<machine id>/<the machine's job id>`; the job id never has a slash. */
+const JOB_ID = /^(.+)\/([A-Za-z0-9-]{8,64})$/;
+/** The longest one look at a background run waits. The relay's deadline for
+ *  it (machine-relay.mjs JOB_WAIT_MAX_S) and the sidecar's request timeout
+ *  are built on it. */
+export const JOB_WAIT_MAX_S = 25;
+const jobs = new Map<string, { machine: string; cwd: string; command: string }>();
+function rememberJob(job: string, what: { machine: string; cwd: string; command: string }): void {
+  jobs.set(job, what);
+  if (jobs.size > 200) jobs.delete(jobs.keys().next().value as string);
+}
+
+/** Look at a background run, waiting up to `waitS` seconds for it to end.
+ *  Nothing is run on any machine to answer, and no session is opened: a look
+ *  must not queue behind the very run it is asking about. The job id is the
+ *  machine's own, unguessable, and only ever handed to the agent that started
+ *  the run (with that machine's consent), so it stands for that consent. */
+async function lookAtRun(ctx: MachineOpContext, job: string, waitS: number): Promise<RunOutcome | StartedRun> {
+  const match = JOB_ID.exec(job.trim());
+  if (!match) throw new ChannelError(`"${job}" is not a run canopy_machine_run started (one looks like work-0a1b2c3d/1f2e…).`);
+  const [, machineId, id] = match;
+  let machine: ChannelMachine;
+  try {
+    machine = await ctx.directory.open(machineId);
+  } catch (error) {
+    throw new ChannelError(`The machine that run is on could not be reached: ${String((error as { message?: string })?.message ?? error)}. The run itself goes on there.`);
+  }
+  const known: { machine: string; cwd?: string; command?: string } = jobs.get(job) ?? { machine: machine.name };
+  const until = Date.now() + Math.max(0, Math.min(JOB_WAIT_MAX_S, waitS)) * 1000;
+  for (;;) {
+    const left = until - Date.now();
+    const status = await jobOn(machine, id, Math.max(0, Math.min(10_000, left)));
+    if (status.state === "done") {
+      jobs.delete(job);
+      return { ...outcome(known, status.result), job, state: "done" };
+    }
+    if (until - Date.now() <= 0) return { ...known, job, state: "running" };
+  }
 }
 
 interface SyncOutcome {
@@ -557,11 +649,13 @@ export async function runMachineOp(kind: string, args: Record<string, unknown>, 
       case "list":
         return await list(ctx);
       case "run": {
+        if (text(args.job)) return await lookAtRun(ctx, text(args.job), typeof args.wait === "number" ? args.wait : 0);
         const session = await openSession(ctx, args.machines);
         return await doRun(session, text(args.machine) || "here", text(args.command), {
           dir: text(args.dir) || undefined,
           timeoutMinutes: typeof args.timeoutMinutes === "number" ? args.timeoutMinutes : undefined,
           sync: args.sync !== false,
+          background: args.background === true,
         });
       }
       case "sync": {

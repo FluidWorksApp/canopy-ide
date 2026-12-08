@@ -88,3 +88,41 @@ test('a check gets the env the isolated copy asks for, never a CANOPY key',async
  const r=await receiptRunCheck({cwd:dir,argv:['/bin/sh','-c','echo "$CARGO_TARGET_DIR|$CANOPY_X"'],env:[['CARGO_TARGET_DIR','/t'],['CANOPY_X','1']]},{scoped});
  assert.equal(r.stdout.trim(),'/t|');
 });
+
+// Something that leaves the run's process group (setsid, a daemon) and keeps
+// its pipes open. Node's `detached` is setsid, so this works on macOS too.
+const ESCAPE=`${JSON.stringify(process.execPath)} -e "require('child_process').spawn('sleep',['30'],{detached:true,stdio:'inherit'}).unref()"`;
+
+test('a run is over when its leader exits, even if something that left its group holds the pipes',async()=>{
+ const t0=Date.now();
+ const r=await receiptRunCheck({cwd:dir,argv:['/bin/sh','-c',`${ESCAPE}; echo started`],timeoutMs:20_000},{scoped,graceMs:300});
+ assert.equal(r.code,0);assert.equal(r.timedOut,false);
+ assert.equal(r.stdout.trim(),'started');
+ assert.ok(Date.now()-t0<10_000,`took ${Date.now()-t0} ms`);
+ // And the slot it held is free: the next check starts at once.
+ const next=await receiptRunCheck({cwd:dir,argv:['/bin/sh','-c','echo next']},{scoped,graceMs:300});
+ assert.equal(next.stdout.trim(),'next');
+ assert.ok(Date.now()-t0<10_000);
+});
+
+test('a timed-out run settles even when an escaped process holds its pipes',async()=>{
+ const r=await receiptRunCheck({cwd:dir,argv:['/bin/sh','-c',`${ESCAPE}; sleep 30`],timeoutMs:300},{scoped,graceMs:300});
+ assert.equal(r.timedOut,true);assert.equal(r.code,null);assert.ok(r.durationMs<10_000);
+});
+
+test('a machine-channel run does not wait behind a running check',async()=>{
+ const check=receiptRunCheck({cwd:dir,argv:['/bin/sh','-c','sleep 2; echo check']},{scoped});
+ const t0=Date.now();
+ const shell=await receiptRunCheck({cwd:dir,argv:['/bin/sh','-c','echo shell'],lane:'machine'},{scoped});
+ assert.equal(shell.stdout.trim(),'shell');
+ assert.ok(Date.now()-t0<1500,`waited ${Date.now()-t0} ms behind the check`);
+ assert.equal((await check).stdout.trim(),'check');
+});
+
+test('a machine-channel job is reported done while a check still holds the slot',async()=>{
+ const check=receiptRunCheck({cwd:dir,argv:['/bin/sh','-c','sleep 2; echo check']},{scoped});
+ const {id}=receiptCheckStart({cwd:dir,argv:['/bin/sh','-c','echo job'],lane:'machine'},{scoped});
+ const status=await receiptCheckStatus({id,wait:1500});
+ assert.equal(status.state,'done');assert.equal(status.result.stdout.trim(),'job');
+ await check;
+});

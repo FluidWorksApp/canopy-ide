@@ -85,6 +85,10 @@ test('deadlines match the sidecar\'s',()=>{
  assert.equal(relayDeadlineMs('run',{timeoutMinutes:20}),31*60_000);
  assert.equal(relayDeadlineMs('run',{timeoutMinutes:900}),31*60_000);
  assert.equal(relayDeadlineMs('workflow'),3*60*60_000);
+ // A look at a background run is short whatever the run's own budget.
+ assert.equal(relayDeadlineMs('run',{job:'w1/abc',wait:20,timeoutMinutes:20}),80_000);
+ assert.equal(relayDeadlineMs('run',{job:'w1/abc',wait:600}),85_000);
+ assert.equal(relayDeadlineMs('run',{job:'w1/abc'}),60_000);
 });
 
 test('the socket answers the sidecar\'s request, and only with the token',async()=>{

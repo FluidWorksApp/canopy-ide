@@ -24,6 +24,8 @@ const POLL_MAX_MS=10_000;
 const WINDOW_FRESH_MS=45_000;
 const MAX_QUEUED=32, MAX_BODY=256*1024;
 const KINDS=new Set(['list','run','sync','copy','workflow']);
+/** The longest one look at a background run waits (src/machines/ops.ts). */
+const JOB_WAIT_MAX_S=25;
 
 /** How long an op may take before its caller is told the outcome is unknown.
  *  The sidecar holds the same bounds (canopy_hook.rs `machine_op`). */
@@ -32,6 +34,11 @@ export function relayDeadlineMs(kind,args){
  if(kind==='sync')return 21*60_000;
  if(kind==='copy')return 31*60_000;
  if(kind==='workflow')return 3*60*60_000;
+ // A look at a background run (canopy_hook.rs polls one every few seconds)
+ // waits on the machine for at most JOB_WAIT_MAX_S. One the window took and
+ // never answered (it reloaded) must not sit in the queue for the run's whole
+ // budget: the sidecar asks again, and MAX_QUEUED is shared.
+ if(kind==='run'&&typeof args?.job==='string'&&args.job)return Math.min(JOB_WAIT_MAX_S,Math.max(0,Number(args.wait)||0))*1000+60_000;
  const minutes=Math.min(20,Math.max(0.1,Number(args?.timeoutMinutes)||10));
  return Math.round(minutes*60_000)+11*60_000;
 }

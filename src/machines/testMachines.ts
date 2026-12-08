@@ -164,6 +164,8 @@ export async function workspaceMachine(name = "Build Box", id = "work-0a1b2c3d")
         if (status.state === "failed") throw new Error(status.error);
       }
     }
+    if (command === "receipt_check_start") return receiptCheckStart(args, { scoped, home: process.env.HOME });
+    if (command === "receipt_check_status") return receiptCheckStatus(args);
     if (command === "fs_read_range") {
       return readRange(await scoped(String(args.path)), Number(args.offset ?? 0), Math.min(Number(args.length ?? 1048576), 1048576));
     }
