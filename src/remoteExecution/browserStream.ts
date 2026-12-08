@@ -7,10 +7,13 @@
 // (RemoteExecutionClient.streamUrl). Where T3 stops and reports
 // onUnauthorized (a refused upgrade), Canopy mints a new ticket and retries
 // with the same backoff; a ticket that cannot be minted retries the same way.
-// Not ported (no Canopy counterpart): file chooser uploads, downloads, popups
-// and the host-setup close code.
+// The host-setup close code (4503) carries the host's reason the browser
+// can't start, and stops the retries; the panel shows it (StreamedBrowser.tsx).
+// Not ported (no Canopy counterpart): file chooser uploads, downloads and popups.
 
 export const BROWSER_STREAM_PATH = "/browser/stream";
+/** The agent browser can't start here (browser-stream.mjs UNAVAILABLE_CODE). */
+export const BROWSER_UNAVAILABLE_CODE = 4503;
 
 export interface PreviewStreamViewport {
   readonly width: number;
@@ -170,6 +173,8 @@ export interface PreviewStreamEvents {
   readonly onClipboard?: (text: string) => void;
   readonly onConnectedChange: (connected: boolean) => void;
   readonly onGone?: () => void;
+  /** The browser can't start on this machine (close code 4503), with the host's reason. */
+  readonly onUnavailable?: (reason: string) => void;
   readonly onNavigated?: (navigation: PreviewStreamNavigation) => void;
   readonly onPicker?: (message: Record<string, unknown>) => void;
   readonly onPopup?: (popup: PreviewStreamPopup) => void;
@@ -323,6 +328,11 @@ export function createPreviewStreamClient(
       if (event.code === 4404) {
         stopped = true;
         events.onGone?.();
+        return;
+      }
+      if (event.code === BROWSER_UNAVAILABLE_CODE) {
+        stopped = true;
+        events.onUnavailable?.(event.reason || "The agent browser couldn’t start on this machine.");
         return;
       }
       // T3 stops on a refused upgrade (1008, 4401, or 1006 before open) and

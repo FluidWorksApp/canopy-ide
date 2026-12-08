@@ -8,6 +8,8 @@ import { readClipboardText, writeClipboardText } from '../terminalClipboard';
 import { createPcmPlayer, DESKTOP_AUDIO_RATE } from './desktopAudio';
 import { copiedText, fitsVncClipboard, KEYS } from './desktopClipboard';
 import { releaseAllKeys, releaseMouseButtons, retryDelay, SLEEP_TICK_MS, sleptBetween, wakeAction } from './desktopInput';
+import { prepareHost, type HostSetupStatus } from './hostSetup';
+import { HostSetupNotice } from './HostSetupNotice';
 
 /** How long a minimized desktop stays connected. An open stream counts as
  *  activity, so an indefinite one would keep the workspace from idling out. */
@@ -37,6 +39,10 @@ export function RemoteDesktop({ client, workspaceId, workspaceName, onClose, onM
   const [fit, setFit] = useState(true);
   const [status, setStatus] = useState("Starting workspace desktop…");
   const [parked, setParked] = useState(false);
+  // Set while the machine installs the desktop, or when it can't by itself.
+  const [setup, setSetup] = useState<HostSetupStatus | null>(null);
+  // Try again after a failed install asks the host to install once more.
+  const retrySetup = useRef(false);
   const drops = useRef(0);
   // Read from event handlers and timers that outlive a render.
   const minimizedRef = useRef(minimized);
@@ -248,6 +254,22 @@ export function RemoteDesktop({ client, workspaceId, workspaceName, onClose, onM
     display.catch(() => {});
     void (async () => {
       try {
+        const reinstall = retrySetup.current;
+        retrySetup.current = false;
+        const ready = await prepareHost(client, workspaceId, 'desktop', {
+          retry: reinstall,
+          cancelled: () => disposed,
+          onProgress: message => { setStatus(message); setSetup({ state: 'installing', message }); },
+        });
+        if (disposed || !ready) return;
+        if (ready.state !== 'ready') {
+          connecting.current = null;
+          setSetup(ready);
+          setStatus(ready.state === 'unsupported' ? 'Not available on this machine' : 'Needs setup');
+          return;
+        }
+        setSetup(null);
+        setStatus('Connecting…');
         await client.workspace(workspaceId, "/desktop", {});
         if (disposed) return;
         await client.workspace(workspaceId, "/native", {command: "desktop_session", args: {}});
@@ -299,6 +321,7 @@ export function RemoteDesktop({ client, workspaceId, workspaceName, onClose, onM
         {onClose && <Button size="sm" variant="ghost" icon title="Close desktop" aria-label="Close desktop" onClick={onClose}><CloseIcon /></Button>}
       </span>
     </div>
-    <div ref={surface} className="remote-desktop-surface" />
+    {setup && <HostSetupNotice status={setup} onRetry={() => { retrySetup.current = true; setSetup(null); setAttempt(value => value + 1); }} />}
+    <div ref={surface} className="remote-desktop-surface" hidden={!!setup} />
   </div>;
 }

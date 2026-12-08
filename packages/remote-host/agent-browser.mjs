@@ -180,9 +180,13 @@ export class AgentBrowser{
   * do: such a browser never closes the context, adopts a popup's page through
   * `adopt`, and reports its end through `onClosed`.
   */
- constructor({home=AGENT_HOME,timeoutMs=30_000,launch,picker=new URL('./browser-assets/preview_picker.js',import.meta.url),executablePath=process.env.CANOPY_CHROMIUM_EXECUTABLE??'/usr/bin/chromium',contexts,profile=AGENT_PROFILE,adopt,onPopup,onClosed,prepareTab,label='workspace browser',autoControl=false,autoReleaseMs=AUTO_RELEASE_MS,fileChooser=false}={}){
-  Object.assign(this,{home,timeoutMs,picker,executablePath,profile,adopt,onPopup,onClosed,prepareTab,label,autoControl,autoReleaseMs,fileChooser});
-  this.launch=launch??(async profileDirectory=>{const {chromium}=createRequire(import.meta.url)('playwright-core');return chromium.launchPersistentContext(profileDirectory,{executablePath:this.executablePath,headless:true,args:['--no-sandbox','--disable-dev-shm-usage'],viewport:DEFAULT_VIEWPORT});});
+ constructor({home=AGENT_HOME,timeoutMs=30_000,launch,picker=new URL('./browser-assets/preview_picker.js',import.meta.url),executablePath=process.env.CANOPY_CHROMIUM_EXECUTABLE,resolveExecutable,contexts,profile=AGENT_PROFILE,adopt,onPopup,onClosed,prepareTab,label='workspace browser',autoControl=false,autoReleaseMs=AUTO_RELEASE_MS,fileChooser=false}={}){
+  Object.assign(this,{home,timeoutMs,picker,executablePath,resolveExecutable,profile,adopt,onPopup,onClosed,prepareTab,label,autoControl,autoReleaseMs,fileChooser});
+  this.launch=launch??(async profileDirectory=>{
+   // The image's /usr/bin/chromium, or on someone's own machine whatever host-setup.mjs found or downloaded.
+   const executablePath=this.executablePath??(await this.resolveExecutable?.())??(this.resolveExecutable?null:'/usr/bin/chromium');
+   if(!executablePath)throw new Error('Chromium isn’t installed on this machine yet. Open the agent browser again to set it up.');
+   const {chromium}=createRequire(import.meta.url)('playwright-core');return chromium.launchPersistentContext(profileDirectory,{executablePath,headless:true,args:['--no-sandbox','--disable-dev-shm-usage'],viewport:DEFAULT_VIEWPORT});});
   this.ownsContexts=!contexts;
   // The Chromium profile lock (browser-contexts.mjs): one persistent context per profile directory.
   this.contexts=contexts??new BrowserContexts({profilesDir:join(home,'.canopy','browser-profiles'),launch:directory=>this.launch(directory),onContextClose:context=>this.contextClosed(context)});

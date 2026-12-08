@@ -64,3 +64,11 @@ test('every op has a bounded deadline and a hung op does not wedge the queue',as
   hang=false;assert.equal((await browser.run('navigate',{url:'http://localhost:2'})).url,'http://localhost:2/');
  }finally{await browser.close();await rm(home,{recursive:true,force:true});}
 });
+
+test('with nothing to launch, the browser says Chromium is not set up instead of a missing-file error',async()=>{
+ const home=await mkdtemp(join(tmpdir(),'agent-browser-'));
+ try{
+  const browser=new AgentBrowser({home,executablePath:undefined,resolveExecutable:async()=>null});
+  await assert.rejects(browser.launch(join(home,'profile')),/Chromium isn’t installed on this machine yet/);
+ }finally{await rm(home,{recursive:true,force:true});}
+});

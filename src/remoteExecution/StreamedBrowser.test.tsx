@@ -46,11 +46,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const mount = () => {
+const mount = (setup: () => Promise<unknown> = async () => ({ state: "ready" })) => {
   const streamUrl = vi.fn(async (_id: string, path: string) => `wss://host.test/v1/stream?ticket=${streamUrl.mock.calls.length}&path=${encodeURIComponent(path)}`);
-  const client = { streamUrl } as unknown as RemoteExecutionClient;
+  const workspace = vi.fn(setup);
+  const client = { streamUrl, workspace } as unknown as RemoteExecutionClient;
   const view = render(<StreamedBrowser client={client} workspaceId="alice" workspaceName="Alice" />);
-  return { view, streamUrl };
+  return { view, streamUrl, workspace };
 };
 
 it("watches the agent, takes control, maps a click into page pixels and releases", async () => {
@@ -116,4 +117,47 @@ it("streams only while the window is visible, and stops for good when the page c
   expect(view.getByRole("status").textContent).toBe("The agent browser closed");
   fireEvent.click(view.getByRole("button", { name: "Reopen the agent browser" }));
   await waitFor(() => expect(FakeSocket.all).toHaveLength(3));
+});
+
+it("waits for the machine to install the browser, then streams", async () => {
+  const answers = [{ state: "installing", message: "Downloading Chromium for the agent browser (40 of 90 MB)…" }, { state: "ready" }];
+  const { view, workspace } = mount(async () => answers.shift());
+  expect(await view.findByText("Downloading Chromium for the agent browser (40 of 90 MB)…")).toBeTruthy();
+  expect(view.getByRole("status").textContent).toBe("Setting up…");
+  expect(FakeSocket.all).toHaveLength(0);
+  await waitFor(() => expect(FakeSocket.all).toHaveLength(1), { timeout: 4_000 });
+  expect(workspace.mock.calls).toEqual([
+    ["alice", "/host-setup", { feature: "browser", retry: false }],
+    ["alice", "/host-setup", { feature: "browser", retry: false }],
+  ]);
+});
+
+it("shows the command for a machine that can't install by itself, and asks again on Try again", async () => {
+  const answers: unknown[] = [{ state: "manual", message: "Chromium needs system libraries.", command: "sudo install-deps" }, { state: "ready" }];
+  const { view, workspace } = mount(async () => answers.shift());
+  await waitFor(() => expect(view.container.querySelector(".host-setup-command")?.textContent).toBe("sudo install-deps"));
+  expect(view.getByRole("status").textContent).toBe("Needs setup");
+  expect(FakeSocket.all).toHaveLength(0);
+  fireEvent.click(view.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
+  expect(workspace).toHaveBeenLastCalledWith("alice", "/host-setup", { feature: "browser", retry: true });
+});
+
+it("stops retrying and shows why when the browser can't start on the machine", async () => {
+  const { view, workspace } = mount();
+  await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
+  act(() => latest().dispatchEvent(Object.assign(new Event("close"), { code: 4503, reason: "Chromium crashed on start" })));
+  expect(view.getByRole("alert").textContent).toContain("Chromium crashed on start");
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  expect(FakeSocket.all).toHaveLength(1);
+  fireEvent.click(view.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(FakeSocket.all).toHaveLength(2));
+  expect(workspace).toHaveBeenLastCalledWith("alice", "/host-setup", { feature: "browser", retry: true });
+});
+
+it("treats a host older than host setup as ready", async () => {
+  mount(async () => {
+    throw new Error("Unknown operation");
+  });
+  await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
 });

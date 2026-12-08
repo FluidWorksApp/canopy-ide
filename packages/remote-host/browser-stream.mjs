@@ -11,13 +11,26 @@
 //   drive scopes, but the browser stream, like the desktop stream, needs
 //   drive, so every viewer that reaches the runner may operate. A passive
 //   viewer still opts out with interactive=false.
-// - A browser that cannot start answers 503 before the upgrade, like T3's
-//   ServerBrowserLaunchError; T3's host-setup close code has no Canopy
-//   equivalent (the image ships Chromium), so it is not sent.
+// - A browser that cannot start (T3's ServerBrowserLaunchError) accepts the
+//   upgrade and closes with UNAVAILABLE_CODE and a short reason, like T3's
+//   host-setup close code: on someone's own machine Chromium may be missing,
+//   and a bare 503 left the viewer retrying on "Connecting..." forever.
 // - Download and upload routes are not ported.
 import { WebSocketServer } from 'ws';
 
 export const TAB_GONE_CODE = 4404;
+/** The browser can't start here; the close reason says why (at most 123 bytes). */
+export const UNAVAILABLE_CODE = 4503;
+
+/** `text` cut to a WebSocket close reason's 123 bytes, on a character boundary. */
+export const closeReason = text => {
+  const full = String(text ?? '');
+  if (Buffer.byteLength(full) <= 123) return full;
+  const chars = Array.from(full);
+  // 120 bytes of text, then the 3-byte ellipsis.
+  while (Buffer.byteLength(chars.join('')) > 120) chars.pop();
+  return chars.join('') + '…';
+};
 export const DEFAULT_QUALITY = 70;
 export const MAX_SOCKET_BUFFER_BYTES = 8 * 1024 * 1024;
 
@@ -62,8 +75,9 @@ export async function handleBrowserStream(browser, wss, request, socket, head) {
     // The tab closed while it attached: T3's ServerBrowserTabNotFoundError.
     if (error?.reason === 'closed' || /tab closed/i.test(String(error?.message))) viewer = null;
     else {
-      console.warn(`Agent browser failed to start: ${String(error?.message ?? error).slice(0, 200)}`);
-      if (!socket.destroyed) socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      const message = String(error?.message ?? error);
+      console.warn(`Agent browser failed to start: ${message.slice(0, 200)}`);
+      if (!socket.destroyed) wss.handleUpgrade(request, socket, head, ws => ws.close(UNAVAILABLE_CODE, closeReason(message.split('\n')[0])));
       return;
     }
   }

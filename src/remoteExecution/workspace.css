@@ -25,6 +25,15 @@
 .streamed-browser-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .streamed-browser-agent-cursor { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; transition: left 160ms ease-out, top 160ms ease-out; }
 .streamed-browser-agent-cursor.is-click { background: var(--accent); }
+.host-setup-notice { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 24px 16px; overflow: auto; background: var(--bg-deep); }
+.host-setup-card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; width: 100%; max-width: 560px; padding: 16px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+.host-setup-card p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.host-setup-command { display: block; width: 100%; padding: 8px 10px; font: var(--fs-sm) / 1.6 var(--font-mono); background: var(--bg-deep); border: 1px solid var(--border); border-radius: var(--r-sm); white-space: normal; overflow-wrap: anywhere; user-select: all; }
+.host-setup-word { white-space: nowrap; }
+.host-setup-actions { display: flex; justify-content: flex-end; gap: 8px; width: 100%; }
+.host-setup-spinner { width: 100%; height: 2px; border-radius: 1px; background: linear-gradient(90deg, transparent, var(--accent), transparent) no-repeat; background-size: 40% 100%; animation: host-setup-sweep 1.2s linear infinite; }
+@keyframes host-setup-sweep { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+@media (prefers-reduced-motion: reduce) { .host-setup-spinner { animation: none; background-position: 50% 0; } }
 
 /* Only layout belongs here; Dialog and ui controls own type, skin and sizing. */
 .workspace-tools {display:flex;flex-direction:column;gap:12px;}
