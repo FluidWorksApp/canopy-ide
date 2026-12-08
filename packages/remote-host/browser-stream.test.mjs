@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
 import WebSocket from 'ws';
-import { browserStreamServer, handleBrowserStream } from './browser-stream.mjs';
+import { browserStreamServer, closeReason, handleBrowserStream, UNAVAILABLE_CODE } from './browser-stream.mjs';
 import { browserStream, desktopStream } from './policy.mjs';
 
 function fakeBrowser() {
@@ -81,11 +81,21 @@ test('a read-only viewer still gets frames but its input never reaches the brows
   assert.equal((await closed)[0], 1012);
 });
 
-test('a browser that cannot start refuses the upgrade', async t => {
-  const connect = await serve(t, { attachViewer: async () => { throw new Error('Chromium is missing'); } });
+test('a browser that cannot start closes with 4503 and the first line of why', async t => {
+  const connect = await serve(t, { attachViewer: async () => { throw new Error('Chromium is missing\nat launch (agent-browser.mjs)'); } });
   const { ws } = connect('');
-  const [error] = await once(ws, 'error');
-  assert.match(String(error.message), /503/);
+  const [code, reason] = await once(ws, 'close');
+  assert.equal(code, UNAVAILABLE_CODE);
+  assert.equal(reason.toString(), 'Chromium is missing');
+});
+
+test('a close reason fits the 123 bytes a WebSocket close frame allows', () => {
+  assert.equal(closeReason('short'), 'short');
+  for (const text of ['x'.repeat(500), 'é'.repeat(200), '😀'.repeat(80)]) {
+    const reason = closeReason(text);
+    assert.ok(Buffer.byteLength(reason) <= 123, `${Buffer.byteLength(reason)} bytes`);
+    assert.ok(reason.endsWith('…'));
+  }
 });
 
 test('the gateway tickets only the browser stream with T3 viewer parameters', () => {

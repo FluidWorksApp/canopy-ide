@@ -9,8 +9,10 @@
 // fresh gateway ticket per connect (browserStream.ts), so there is no access
 // refresh or "connection refused" state. The stream stops while the window
 // is hidden or the overlay is minimized ("only the visible tab streams").
-// Not ported: PDF embedding, file chooser uploads, downloads, popups and the
-// host-setup notice (no Canopy counterpart). The agent cursor overlay is
+// Before streaming, the panel asks the host to set the machine up for the
+// browser (hostSetup.ts): it downloads Chromium and its libraries itself where
+// it can, and otherwise the panel shows the command to run.
+// Not ported: PDF embedding, file chooser uploads, downloads and popups. The agent cursor overlay is
 // kept, but Canopy's agent clicks through the in-page picker, which reports
 // no pointer, so it shows only if the runner sends one.
 import { useEffect, useRef, useState } from "react";
@@ -27,6 +29,8 @@ import {
   useDocumentVisible,
   type StreamSurfaceHandle,
 } from "./StreamSurface";
+import { prepareHost, type HostSetupStatus } from "./hostSetup";
+import { HostSetupNotice } from "./HostSetupNotice";
 import "./workspace.css";
 
 const NOTE_MS = 4_000;
@@ -53,6 +57,50 @@ export function StreamedBrowser({
   const [gone, setGone] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [note, setNote] = useState("");
+  // The workspace whose machine has the browser ready; until then, the setup.
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+  const [setup, setSetup] = useState<HostSetupStatus | null>(null);
+  // Why the browser couldn't start after setup said it could (close code 4503).
+  const [unavailable, setUnavailable] = useState<string | null>(null);
+  const [setupAttempt, setSetupAttempt] = useState(0);
+  const retrySetup = useRef(false);
+  const ready = readyFor === workspaceId;
+
+  useEffect(() => {
+    if (ready || !visible) return;
+    let disposed = false;
+    const retry = retrySetup.current;
+    retrySetup.current = false;
+    void prepareHost(client, workspaceId, "browser", {
+      retry,
+      cancelled: () => disposed,
+      onProgress: (message) => setSetup({ state: "installing", message }),
+    }).then(
+      (status) => {
+        if (disposed || !status) return;
+        if (status.state === "ready") {
+          setSetup(null);
+          setReadyFor(workspaceId);
+        } else setSetup(status);
+      },
+      (error) => {
+        if (!disposed) setSetup({ state: "failed", message: String(error) });
+      },
+    );
+    return () => {
+      disposed = true;
+    };
+  }, [client, workspaceId, visible, ready, setupAttempt]);
+
+  const tryAgain = () => {
+    retrySetup.current = true;
+    setSetup(null);
+    setUnavailable(null);
+    setGone(false);
+    setReadyFor(null);
+    setSetupAttempt((n) => n + 1);
+    setAttempt((n) => n + 1);
+  };
 
   useEffect(() => {
     if (!note) return;
@@ -70,11 +118,25 @@ export function StreamedBrowser({
   };
 
   const owned = control?.controller === "you";
-  const status = gone
-    ? "The agent browser closed"
-    : !visible
-      ? "Paused while hidden"
-      : note || previewStreamControlLabel(control);
+  const blocked: HostSetupStatus | null = unavailable
+    ? { state: "failed", message: unavailable }
+    : !ready
+      ? setup
+      : null;
+  const status =
+    gone && !unavailable
+      ? "The agent browser closed"
+      : !visible
+        ? "Paused while hidden"
+        : blocked
+          ? blocked.state === "installing"
+            ? "Setting up…"
+            : blocked.state === "unsupported"
+              ? "Not available on this machine"
+              : "Needs setup"
+          : !ready
+            ? "Checking this machine…"
+            : note || previewStreamControlLabel(control);
   return (
     <div
       className="remote-desktop streamed-browser"
@@ -168,19 +230,29 @@ export function StreamedBrowser({
           )}
         </span>
       </div>
-      <StreamSurface
-        key={attempt}
-        streamUrl={(path) => client.streamUrl(workspaceId, path)}
-        connectKey={workspaceId}
-        visible={visible && !gone}
-        handleRef={handleRef}
-        onControl={setControl}
-        onNote={setNote}
-        onGone={() => {
-          setGone(true);
-          setControl(null);
-        }}
-      />
+      {blocked ? (
+        <HostSetupNotice status={blocked} onRetry={tryAgain} />
+      ) : !ready ? (
+        <div className="streamed-browser-surface" />
+      ) : (
+        <StreamSurface
+          key={attempt}
+          streamUrl={(path) => client.streamUrl(workspaceId, path)}
+          connectKey={workspaceId}
+          visible={visible && !gone}
+          handleRef={handleRef}
+          onControl={setControl}
+          onNote={setNote}
+          onGone={() => {
+            setGone(true);
+            setControl(null);
+          }}
+          onUnavailable={(reason) => {
+            setUnavailable(reason);
+            setControl(null);
+          }}
+        />
+      )}
     </div>
   );
 }

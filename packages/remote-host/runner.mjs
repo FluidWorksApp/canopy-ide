@@ -21,6 +21,7 @@ import { analyze } from './language.mjs';
 import {harnessEnvironment} from './runner-harness.mjs';
 import {machineRelay} from './machine-relay.mjs';
 import {AgentBrowser} from './agent-browser.mjs';
+import {HostSetup, DESKTOP_PROGRAMS} from './host-setup.mjs';
 import {browserStreamServer, handleBrowserStream} from './browser-stream.mjs';
 import {claudeIde as defaultClaudeIde, lockDir as claudeIdeLockDir} from './claude-ide.mjs';
 import {CLIPBOARD_BIN, installClipboardShims} from './clipboard-shims.mjs';
@@ -51,7 +52,7 @@ export async function scopedPath(value, writing = false) {
   return resolved;
 }
 
-export function createRunner({ secret, spawnPty, accounts = [], workspaceId = 'workspace', historyFile = null, environment = process.env, browser = null, claudeIde = defaultClaudeIde }) {
+export function createRunner({ secret, spawnPty, accounts = [], workspaceId = 'workspace', historyFile = null, environment = process.env, browser = null, claudeIde = defaultClaudeIde, hostSetup = new HostSetup({ env: environment }) }) {
   if (!secret || secret.length < 32) throw new Error('Runner secret required');
   const sessions = new Map();
   const receipts = new Map();
@@ -179,6 +180,9 @@ export function createRunner({ secret, spawnPty, accounts = [], workspaceId = 'w
   async function startDesktop() {
     if (!desktop) desktop = (async () => {
       // Workspace execution is already alive; the desktop is created only on demand.
+      // A machine Canopy didn't build may lack the desktop (host-setup.mjs installs it).
+      const missing = await hostSetup.missingPrograms(DESKTOP_PROGRAMS);
+      if (missing.length) throw new Error(`The desktop needs ${missing.join(', ')}, which this machine doesn't have yet. Open the desktop again to set it up.`);
       await mkdir(AGENT_HOME+'/.cache/runtime', {recursive:true,mode:0o700});
       const launch = (command, args) => {
         const child = childSpawn(command, args, { cwd: ROOT, stdio: 'ignore', env: { ...process.env, HOME: AGENT_HOME, DISPLAY: ':99', XDG_RUNTIME_DIR:AGENT_HOME+'/.cache/runtime' } });
@@ -226,6 +230,11 @@ export function createRunner({ secret, spawnPty, accounts = [], workspaceId = 'w
       if (request.method === 'GET' && route === '/sessions') return json(response, 200, [...sessions.values()].map(summarize));
       if (request.method === 'POST' && route === '/sessions') return json(response, 200, await spawnSession(await body(request, 16 * 1024)));
       if (request.method === 'POST' && route === '/desktop') return json(response, 200, await startDesktop());
+      // What the desktop or the agent browser still needs here, installing it when it can.
+      if (request.method === 'POST' && route === '/host-setup') {
+        const input = await body(request, 1024);
+        return json(response, 200, await hostSetup.status(input?.feature, { retry: input?.retry === true }));
+      }
       if (request.method === 'POST' && route === '/browser') {
         if (!browser) return json(response, 503, { error: 'unavailable', reason: 'not-implemented', message: 'This workspace image has no agent browser' });
         const input = await body(request, 256 * 1024);
@@ -327,6 +336,7 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   await installClipboardShims().catch(error => console.warn(`Clipboard shims unavailable: ${error.message}`));
   startNativeServer();
   const { spawn } = await import('node-pty');
-  createRunner({ browser: new AgentBrowser({ home: AGENT_HOME }), secret: process.env.CANOPY_RUNNER_TOKEN, spawnPty: spawn, accounts: (process.env.CANOPY_ACCOUNTS ?? '').split(',').filter(Boolean), workspaceId: process.env.CANOPY_WORKSPACE_ID, historyFile: AGENT_HOME+'/.canopy/session-history.json' })
+  const hostSetup = new HostSetup({ browsersDir: path.join(AGENT_HOME, '.canopy', 'browsers') });
+  createRunner({ hostSetup, browser: new AgentBrowser({ home: AGENT_HOME, resolveExecutable: () => hostSetup.browserExecutable() }), secret: process.env.CANOPY_RUNNER_TOKEN, spawnPty: spawn, accounts: (process.env.CANOPY_ACCOUNTS ?? '').split(',').filter(Boolean), workspaceId: process.env.CANOPY_WORKSPACE_ID, historyFile: AGENT_HOME+'/.canopy/session-history.json' })
     .listen(RUNNER_PORT, RUNNER_BIND);
 }

@@ -141,6 +141,7 @@ export interface StreamSurfaceProps {
   /** A short status line (clipboard results). */
   readonly onNote?: (text: string) => void;
   readonly onGone?: () => void;
+  readonly onUnavailable?: (reason: string) => void;
   readonly onNavigated?: (navigation: PreviewStreamNavigation) => void;
   readonly onPicker?: (message: Record<string, unknown>) => void;
   readonly onPopup?: (popup: PreviewStreamPopup) => void;
@@ -159,6 +160,7 @@ export function StreamSurface({
   onControl,
   onNote,
   onGone,
+  onUnavailable,
   onNavigated,
   onPicker,
   onPopup,
@@ -173,6 +175,7 @@ export function StreamSurface({
     onControl,
     onNote,
     onGone,
+    onUnavailable,
     onNavigated,
     onPicker,
     onPopup,
@@ -183,6 +186,7 @@ export function StreamSurface({
     onControl,
     onNote,
     onGone,
+    onUnavailable,
     onNavigated,
     onPicker,
     onPopup,
@@ -487,6 +491,10 @@ export function StreamSurface({
         onGone: () => {
           setGone(true);
           eventsRef.current.onGone?.();
+        },
+        onUnavailable: (reason) => {
+          setGone(true);
+          eventsRef.current.onUnavailable?.(reason);
         },
       },
     );

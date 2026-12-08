@@ -32,6 +32,11 @@ test('workspace image includes every runner and native command dependency',async
  await visit('runner.mjs');
  assert.ok(visited.has('session-digests.mjs'));
  assert.ok(visited.has('session-transfer.mjs'));
+ // A file the build context leaves out fails the image build, not this test.
+ const rules=(await readFile(new URL('./.dockerignore',import.meta.url),'utf8')).split('\n').map(line=>line.trim()).filter(line=>line&&!line.startsWith('#'));
+ const glob=pattern=>new RegExp('^'+pattern.replace(/[.+^${}()|[\]\\]/g,'\\$&').replace(/\*\*/g,'\0').replace(/\*/g,'[^/]*').replace(/\0/g,'.*')+'$');
+ const sent=name=>rules.reduce((kept,rule)=>rule.startsWith('!')?(glob(rule.slice(1)).test(name)?true:kept):(glob(rule).test(name)?false:kept),true);
+ for(const name of files)assert.ok(sent(name),`.dockerignore keeps ${name} out of the image build`);
 });
 
 test('deployment stages the hook source allowlist into a fresh standalone bundle',async()=>{
