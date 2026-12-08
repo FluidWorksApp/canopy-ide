@@ -29,15 +29,28 @@ export function capture(max,tail){
  };
 }
 
+/** How long a run's pipes may stay open after its leader has exited (or been
+ *  killed). Something that left the process group (setsid, a daemon) can hold
+ *  them for as long as it lives; the run is over when its leader is. The
+ *  desktop twin waits the same. */
+export const PIPE_GRACE_MS=5000;
+
 let active=Promise.resolve();
-/** Run one check. `scoped` confines cwd to the workspace. */
-export function receiptRunCheck(args,{scoped,env=process.env,home}){
- const run=active.catch(()=>{}).then(()=>runOne(args,{scoped,env,home}));
+/** Run one check. `scoped` confines cwd to the workspace.
+ *
+ *  Checks take turns in one slot. A command an agent runs on this machine
+ *  through the machine channel (`lane: 'machine'`) does not: it is a shell, as
+ *  ssh would give, and waiting behind a twenty-minute test suite (whose time
+ *  is not counted against its own timeout) made a one-second `ls` outlast its
+ *  caller's patience. */
+export function receiptRunCheck(args,{scoped,env=process.env,home,graceMs=PIPE_GRACE_MS}){
+ if(args?.lane==='machine')return runOne(args,{scoped,env,home,graceMs});
+ const run=active.catch(()=>{}).then(()=>runOne(args,{scoped,env,home,graceMs}));
  active=run;
  return run;
 }
 
-async function runOne(args,{scoped,env,home}){
+async function runOne(args,{scoped,env,home,graceMs=PIPE_GRACE_MS}){
  const argv=args?.argv;
  if(!Array.isArray(argv)||!argv.length||argv.length>256||argv.some(a=>typeof a!=='string'||a.length>16384||a.includes('\0'))||!argv[0].trim())throw Error('Invalid check command');
  const cwd=await scoped(String(args.cwd??''));
@@ -67,18 +80,28 @@ async function runOne(args,{scoped,env,home}){
   // never the host or an agent; what it starts inherits the score.
   if(child.pid)void raiseOomScore([child.pid]);
   const out=capture(keep,tail),err=capture(keep,tail);
-  let timedOut=false,settled=false;
+  let timedOut=false,settled=false,exitCode=null,grace=null;
   const killGroup=()=>{try{process.kill(-child.pid,'SIGKILL');}catch{try{child.kill('SIGKILL');}catch{}}};
   const timer=setTimeout(()=>{timedOut=true;killGroup();},timeout);
   child.stdout.on('data',chunk=>out.push(chunk));
   child.stderr.on('data',chunk=>err.push(chunk));
-  child.once('error',error=>{if(settled)return;settled=true;clearTimeout(timer);resolve(result({spawnError:`could not start \`${argv[0]}\`: ${error.message}`}));});
-  child.once('exit',()=>{if(!timedOut&&child.pid)killGroup();});
-  child.once('close',(code)=>{
-   if(settled)return;settled=true;clearTimeout(timer);
+  const finish=(code=exitCode)=>{
+   if(settled)return;settled=true;clearTimeout(timer);clearTimeout(grace);
    const o=out.done(),e=err.done();
    resolve(result({code:timedOut?null:code,stdout:o.text,stderr:e.text,stdoutTruncated:o.truncated,stderrTruncated:e.truncated,timedOut,durationMs:Date.now()-started}));
+  };
+  child.once('error',error=>{if(settled)return;settled=true;clearTimeout(timer);clearTimeout(grace);resolve(result({spawnError:`could not start \`${argv[0]}\`: ${error.message}`}));});
+  // The run is over when its leader is. What is left in its group goes with
+  // it; something that left the group (setsid, a daemon) and still holds the
+  // pipes gets a few seconds to let go, then the pipes are let go of instead.
+  // Waiting for them used to hold this run, and every check queued behind it,
+  // for as long as that process lived.
+  child.once('exit',(code)=>{
+   exitCode=code;clearTimeout(timer);
+   if(!timedOut&&child.pid)killGroup();
+   grace=setTimeout(()=>{child.stdout?.destroy();child.stderr?.destroy();finish();},graceMs);
   });
+  child.once('close',(code)=>finish(exitCode??code));
  });
 }
 

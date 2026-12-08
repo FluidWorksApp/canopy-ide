@@ -40,7 +40,7 @@ for(const command of ['notes_list','notes_due','notes_get','notes_create','notes
 // on the computer showing the IDE in every mode. Its canopy_* tools reach the
 // desktop's context bridge, which publishes ops to this window and waits for
 // the answer; the answers then act on the workspace through this host.
-export const COMPANION_DESKTOP_COMMANDS=['companion_spawn','companion_dir','companion_write','companion_kill','companion_status','companion_save_attachment','companion_dispatch_origin','companion_open_requests','context_publish','context_remove','context_tools','context_agent_spawn_ready','browser_result','webview_snapshot'] as const;
+export const COMPANION_DESKTOP_COMMANDS=['companion_spawn','companion_dir','companion_write','companion_kill','companion_status','companion_save_attachment','companion_dispatch_origin','companion_open_requests','context_publish','context_remove','context_tools','context_agent_spawn_ready','browser_result','context_ui_listening','webview_snapshot'] as const;
 for(const command of COMPANION_DESKTOP_COMMANDS)LOCAL_UI.add(command);
 // The bridge's requests to this window, and the companion's replies. An op from
 // a terminal on this computer is dropped: its pty id would alias a VM session's.

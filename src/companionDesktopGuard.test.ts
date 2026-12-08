@@ -82,6 +82,8 @@ describe("the companion runs on the desktop in a cloud workspace", () => {
     await ipc.companionDispatchOrigin(null);
     await ipc.companionOpenRequests("slack:1");
     await ipc.browserResult(1, true, null);
+    await ipc.contextUiListening();
+    expect(calls).toContain("context_ui_listening");
     expect(calls.filter((c) => !isDesktopLocal(c))).toEqual([]);
   });
 

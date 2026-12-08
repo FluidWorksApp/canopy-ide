@@ -3432,6 +3432,8 @@ export default function App() {
       })
       .then((u) => {
         un = u;
+        // Machine ops are held by the bridge until a page says it hears them.
+        void ipc.contextUiListening();
       });
     return () => un?.();
   }, [projectIdentity]);

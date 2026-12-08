@@ -84,24 +84,38 @@ function writable(machine: ChannelMachine, what: string): void {
   if (machine.readOnly) throw new ChannelError(`${machine.name} is connected view-only, so ${what} there is not possible.`);
 }
 
-/** Run one command on a machine. A non-zero exit is a result, not an error. */
-export async function runOn(machine: ChannelMachine, request: RunRequest): Promise<RunResult> {
+const errorText = (error: unknown): string => String((error as { message?: string })?.message ?? error);
+
+function checked(machine: ChannelMachine, request: RunRequest): Record<string, unknown> {
   writable(machine, "running a command");
   if (!request.argv.length || !request.argv[0].trim()) throw new ChannelError("There is no command to run.");
   if (!request.cwd.startsWith("/")) throw new ChannelError(`Not a folder on ${machine.name}: ${request.cwd || "(none)"}`);
+  return {
+    cwd: request.cwd,
+    argv: request.argv,
+    timeoutMs: Math.min(RUN_CEILING_MS, Math.max(1000, request.timeoutMs ?? 5 * 60 * 1000)),
+    ...(request.keepBytes ? { keepBytes: request.keepBytes } : {}),
+    ...(request.head ? { head: true } : {}),
+    ...(request.env?.length ? { env: request.env } : {}),
+    // A shell, not one of the IDE's own checks: hosts run it at once rather
+    // than in the queue their checks take turns in (receipt-check.mjs).
+    lane: "machine",
+  };
+}
+
+/** Run one command on a machine. A non-zero exit is a result, not an error. */
+export async function runOn(machine: ChannelMachine, request: RunRequest): Promise<RunResult> {
+  const args = checked(machine, request);
   let raw: Partial<RunResult>;
   try {
-    raw = await machine.invoke<Partial<RunResult>>("receipt_run_check", {
-      cwd: request.cwd,
-      argv: request.argv,
-      timeoutMs: Math.min(RUN_CEILING_MS, Math.max(1000, request.timeoutMs ?? 5 * 60 * 1000)),
-      ...(request.keepBytes ? { keepBytes: request.keepBytes } : {}),
-      ...(request.head ? { head: true } : {}),
-      ...(request.env?.length ? { env: request.env } : {}),
-    });
+    raw = await machine.invoke<Partial<RunResult>>("receipt_run_check", args);
   } catch (error) {
-    throw new ChannelError(`${machine.name} could not run the command: ${String((error as { message?: string })?.message ?? error)}`);
+    throw new ChannelError(`${machine.name} could not run the command: ${errorText(error)}`);
   }
+  return runResult(raw);
+}
+
+function runResult(raw: Partial<RunResult> | null | undefined): RunResult {
   return {
     code: typeof raw?.code === "number" ? raw.code : null,
     stdout: text(raw?.stdout),
@@ -112,6 +126,55 @@ export async function runOn(machine: ChannelMachine, request: RunRequest): Promi
     durationMs: typeof raw?.durationMs === "number" ? raw.durationMs : 0,
     spawnError: typeof raw?.spawnError === "string" && raw.spawnError ? raw.spawnError : null,
   };
+}
+
+// ---- background runs -------------------------------------------------------
+//
+// A run that outlasts one request lives on the machine as a job (the hosts'
+// `receipt_check_start` / `receipt_check_status`), so nothing about it is held
+// in this window: a window that reloads, or a request that is lost, costs one
+// look at the job, never the run or its result.
+
+/** The state of a background run. */
+export type JobStatus = { state: "running" } | { state: "done"; result: RunResult };
+
+/** A host from before background runs. Its commands still run, in one request. */
+const noJobs = (error: unknown): boolean => /does not support receipt_check_start|running an older Canopy host/.test(errorText(error));
+
+/** Start a command on a machine and return its job id at once. Null when the
+ *  machine cannot keep a run as a job (this Mac, an older host): run it with
+ *  runOn instead. */
+export async function startOn(machine: ChannelMachine, request: RunRequest): Promise<string | null> {
+  const args = checked(machine, request);
+  if (machine.desktop) return null;
+  let raw: { id?: unknown };
+  try {
+    raw = await machine.invoke<{ id?: unknown }>("receipt_check_start", args);
+  } catch (error) {
+    if (noJobs(error)) return null;
+    throw new ChannelError(`${machine.name} could not start the command: ${errorText(error)}`);
+  }
+  if (typeof raw?.id !== "string" || !raw.id) throw new ChannelError(`${machine.name} did not say which job it started.`);
+  return raw.id;
+}
+
+/** How a background run is doing, waiting up to `waitMs` (at most 10 s, the
+ *  hosts' own bound) for it to finish. */
+export async function jobOn(machine: ChannelMachine, id: string, waitMs = 0): Promise<JobStatus> {
+  let raw: { state?: unknown; result?: Partial<RunResult>; error?: unknown };
+  try {
+    raw = await machine.invoke("receipt_check_status", { id, wait: Math.max(0, Math.min(10_000, Math.round(waitMs))) });
+  } catch (error) {
+    if (/No such check/.test(errorText(error))) {
+      throw new ChannelError(
+        `${machine.name} has no record of that run: it finished more than ten minutes before anyone asked for its result, or the machine's Canopy host restarted. Its outcome is unknown, so look at the machine before running it again.`,
+      );
+    }
+    throw new ChannelError(`Could not ask ${machine.name} about the run: ${errorText(error)}`);
+  }
+  if (raw?.state === "running") return { state: "running" };
+  if (raw?.state === "done") return { state: "done", result: runResult(raw.result) };
+  throw new ChannelError(`${machine.name} could not run the command: ${String(raw?.error ?? "it reported no result")}`);
 }
 
 /** A shell script with positional arguments. The arguments never pass through

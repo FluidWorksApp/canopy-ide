@@ -1017,6 +1017,11 @@ export interface AgentUiOp {
 }
 export const onAgentUi = (cb: (op: AgentUiOp) => void): Promise<UnlistenFn> =>
   listen<AgentUiOp>("agent:ui", (event) => cb(event.payload));
+/** Tell the bridge this page is listening for `agent:ui`: machine ops that
+ *  arrived while it was loading are handed to it now, and the bridge knows a
+ *  later reload drops what this page took on (context.rs `MachineOps`). */
+export const contextUiListening = () =>
+  invoke<void>("context_ui_listening").catch((err) => console.warn("context_ui_listening failed", err));
 
 /** Claude Code's IDE protocol (claude_ide.rs): what a Claude agent tab's CLI
  *  needs from the window — a diff answered, diagnostics read off Monaco, its

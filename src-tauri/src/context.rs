@@ -177,6 +177,9 @@ pub struct ContextBridge {
     /// Kept beside `pending` so depth/count gates are enforced by the bridge,
     /// never by caller-supplied fields or a racy UI snapshot.
     pending_spawns: Mutex<HashMap<u64, PendingAgentSpawn>>,
+    /// Machine ops (run, sync, copy, workflows) the window is carrying out or
+    /// is about to. See `MachineOps`.
+    machine_ops: Mutex<MachineOps>,
     /// Until when a spawn that was abandoned (timed out, or its request was
     /// dropped) may still produce a child the bridge never bound. Terminals
     /// sealed meanwhile are sealed with an unknown position, not as roots.
@@ -339,6 +342,114 @@ const MAX_REFUSALS: usize = 50;
 /// Durable history remains bounded; held claims are never pruned.
 const MAX_ENDED_CLAIMS: usize = 200;
 
+/// The machine ops handed to the window, kept beside `pending` because the
+/// window that carries them out can go away under them.
+///
+/// The window reloads: the watchdog replaces a renderer that stopped
+/// answering, or one the system terminated. An op it was carrying out dies
+/// with it, and one emitted while the new page has not yet started listening
+/// is heard by nobody. Either way its ticket used to wait out its whole
+/// deadline (three hours here, the run's budget in the sidecar: up to 31
+/// minutes) before the agent heard anything. Now an op is only emitted to a
+/// page that has said it is listening (`context_ui_listening`), one that
+/// arrives while none is waits for the next, and one a page took when that
+/// page goes is answered at once with what is known: its outcome is not.
+#[derive(Default)]
+struct MachineOps {
+    /// Whether the main page now loaded has its `agent:ui` listener up.
+    listening: bool,
+    tickets: HashMap<u64, MachineTicket>,
+}
+
+struct MachineTicket {
+    payload: serde_json::Value,
+    /// Emitted to the page now loaded; false while it waits for a page.
+    delivered: bool,
+}
+
+/// What an agent is told when the window that was carrying its machine op out
+/// reloaded under it.
+pub(crate) const MACHINE_OP_ORPHANED: &str = "The Canopy window reloaded while it was carrying this out, so its outcome is unknown: the command may have run, or still be running there (a background run carries on regardless). Look at the machine before running it again.";
+
+impl ContextBridge {
+    /// Take a machine op on: the payload to emit now, or None when no page is
+    /// listening and it must wait for one.
+    fn machine_op_begin(&self, id: u64, payload: serde_json::Value) -> Option<serde_json::Value> {
+        let mut ops = self.machine_ops.lock().unwrap();
+        let delivered = ops.listening;
+        ops.tickets.insert(
+            id,
+            MachineTicket {
+                payload: payload.clone(),
+                delivered,
+            },
+        );
+        delivered.then_some(payload)
+    }
+
+    /// An op answered, or given up on.
+    fn machine_op_end(&self, id: u64) {
+        self.machine_ops.lock().unwrap().tickets.remove(&id);
+    }
+
+    /// The main page started loading: nothing is listening until it says so,
+    /// and what the page before it took will never be answered. Returns those
+    /// ops' waiting senders, to be told so.
+    pub fn machine_ops_page_started(
+        &self,
+    ) -> Vec<tokio::sync::oneshot::Sender<(bool, serde_json::Value)>> {
+        let orphaned: Vec<u64> = {
+            let mut ops = self.machine_ops.lock().unwrap();
+            ops.listening = false;
+            let gone: Vec<u64> = ops
+                .tickets
+                .iter()
+                .filter(|(_, ticket)| ticket.delivered)
+                .map(|(id, _)| *id)
+                .collect();
+            for id in &gone {
+                ops.tickets.remove(id);
+            }
+            gone
+        };
+        let mut pending = self.pending.lock().unwrap();
+        orphaned
+            .iter()
+            .filter_map(|id| pending.remove(id))
+            .collect()
+    }
+
+    /// The page now loaded is listening: hand it the ops that waited for one.
+    pub fn machine_ops_listening(&self) -> Vec<serde_json::Value> {
+        let mut ops = self.machine_ops.lock().unwrap();
+        ops.listening = true;
+        ops.tickets
+            .values_mut()
+            .filter(|ticket| !ticket.delivered)
+            .map(|ticket| {
+                ticket.delivered = true;
+                ticket.payload.clone()
+            })
+            .collect()
+    }
+}
+
+/// The main page has its `agent:ui` listener up: machine ops that arrived
+/// while it was loading are handed to it now.
+#[tauri::command]
+pub fn context_ui_listening(app: tauri::AppHandle, state: tauri::State<'_, ContextBridge>) {
+    for payload in state.machine_ops_listening() {
+        let _ = app.emit("agent:ui", payload);
+    }
+}
+
+/// The main page started loading (lib.rs `on_page_load`).
+pub fn main_page_started(app: &tauri::AppHandle) {
+    for tx in app.state::<ContextBridge>().machine_ops_page_started() {
+        let _ = tx.send((false, serde_json::Value::String(MACHINE_OP_ORPHANED.into())));
+    }
+}
+
 impl Default for ContextBridge {
     fn default() -> Self {
         let mut bytes = [0u8; 16];
@@ -352,6 +463,7 @@ impl Default for ContextBridge {
             attempts: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             pending_spawns: Mutex::new(HashMap::new()),
+            machine_ops: Mutex::new(MachineOps::default()),
             spawn_unbound_until: Mutex::new(None),
             next_op: AtomicU64::new(1),
             claims: crate::mesh::load_claims(),
@@ -1273,6 +1385,7 @@ pub fn browser_result(state: tauri::State<'_, ContextBridge>, id: u64, ok: bool,
     if !ok {
         state.pending_spawns.lock().unwrap().remove(&id);
     }
+    state.machine_op_end(id);
     if let Some(tx) = state.pending.lock().unwrap().remove(&id) {
         let value = serde_json::from_str(&data).unwrap_or(serde_json::Value::String(data));
         let _ = tx.send((ok, value));
@@ -5369,9 +5482,19 @@ async fn ui_op(
     if let Some(name) = from_name {
         payload["fromName"] = name.into();
     }
-    let _ = app.emit("agent:ui", payload);
+    if op.op == "machine" {
+        if let Some(payload) = bridge.machine_op_begin(id, payload) {
+            let _ = app.emit("agent:ui", payload);
+        }
+    } else {
+        let _ = app.emit("agent:ui", payload);
+    }
 
-    match tokio::time::timeout(deadline, rx).await {
+    let answer = tokio::time::timeout(deadline, rx).await;
+    if op.op == "machine" {
+        app.state::<ContextBridge>().machine_op_end(id);
+    }
+    match answer {
         Ok(Ok((true, data))) => (StatusCode::OK, body_text(data)),
         Ok(Ok((false, data))) => (StatusCode::BAD_REQUEST, body_text(data)),
         Ok(Err(_)) => (
@@ -5393,7 +5516,9 @@ async fn ui_op(
                     ),
                 );
             }
-            let why = if op.op == "pr_action" {
+            let why = if op.op == "machine" {
+                "The Canopy window did not answer in time, so the outcome is unknown: look at the machine before trying again."
+            } else if op.op == "pr_action" {
                 "The GitHub action did not finish in time. Its outcome is unknown — inspect the pull request before deciding whether to try anything again."
             } else if op.op == "ask" || op.op == "vault" || op.op == "confirm" {
                 "The user didn't answer in time — carry on without them, or ask again."
@@ -5995,6 +6120,69 @@ fn strip_ansi(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A machine op as `ui_op` parks it: a waiting sender and a ticket.
+    fn park(
+        bridge: &ContextBridge,
+        id: u64,
+    ) -> (
+        Option<serde_json::Value>,
+        tokio::sync::oneshot::Receiver<(bool, serde_json::Value)>,
+    ) {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        bridge.pending.lock().unwrap().insert(id, tx);
+        (
+            bridge.machine_op_begin(id, serde_json::json!({ "id": id, "op": "machine" })),
+            rx,
+        )
+    }
+
+    #[test]
+    fn a_machine_op_waits_for_a_page_that_listens_and_is_handed_to_it_once() {
+        let bridge = ContextBridge::default();
+        bridge.machine_ops_page_started();
+        // The page is loading: nobody would hear it, so it is not emitted.
+        let (now, _rx) = park(&bridge, 1);
+        assert!(now.is_none());
+        let handed = bridge.machine_ops_listening();
+        assert_eq!(handed.len(), 1);
+        assert_eq!(handed[0]["id"], 1);
+        // Not again: it was handed out.
+        assert!(bridge.machine_ops_listening().is_empty());
+        // A page that is listening gets the next one at once.
+        let (now, _rx2) = park(&bridge, 2);
+        assert_eq!(now.unwrap()["id"], 2);
+    }
+
+    #[test]
+    fn a_reload_answers_what_the_old_page_took_and_keeps_what_it_never_saw() {
+        let bridge = ContextBridge::default();
+        bridge.machine_ops_page_started();
+        bridge.machine_ops_listening();
+        let (_, mut taken) = park(&bridge, 1);
+        let (_, mut answered) = park(&bridge, 2);
+        // One the page answered is forgotten (browser_result).
+        bridge.pending.lock().unwrap().remove(&2);
+        bridge.machine_op_end(2);
+        // The renderer is replaced.
+        let orphaned = bridge.machine_ops_page_started();
+        assert_eq!(orphaned.len(), 1);
+        for tx in orphaned {
+            let _ = tx.send((false, serde_json::Value::String(MACHINE_OP_ORPHANED.into())));
+        }
+        let (ok, why) = taken.try_recv().unwrap();
+        assert!(!ok);
+        assert!(why.as_str().unwrap().contains("outcome is unknown"));
+        assert!(answered.try_recv().is_err());
+        // One that arrives while the new page loads waits for it, and is the
+        // only thing handed to it.
+        let (now, mut waiting) = park(&bridge, 3);
+        assert!(now.is_none());
+        let handed = bridge.machine_ops_listening();
+        assert_eq!(handed.len(), 1);
+        assert_eq!(handed[0]["id"], 3);
+        assert!(waiting.try_recv().is_err(), "still waiting on its answer");
+    }
 
     #[test]
     fn mesh_request_ids_are_minted_or_safely_reused() {

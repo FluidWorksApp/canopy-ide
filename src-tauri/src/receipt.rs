@@ -95,9 +95,8 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// Run one check to completion (or its timeout) and report what happened.
-/// A non-zero exit is a result, never an `Err`: the caller needs the output
-/// of a failing suite more than of a passing one.
+/// `run_in_lane` in the checks' lane.
+#[cfg(test)]
 pub async fn run_check(
     cwd: &str,
     argv: &[String],
@@ -105,6 +104,41 @@ pub async fn run_check(
     keep: Option<usize>,
     head: bool,
     env: &[(String, String)],
+) -> Result<CheckRun, String> {
+    run_in_lane(cwd, argv, timeout_ms, keep, head, env, Lane::Check).await
+}
+
+/// Who a run is for. The IDE's own checks take turns in `CONCURRENCY` slots;
+/// a command an agent runs on this Mac through the machine channel is a shell,
+/// as ssh would give, and does not wait behind them (a queued run's wait is
+/// not counted against its timeout, so its caller gave up first).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lane {
+    Check,
+    Machine,
+}
+
+impl Lane {
+    fn named(name: Option<&str>) -> Self {
+        if name == Some("machine") {
+            Lane::Machine
+        } else {
+            Lane::Check
+        }
+    }
+}
+
+/// Run one command to completion (or its timeout) and report what happened.
+/// A non-zero exit is a result, never an `Err`: the caller needs the output
+/// of a failing suite more than of a passing one.
+pub async fn run_in_lane(
+    cwd: &str,
+    argv: &[String],
+    timeout_ms: Option<u64>,
+    keep: Option<usize>,
+    head: bool,
+    env: &[(String, String)],
+    lane: Lane,
 ) -> Result<CheckRun, String> {
     let Some(program) = argv.first().filter(|p| !p.trim().is_empty()) else {
         return Err("a check needs a command".into());
@@ -118,10 +152,15 @@ pub async fn run_check(
     }
     let keep = keep.unwrap_or(DEFAULT_KEEP).clamp(1024, MAX_KEEP);
     let timeout = Duration::from_millis(timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS).min(CEILING_MS));
-    let _slot = slots()
-        .acquire()
-        .await
-        .map_err(|_| "check runner closed".to_string())?;
+    let _slot = match lane {
+        Lane::Check => Some(
+            slots()
+                .acquire()
+                .await
+                .map_err(|_| "check runner closed".to_string())?,
+        ),
+        Lane::Machine => None,
+    };
 
     let resolved = crate::procenv::resolve_command(program);
     // Windows: `npm`, `pnpm`, `yarn` are .cmd shims CreateProcess will not
@@ -268,14 +307,16 @@ pub async fn receipt_run_check(
     keep_bytes: Option<usize>,
     head: Option<bool>,
     env: Option<Vec<(String, String)>>,
+    lane: Option<String>,
 ) -> Result<CheckRun, String> {
-    run_check(
+    run_in_lane(
         &cwd,
         &argv,
         timeout_ms,
         keep_bytes,
         head.unwrap_or(false),
         &env.unwrap_or_default(),
+        Lane::named(lane.as_deref()),
     )
     .await
 }
@@ -569,6 +610,35 @@ mod tests {
         assert_eq!(run.stderr.trim(), "err");
         assert!(!run.timed_out);
         assert!(run.spawn_error.is_none());
+    }
+
+    #[test]
+    fn a_machine_channel_run_does_not_wait_behind_checks() {
+        let slow = argv(&["/bin/sh", "-c", "sleep 2"]);
+        let fast = argv(&["/bin/sh", "-c", "echo shell"]);
+        let (_, _, (shell, waited)) = rt().block_on(async {
+            tokio::join!(
+                run_check("/", &slow, Some(10_000), None, false, &[]),
+                run_check("/", &slow, Some(10_000), None, false, &[]),
+                async {
+                    // Both slots are taken by now.
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    let started = std::time::Instant::now();
+                    let run =
+                        run_in_lane("/", &fast, Some(10_000), None, false, &[], Lane::Machine)
+                            .await;
+                    (run, started.elapsed())
+                },
+            )
+        });
+        assert_eq!(shell.unwrap().stdout.trim(), "shell");
+        assert!(
+            waited < Duration::from_millis(1500),
+            "waited {waited:?} behind the checks"
+        );
+        assert_eq!(Lane::named(Some("machine")), Lane::Machine);
+        assert_eq!(Lane::named(None), Lane::Check);
+        assert_eq!(Lane::named(Some("anything")), Lane::Check);
     }
 
     #[test]
