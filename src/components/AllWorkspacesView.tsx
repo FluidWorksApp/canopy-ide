@@ -26,6 +26,7 @@ interface Attached {
 export function AllWorkspacesView({
   name,
   machines,
+  here,
   sessions,
   visible,
   onWake,
@@ -33,6 +34,8 @@ export function AllWorkspacesView({
 }: {
   name: string;
   machines: string[];
+  /** The machine this window runs on ("This Mac", or a workspace's name). */
+  here: string;
   sessions: readonly ForeignSession[];
   visible: boolean;
   /** Set when the project is asleep on this machine: wake it here. */
@@ -85,7 +88,9 @@ export function AllWorkspacesView({
       <div className="all-workspaces-head">
         <strong>{name}</strong>
         <span className="all-workspaces-where">
-          {onWake ? `Asleep here · running on ${machines.join(", ")}` : `On ${machines.join(", ")} · not on this machine`}
+          {onWake
+            ? `Asleep on ${here} · running on ${machines.join(", ")}`
+            : `On ${machines.join(", ")} · this window is on ${here}, so only its terminals show`}
         </span>
         {onWake && (
           <Button size="sm" onClick={onWake}>
