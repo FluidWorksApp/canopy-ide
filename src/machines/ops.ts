@@ -496,7 +496,8 @@ function outcome(what: { machine: string; cwd?: string; command?: string }, resu
 // this window remembers about one is only for the answer's wording: a window
 // that reloads forgets it, and the run and its result are still there.
 
-const JOB_ID = /^([a-z][a-z0-9-]{0,47})\/([A-Za-z0-9-]{8,64})$/;
+/** `<machine id>/<the machine's job id>`; the job id never has a slash. */
+const JOB_ID = /^(.+)\/([A-Za-z0-9-]{8,64})$/;
 /** The longest one look at a background run waits. The relay's deadline for
  *  it (machine-relay.mjs JOB_WAIT_MAX_S) and the sidecar's request timeout
  *  are built on it. */

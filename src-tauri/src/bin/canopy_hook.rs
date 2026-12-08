@@ -4840,7 +4840,7 @@ fn mesh_tool_defs() -> Vec<serde_json::Value> {
                 "background": { "type": "boolean", "description": "Start the command and return at once with a job to look at later, rather than waiting (default false). This Mac runs it before answering" },
                 "job": { "type": "string", "description": "A job an earlier call returned: report how that run is doing, and its exit code and output once it has ended. Nothing else is needed with it" },
                 "wait_seconds": { "type": "number", "description": "With job: how long to wait for the run to end before answering that it is still running (default 0, at most 25)" }
-            }, "required": [], "additionalProperties": false }
+            }, "additionalProperties": false }
         }),
         serde_json::json!({
             "name": "canopy_machine_sync",
@@ -6731,7 +6731,11 @@ fn machine_run(
     // The sync that may come first, plus the command's own time: a machine
     // that keeps no jobs (this Mac, an older host) runs it inside this request.
     let answer = op("run", &body, (minutes * 60.0) as u64 + 660).map_err(|e| {
-        format!("{e}\n\nIt is not known whether the command started: look at the machine before running it again.")
+        if e.contains("nothing was started") || e.contains("outcome is unknown") {
+            e
+        } else {
+            format!("{e}\n\nIt is not known whether the command started: look at the machine before running it again.")
+        }
     })?;
     let mut started: serde_json::Value = match serde_json::from_str(&answer) {
         Ok(value) => value,

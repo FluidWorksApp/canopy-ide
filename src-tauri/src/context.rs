@@ -367,6 +367,15 @@ struct MachineTicket {
     delivered: bool,
 }
 
+/// How long a machine op waits for a page to listen. A reload the watchdog
+/// starts takes a minute or two to come back; one that never does must not
+/// keep the agent waiting out its whole budget, or have its command started
+/// long after it stopped waiting.
+const MACHINE_OP_HELD_LIMIT: std::time::Duration = std::time::Duration::from_secs(150);
+
+/// What an agent is told when no page took its machine op in time.
+pub(crate) const MACHINE_OP_NOT_TAKEN: &str = "The Canopy window was not ready to take this (it is starting, or reloading), so nothing was started. Try again in a moment.";
+
 /// What an agent is told when the window that was carrying its machine op out
 /// reloaded under it.
 pub(crate) const MACHINE_OP_ORPHANED: &str = "The Canopy window reloaded while it was carrying this out, so its outcome is unknown: the command may have run, or still be running there (a background run carries on regardless). Look at the machine before running it again.";
@@ -385,6 +394,22 @@ impl ContextBridge {
             },
         );
         delivered.then_some(payload)
+    }
+
+    /// Give up on an op no page has taken: its waiting sender, to be told
+    /// nothing was started. None when a page took it meanwhile, or it is over.
+    fn machine_op_lapse(
+        &self,
+        id: u64,
+    ) -> Option<tokio::sync::oneshot::Sender<(bool, serde_json::Value)>> {
+        {
+            let mut ops = self.machine_ops.lock().unwrap();
+            if ops.tickets.get(&id).map_or(true, |ticket| ticket.delivered) {
+                return None;
+            }
+            ops.tickets.remove(&id);
+        }
+        self.pending.lock().unwrap().remove(&id)
     }
 
     /// An op answered, or given up on.
@@ -5485,6 +5510,17 @@ async fn ui_op(
     if op.op == "machine" {
         if let Some(payload) = bridge.machine_op_begin(id, payload) {
             let _ = app.emit("agent:ui", payload);
+        } else {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(MACHINE_OP_HELD_LIMIT).await;
+                if let Some(tx) = app.state::<ContextBridge>().machine_op_lapse(id) {
+                    let _ = tx.send((
+                        false,
+                        serde_json::Value::String(MACHINE_OP_NOT_TAKEN.into()),
+                    ));
+                }
+            });
         }
     } else {
         let _ = app.emit("agent:ui", payload);
@@ -6152,6 +6188,26 @@ mod tests {
         // A page that is listening gets the next one at once.
         let (now, _rx2) = park(&bridge, 2);
         assert_eq!(now.unwrap()["id"], 2);
+    }
+
+    #[test]
+    fn an_op_no_page_takes_in_time_is_answered_and_never_handed_out_later() {
+        let bridge = ContextBridge::default();
+        bridge.machine_ops_page_started();
+        let (_, mut held) = park(&bridge, 1);
+        let tx = bridge.machine_op_lapse(1).expect("it was still held");
+        let _ = tx.send((
+            false,
+            serde_json::Value::String(MACHINE_OP_NOT_TAKEN.into()),
+        ));
+        let (ok, why) = held.try_recv().unwrap();
+        assert!(!ok);
+        assert!(why.as_str().unwrap().contains("nothing was started"));
+        // A page that turns up later is not handed a command nobody waits on.
+        assert!(bridge.machine_ops_listening().is_empty());
+        // One a page took is left to that page.
+        let (_, _taken) = park(&bridge, 2);
+        assert!(bridge.machine_op_lapse(2).is_none());
     }
 
     #[test]
