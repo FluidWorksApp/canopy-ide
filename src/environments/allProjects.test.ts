@@ -106,6 +106,19 @@ describe("planAllWorkspaces", () => {
     expect(solos[0].machines).toEqual(["This Mac", "w2"]);
   });
 
+  it("remembers a visiting project's id on this Mac, and only this Mac's", async () => {
+    const other: MachineRead = {
+      env: "remote:w2",
+      name: "w2",
+      openIds: ["w2-only"],
+      projects: [{ id: "w2-only", name: "Only there", components: [{ id: "c", label: "c", path: "/x/only" }] }],
+      sessions: [],
+    };
+    const plan = await planAllWorkspaces(box, [other, laptop], reposOf);
+    expect(plan.visiting.find((v) => v.id === "all:l-solo")?.thisMacId).toBe("l-solo");
+    expect(plan.visiting.find((v) => v.name === "Only there")?.thisMacId).toBeUndefined();
+  });
+
   it("never asks for repositories when identity already decided", async () => {
     const asked: string[] = [];
     await planAllWorkspaces(
