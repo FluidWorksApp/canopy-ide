@@ -80,6 +80,23 @@ describe("TitleBar Build shell", () => {
   });
 });
 
+describe("TitleBar project controls", () => {
+  it("draws New project and Manage projects as edged icons, not text glyphs", () => {
+    // A 12px "+" and "▾" in bare icon buttons were too faint to find.
+    const active = project("app", "Storefront");
+    renderTitleBar(active, [active]);
+    for (const name of ["New project", "Manage projects"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.querySelector("svg")).not.toBeNull();
+      expect(button.textContent?.trim()).toBe("");
+    }
+    const css = readFileSync(join(process.cwd(), "src/index.css"), "utf8");
+    expect(css).toMatch(
+      /\.titlebar \.project-manage-btn\.btn-icon\s*{[^}]*background:\s*var\(--bg-raised\);[^}]*border-color:\s*var\(--border\);/s,
+    );
+  });
+});
+
 describe("TitleBar context slot", () => {
   it("pins the context slot to the right edge of the title bar", () => {
     const css = readFileSync(join(process.cwd(), "shared", "chrome.css"), "utf8");
