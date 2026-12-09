@@ -1870,7 +1870,15 @@ pub async fn fs_open_link_folder(path: String) -> Result<(), String> {
         return Err("That is not a folder.".into());
     }
     #[cfg(target_os = "macos")]
-    let mut cmd = std::process::Command::new("open");
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        // A folder with an extension may be a bundle (`Canopy.app`), which
+        // `open` would launch: show it in its folder instead.
+        if folder.extension().is_some() {
+            c.arg("-R");
+        }
+        c
+    };
     #[cfg(target_os = "windows")]
     let mut cmd = std::process::Command::new("explorer");
     #[cfg(all(unix, not(target_os = "macos")))]

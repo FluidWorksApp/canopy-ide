@@ -111,6 +111,8 @@ const SCROLLBAR_WIDTH = 10;
 /** Rows on each side of a line that the app's link providers read (a path
  *  can run across rows; see pathWindow in src/terminalLinks.ts). */
 const PROVIDED_ROWS = 4;
+/** How long a line the providers found nothing on stays without asking again. */
+const NO_LINKS_RETRY_MS = 1_500;
 const WORD_SEPARATORS = " ()[]{}'\",;` ";
 const URL_PATTERN =
   /(?:https?|ftp):\/\/[^\s"'<>`\u0000-\u001f]*[^\s"'<>`\u0000-\u001f.,;:!?)\]}]/gi;
@@ -283,7 +285,7 @@ export class GhosttyTerminal {
   /** Links the app's providers found, by line, with the text of the rows
    *  they cover as it was when asked. Output elsewhere (a spinner, a timer)
    *  does not throw them away: they stand while their own rows read the same. */
-  private readonly providedLinks = new Map<number, { rows: number[]; text: string; links: ILink[] | null }>();
+  private readonly providedLinks = new Map<number, { rows: number[]; text: string; links: ILink[] | null; at: number }>();
   private hoverLink: ActiveLink | null = null;
   private hoverCell: Pos | null = null;
   private readonly cleanup: Array<() => void> = [];
@@ -1245,7 +1247,10 @@ export class GhosttyTerminal {
     }
     // Links the app's own providers found on this line (file paths).
     const entry = this.providedLinks.get(at.line);
-    const provided = entry && this.rowsText(entry.rows) === entry.text ? entry.links : undefined;
+    // "Nothing here" is asked again after a moment even on unchanged rows: a
+    // file the output names may only now have been created.
+    const current = entry && this.rowsText(entry.rows) === entry.text && (entry.links || performance.now() - entry.at < NO_LINKS_RETRY_MS);
+    const provided = current ? entry.links : undefined;
     if (provided === undefined) {
       this.requestProvidedLinks(at.line, ev);
     } else if (provided) {
@@ -1314,7 +1319,7 @@ export class GhosttyTerminal {
     const collected: ILink[] = [];
     const covered = new Set<number>([line]);
     if (this.providedLinks.size > 500) this.providedLinks.clear();
-    this.providedLinks.set(line, { rows: [line], text: this.rowsText([line]), links: null });
+    this.providedLinks.set(line, { rows: [line], text: this.rowsText([line]), links: null, at: performance.now() });
     for (const provider of this.linkProviders) {
       provider.provideLinks(line + 1, (links) => {
         if (this.disposed || !links?.length) return;
@@ -1333,7 +1338,7 @@ export class GhosttyTerminal {
         }
         if (!collected.length) return;
         const rows = [...covered].sort((a, b) => a - b);
-        this.providedLinks.set(line, { rows, text: this.rowsText(rows), links: collected });
+        this.providedLinks.set(line, { rows, text: this.rowsText(rows), links: collected, at: performance.now() });
         // The answer can arrive after the pointer settled on the link.
         if (this.hoverCell && this.hoverCell.line === line) this.updateHover(ev, this.hoverCell);
       });

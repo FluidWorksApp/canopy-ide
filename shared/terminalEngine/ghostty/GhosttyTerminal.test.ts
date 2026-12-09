@@ -359,6 +359,31 @@ describe("GhosttyTerminal", () => {
     term.dispose();
   });
 
+  it("asks again about a line it found nothing on, once a moment has passed", async () => {
+    // "They'll go in a new folder, …": the folder may not exist on the first hover.
+    vi.useFakeTimers({ toFake: ["performance"] });
+    try {
+      const { term, host } = opened();
+      const root = host.firstElementChild as HTMLElement;
+      const move = () => root.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+      const leave = () => root.dispatchEvent(new MouseEvent("mouseleave"));
+      const asked = vi.fn();
+      term.registerLinkProvider({ provideLinks: (_line, callback) => { asked(); callback(undefined); } });
+      await parsed(term, "/w/new folder/ soon");
+      move();
+      leave();
+      move();
+      expect(asked).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(2_000);
+      leave();
+      move();
+      expect(asked).toHaveBeenCalledTimes(2);
+      term.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("answers the copy command with the selection", async () => {
     // The real event targets the focused textarea and bubbles up.
     const { term, area } = opened();
