@@ -1070,6 +1070,8 @@ pub fn run() {
             fsx::fs_grant_link_file,
             fsx::fs_repo_path,
             fsx::fs_stat_many,
+            fsx::fs_link_probe,
+            fsx::fs_open_link_folder,
             fsx::fs_list_files,
             fsx::fs_snapshot_files,
             fsx::fs_search,

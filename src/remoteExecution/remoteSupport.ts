@@ -24,6 +24,7 @@ unsupported("The built-in native browser", [
 // Showing a VM path in this computer's file manager cannot work; the menu
 // items that offer it are hidden in a workspace (isRemoteUnsupported).
 unsupported("Reveal in file manager", ["fs_reveal"]);
+unsupported("Open a terminal link's folder in the file manager", ["fs_open_link_folder"]);
 export const UNSUPPORTED_REMOTE: ReadonlySet<string> = new Set(Object.keys(UNSUPPORTED));
 export const isRemoteUnsupported = (command: string) => Object.hasOwn(UNSUPPORTED, command);
 export const remoteUnsupportedMessage = (command: string) =>

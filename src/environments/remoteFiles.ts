@@ -84,6 +84,26 @@ export async function remoteFileExists(env: string, path: string): Promise<boole
   }
 }
 
+/** Which of these paths exist on that machine, and which are folders. A host
+ *  answers them in one round trip; one from before fs_link_probe is asked path
+ *  by path, the nearest readings first, up to a limit. */
+const OLD_HOST_PROBES = 48;
+export async function remoteLinkProbe(env: string, paths: string[]): Promise<{ path: string; is_dir: boolean }[]> {
+  if (!paths.length) return [];
+  const host = hostFor(env);
+  try {
+    return await host.invoke<{ path: string; is_dir: boolean }[]>("fs_link_probe", { paths });
+  } catch {
+    // A host from before fs_link_probe: ask path by path below.
+  }
+  const found = await Promise.all(
+    paths.slice(0, OLD_HOST_PROBES).map((path) =>
+      host.invoke<{ is_dir: boolean }>("fs_stat", { path }).then((stat) => ({ path, is_dir: stat.is_dir }), () => null),
+    ),
+  );
+  return found.filter((entry): entry is { path: string; is_dir: boolean } => entry != null);
+}
+
 export class RemoteFileRefused extends Error {}
 
 /** Read a file on that machine, up to the read limit. Throws RemoteFileRefused

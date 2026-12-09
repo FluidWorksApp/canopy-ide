@@ -141,11 +141,6 @@ export function logicalRange(line: LogicalLine, start: number, end: number) {
   return { start: at(start), end: at(Math.max(start, end - 1)) };
 }
 
-/** Does [start, end) run across a join that was guessed rather than known? */
-export function crossesHardJoin(line: LogicalLine, start: number, end: number): boolean {
-  return line.pieces.some((p) => p.hard && p.offset > start && p.offset < end);
-}
-
 /** Does the range include buffer row `y` (1-based, as link providers count)? */
 export function rangeTouchesRow(range: ReturnType<typeof logicalRange>, y: number): boolean {
   return range.start.y <= y && range.end.y >= y;
@@ -162,56 +157,259 @@ export function terminalUrls(text: string): { url: string; start: number; end: n
   return out;
 }
 
-const TRAILING_PUNCT = /[.,;!?)\]}]+$/;
-/** A word that could end a file name: it carries an extension. */
-const ENDS_LIKE_A_FILE = /\.[A-Za-z0-9]{1,8}(?::\d+(?::\d+)?)?[.,;!?)\]}]*$/;
-const MAX_EXTRA_WORDS = 8;
+/** One row as the path finder reads it: the text of each cell ("" for the
+ *  second half of a wide character, so cells and columns stay in step) and
+ *  whether the terminal itself wrapped the row above onto this one. */
+export interface TerminalCells {
+  cells: string[];
+  wrapped: boolean;
+}
 
-/** Paths with spaces in them ("…/EveryApp store policy risk.md"). The row
- *  scanner above stops a bare path at the first space, because prose follows
- *  paths far more often than spaces sit inside them. So a link followed by more
- *  words is tried again with those words appended, and kept only where such a
- *  file really exists: the file system, not a guess, decides where it ends.
+/** A row's cells for the path finder. xterm's cell API knows a wide
+ *  character's second half (width 0); an engine without one answers "" for it. */
+export function rowCells(row: { translateToString(trimRight?: boolean, from?: number, to?: number): string; isWrapped: boolean }, cols: number): TerminalCells {
+  const cellAt = (row as { getCell?: (x: number) => { getWidth(): number; getChars(): string } | undefined }).getCell?.bind(row);
+  const cells: string[] = [];
+  for (let col = 0; col < cols; col++) {
+    const cell = cellAt?.(col);
+    cells.push(cell ? (cell.getWidth() === 0 ? "" : cell.getChars() || " ") : row.translateToString(false, col, col + 1));
+  }
+  return { cells, wrapped: row.isWrapped };
+}
+
+/** The text around a row, joined the way a path can run through it. */
+export interface PathWindow {
+  text: string;
+  /** For each UTF-16 index of `text`: its buffer row and column (0-based), or
+   *  null for a row break the program drew itself (see `pathWindow`). */
+  at: ({ row: number; col: number } | null)[];
+}
+
+/** Rows read on each side of the row under the pointer: a path that starts
+ *  above it, or runs on below it, is found from any row it touches. The
+ *  Ghostty engine keeps an answer while these rows read the same
+ *  (PROVIDED_ROWS in shared/terminalEngine/ghostty/GhosttyTerminal.ts). */
+const WINDOW_ROWS = 4;
+const ROW_BREAK = "\n";
+
+/** The rows around `y` that a path through `y` could cover, as one string.
  *
- *  Only words that could finish a file name (they carry an extension) are
- *  tried, which keeps a long sentence after a path down to a stat or two. The
- *  longest existing candidate wins. */
-export async function extendSpacedLinks(
-  text: string,
-  links: TerminalFileLink[],
-  exists: (path: string) => Promise<boolean>,
-): Promise<TerminalFileLink[]> {
-  const out: TerminalFileLink[] = [];
-  for (const link of links) {
-    // Only a bare path that ran into a single space, and not one that already
-    // names a line (":12" ends a path).
-    if (link.line !== undefined || text[link.end] !== " ") {
-      out.push(link);
-      continue;
-    }
-    const words = [...text.slice(link.end).matchAll(/ +[^\s'"<>|]+/g)];
-    // Words must be contiguous from the link: stop at the first gap in the match.
-    let consumed = 0;
-    const usable: string[] = [];
-    for (const word of words) {
-      if ((word.index ?? 0) !== consumed || usable.length >= MAX_EXTRA_WORDS) break;
-      usable.push(word[0]);
-      consumed += word[0].length;
-    }
-    let best: TerminalFileLink | null = null;
-    let joined = "";
-    for (const word of usable) {
-      joined += word;
-      if (!ENDS_LIKE_A_FILE.test(word)) continue;
-      const trimmed = (link.path + joined).replace(TRAILING_PUNCT, "");
-      const at = withLine(trimmed);
-      if (await exists(at.path)) {
-        best = { path: at.path, line: at.line, start: link.start, end: link.start + trimmed.length };
+ *  A row the terminal wrapped joins the row above cell for cell, unless it
+ *  starts with a space. Any other row with text joins through a row break: the program wrapped its own text
+ *  (Claude Code and most TUIs do, padding or not padding the row), and from
+ *  the cells alone nobody can tell whether it broke a path mid-word, broke it
+ *  at a space it then dropped, or ended the sentence there. The path finder
+ *  tries each reading and lets the file system decide. The continuation's
+ *  indent is not part of anything, so it is left out. A blank row ends it. */
+export function pathWindow(row: (y: number) => TerminalCells | undefined, y: number): PathWindow {
+  const blank = (r: TerminalCells | undefined) => !r || r.cells.every((c) => c === "" || c === " ");
+  let first = y;
+  while (first > 0 && y - first < WINDOW_ROWS && !blank(row(first - 1)) && !blank(row(first))) first--;
+  let last = y;
+  while (last - y < WINDOW_ROWS && !blank(row(last + 1)) && !blank(row(last))) last++;
+
+  let text = "";
+  const at: PathWindow["at"] = [];
+  const push = (chars: string, r: number, col: number) => {
+    for (let i = 0; i < chars.length; i++) at.push({ row: r, col });
+    text += chars;
+  };
+  for (let r = first; r <= last; r++) {
+    const current = row(r);
+    if (!current) break;
+    let col = 0;
+    // An indented row is never a plain continuation, even when the terminal
+    // says it wrapped: Ghostty marks a TUI's own continuation row as wrapped
+    // when the row above was written to its last column, and joining it cell
+    // for cell would put the indent inside the path. Read it as a break.
+    const soft = current.wrapped && current.cells[0] !== " " && current.cells[0] !== "";
+    if (r > first && !soft) {
+      // A break drawn by the program: no trailing padding before it, no indent after it.
+      const trimmed = text.replace(/ +$/, "");
+      at.length = trimmed.length;
+      text = trimmed;
+      if (text) {
+        text += ROW_BREAK;
+        at.push(null);
       }
+      while (col < current.cells.length && (current.cells[col] === " " || current.cells[col] === "")) col++;
     }
-    out.push(best ?? link);
+    for (; col < current.cells.length; col++) {
+      const chars = current.cells[col];
+      if (chars) push(chars, r, col);
+    }
+  }
+  const trimmed = text.replace(/ +$/, "");
+  at.length = trimmed.length;
+  return { text: trimmed, at };
+}
+
+/** A path found in a window, and the file system's word on it. */
+export interface PathLink {
+  path: string;
+  line?: number;
+  /** Index range [start, end) of the link in the window's text. */
+  start: number;
+  end: number;
+  isDir: boolean;
+}
+
+/** Answers which of `paths` exist, and whether each is a folder. Missing paths
+ *  are left out. Throws when the file system cannot be asked at all. */
+export type PathProbe = (paths: string[]) => Promise<Map<string, { isDir: boolean }>>;
+
+/** Where a path can start: a slash (not two: that is a URL's) or a drive
+ *  letter, at the start of the text or after a space, bracket, quote or `=`. */
+const PATH_START = /(?:^|(?<=[\s([{<'"`=]))(?:\/(?!\/)|[A-Za-z]:[\\/])/g;
+/** Characters that end a sentence or a quote, not a path, when they end the
+ *  words read. Each is tried both ways: a folder can be named "Notes (2026)". */
+const TRAILING = /[.,;:!?)\]}>'"`\u2026\u3002\uff0c\u3001\uff1b\uff1a\uff01\uff1f]$/;
+/** `file.ts:12`, `file.ts:12:3`, `file.ts(12)`, `file.ts(12, 3)`. */
+const LINE_SUFFIX = /^(.+?)(?::(\d+)(?::\d+)?|\((\d+)(?:, ?\d+)?\))$/;
+/** Words read past the path's first one, and program-drawn row breaks crossed. */
+const MAX_WORDS = 10;
+const MAX_BREAKS = 2;
+const MAX_PATH = 1024;
+/** Paths asked about for one window, and for one path in it, at most. */
+export const MAX_PROBES = 240;
+const MAX_PROBES_PER_PATH = 96;
+
+interface Reading {
+  /** The path as read, breaks resolved. */
+  value: string;
+  /** Where it ends in the window's text (exclusive). */
+  end: number;
+}
+
+/** Every way the text from `start` can be read as a path: one more word at a
+ *  time, each row break read both as nothing (a word broken at the edge) and
+ *  as the space the program dropped there. */
+function readings(text: string, start: number): Reading[] {
+  const out: Reading[] = [];
+  const word = /[^ \n]+/y;
+  word.lastIndex = start;
+  const firstWord = word.exec(text);
+  if (!firstWord) return out;
+  let current: Reading[] = [{ value: firstWord[0], end: start + firstWord[0].length }];
+  out.push(...current);
+  let index = current[0].end;
+  let breaks = 0;
+  for (let words = 0; words < MAX_WORDS && index < text.length; words++) {
+    const gap = /[ \n]+/y;
+    gap.lastIndex = index;
+    const sep = gap.exec(text)?.[0] ?? "";
+    if (!sep) break;
+    word.lastIndex = index + sep.length;
+    const next = word.exec(text);
+    if (!next) break;
+    const crossing = sep.includes(ROW_BREAK);
+    if (crossing && ++breaks > MAX_BREAKS) break;
+    const joins = crossing ? ["", " "] : [sep];
+    const end = index + sep.length + next[0].length;
+    current = current.flatMap((r) => joins.map((join) => ({ value: r.value + join + next[0], end })));
+    if (current.some((r) => r.value.length > MAX_PATH)) break;
+    out.push(...current);
+    index = end;
   }
   return out;
+}
+
+interface Candidate {
+  path: string;
+  line?: number;
+  end: number;
+}
+
+/** The paths one reading can stand for: as written, without what looks like
+ *  closing punctuation, and without a `:line` suffix (kept as the line). */
+function candidates(reading: Reading): Candidate[] {
+  const out: Candidate[] = [];
+  let value = reading.value;
+  let end = reading.end;
+  for (;;) {
+    // A shell-escaped space or bracket is the plain character in the file name.
+    const path = value.replace(/\\([ ()[\]&'])/g, "$1");
+    out.push({ path, end });
+    const suffix = LINE_SUFFIX.exec(path);
+    if (suffix) out.push({ path: suffix[1], line: Number(suffix[2] ?? suffix[3]), end });
+    if (!TRAILING.test(value) || value.length < 2) break;
+    value = value.slice(0, -1);
+    end -= 1;
+    if (/[ \n]$/.test(value)) break;
+  }
+  return out;
+}
+
+/** Paths in the window, each as far as the file system says it reaches.
+ *
+ *  This is iTerm2's rule (Semantic History): read on from where a path starts,
+ *  try every reading against the file system, keep the longest that exists.
+ *  Shape alone cannot tell "…/Store 2026-12/;" from "…/Store, 2026" or a path
+ *  a program broke at the edge from two words it wrapped there; the file
+ *  system can, in one batched question per window. A path nothing on disk
+ *  matches is not a link, since a click on it would open nothing.
+ *
+ *  If the probe cannot run at all, each path falls back to its first word,
+ *  as typed. */
+export async function findPathLinks(text: string, probe: PathProbe, { before = text.length } = {}): Promise<PathLink[]> {
+  // Only paths that start before `before` matter (the caller's row ends there);
+  // each one gets its own share of the questions, nearest readings first.
+  const starts = [...text.matchAll(PATH_START)].map((m) => m.index ?? 0).filter((start) => start < before);
+  const perStart = starts.map((start) => {
+    const all = readings(text, start).flatMap(candidates);
+    return { start, all, first: all.filter((c) => c.end <= (all[0]?.end ?? 0)) };
+  });
+  const asked = new Set<string>();
+  for (const { all } of perStart) {
+    let mine = 0;
+    for (const c of all) {
+      if (asked.size >= MAX_PROBES || mine >= MAX_PROBES_PER_PATH) break;
+      if (!asked.has(c.path)) {
+        asked.add(c.path);
+        mine++;
+      }
+    }
+  }
+  let found: Map<string, { isDir: boolean }> | null;
+  try {
+    found = await probe([...asked]);
+  } catch {
+    found = null;
+  }
+  const links: PathLink[] = [];
+  let taken = 0;
+  for (const { start, all, first } of perStart) {
+    if (start < taken) continue;
+    let best: (Candidate & { isDir: boolean }) | null = null;
+    if (!found) {
+      // The file system could not be asked: the first word as written, less
+      // closing punctuation, as links were found before the file system was.
+      const plain = first[first.length - 1];
+      if (plain) best = { ...plain, isDir: false };
+    } else {
+      for (const c of all) {
+        const hit = found.get(c.path);
+        if (!hit || (best && c.end <= best.end)) continue;
+        // A folder never carries a line number.
+        if (hit.isDir && c.line !== undefined) continue;
+        best = { ...c, isDir: hit.isDir };
+      }
+    }
+    if (!best) continue;
+    links.push({ path: best.path, line: best.line, start, end: best.end, isDir: best.isDir });
+    taken = best.end;
+  }
+  return links;
+}
+
+/** The xterm-style range (1-based, end inclusive) of [start, end) in a window. */
+export function windowRange(window: PathWindow, start: number, end: number) {
+  const first = window.at[start];
+  let last = end - 1;
+  while (last > start && !window.at[last]) last--;
+  const final = window.at[last] ?? first;
+  if (!first || !final) return null;
+  return { start: { x: first.col + 1, y: first.row + 1 }, end: { x: final.col + 1, y: final.row + 1 } };
 }
 
 /** The bubble that appears while the pointer rests on a link. xterm underlines
@@ -221,7 +419,7 @@ export async function extendSpacedLinks(
  *  the click does what the underline promises, and there is no chord to name. */
 export interface LinkHint {
   /** Pointer entered a link; `e` places the bubble. */
-  show(e: MouseEvent, kind?: "url" | "file"): void;
+  show(e: MouseEvent, kind?: "url" | "file" | "folder"): void;
   hide(): void;
   dispose(): void;
 }
@@ -283,10 +481,10 @@ export function createLinkHint(host: HTMLElement): LinkHint {
         const label = el.querySelector<HTMLElement>(".term-link-hint-label");
         const chip = el.querySelector<HTMLElement>(".term-link-hint-chord");
         if (label)
-          label.textContent = kind === "file" ? "Open file in Canopy" : "Open in Canopy";
+          label.textContent = kind === "folder" ? `Open folder in ${IS_MAC ? "Finder" : "the file manager"}` : kind === "file" ? "Open file in Canopy" : "Open in Canopy";
         if (chip) {
-          chip.textContent = kind === "file" ? "" : `${LINK_CHORD} for browser`;
-          chip.hidden = kind === "file";
+          chip.textContent = kind === "url" ? `${LINK_CHORD} for browser` : "";
+          chip.hidden = kind !== "url";
         }
         place(el, at);
       }, SHOW_DELAY_MS);

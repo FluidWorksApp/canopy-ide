@@ -116,3 +116,20 @@ test('a viewer of a shared workspace is not shown the machine\'s scratch files',
   assert.deepEqual(viewerNativePayload({command:'fs_stat'}),{command:'fs_stat',args:{workspaceOnly:true}});
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test('the terminal link probe names the files that exist and leaves the rest out',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'link-probe-'));
+ try{
+  const folder=path.join(dir,'Store 2026-12');
+  await mkdir(folder);
+  const file=path.join(folder,'notes (v2).md');
+  await writeFile(file,'');
+  const found=await nativeInvoke('fs_link_probe',{paths:[path.join(folder,'missing.md'),file,folder,'relative/notes.md']});
+  // Outside the workspace only files answer, as for fs_stat (a folder link opens on the Mac only).
+  assert.deepEqual(found,[{path:file,is_dir:false}]);
+  // A viewer only learns about files in the workspace.
+  const payload=viewerNativePayload({command:'fs_link_probe',args:{paths:[file]}});
+  assert.equal(payload.args.workspaceOnly,true);
+  assert.deepEqual(await nativeInvoke(payload.command,payload.args),[]);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
