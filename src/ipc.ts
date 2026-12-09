@@ -1597,6 +1597,13 @@ export interface FsStatEntry {
   modified_ms: number | null;
 }
 
+/** Which of these absolute paths exist, and which are folders: the terminal's
+ *  link finder asks about every reading of a path at once. Nothing is read. */
+export const fsLinkProbe = (paths: string[]) =>
+  paths.length ? invoke<{ path: string; is_dir: boolean }[]>("fs_link_probe", { paths }) : Promise.resolve([]);
+/** Open a folder a terminal link names in Finder. */
+export const fsOpenLinkFolder = (path: string) => invoke<void>("fs_open_link_folder", { path });
+
 export const fsStatMany = (paths: string[]): Promise<FsStatEntry[]> => {
   const unique = [...new Set(paths)];
   if (unique.length === 0) return Promise.resolve([]);

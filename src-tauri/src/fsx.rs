@@ -1814,6 +1814,72 @@ pub async fn fs_reveal(state: State<'_, WorkspaceManager>, path: String) -> Resu
     Ok(())
 }
 
+/// Paths a terminal link may stand for, checked in one round trip. A path
+/// printed in a terminal can contain spaces, or run onto the next row, so the
+/// link finder tries several readings and the file system decides which one
+/// is real. Only existence and kind come back (nothing is read), for absolute
+/// paths anywhere: the files are named by the program in the terminal, and
+/// opening one still goes through the project scope or the link grant.
+const LINK_PROBE_MAX_PATHS: usize = 256;
+const LINK_PROBE_MAX_PATH_BYTES: usize = 4096;
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct LinkProbe {
+    pub path: String,
+    pub is_dir: bool,
+}
+
+pub(crate) fn probe_link_paths(paths: Vec<String>) -> Vec<LinkProbe> {
+    let mut seen = HashSet::new();
+    paths
+        .into_iter()
+        .take(LINK_PROBE_MAX_PATHS)
+        .filter(|path| path.len() <= LINK_PROBE_MAX_PATH_BYTES && Path::new(path).is_absolute())
+        .filter(|path| seen.insert(path.clone()))
+        .filter_map(|path| {
+            let meta = std::fs::metadata(&path).ok()?;
+            Some(LinkProbe {
+                is_dir: meta.is_dir(),
+                path,
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn fs_link_probe(paths: Vec<String>) -> Result<Vec<LinkProbe>, String> {
+    if paths.len() > LINK_PROBE_MAX_PATHS {
+        return Err(format!(
+            "link probe exceeds its {LINK_PROBE_MAX_PATHS}-path limit"
+        ));
+    }
+    Ok(crate::blocking::io(move || probe_link_paths(paths)))
+}
+
+/// Open a folder named by a terminal link in Finder (Explorer, the file
+/// manager). Only an existing folder, by absolute path: a file goes to the
+/// editor instead.
+#[tauri::command]
+pub async fn fs_open_link_folder(path: String) -> Result<(), String> {
+    let requested = Path::new(&path);
+    if !requested.is_absolute() {
+        return Err("Only an absolute path can be opened from a link.".into());
+    }
+    let folder = requested.canonicalize().map_err(|e| e.to_string())?;
+    if !folder.is_dir() {
+        return Err("That is not a folder.".into());
+    }
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut cmd = std::process::Command::new("explorer");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(&folder);
+    cmd.spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Duplicate a file or directory next to itself.
 #[tauri::command]
 pub async fn fs_duplicate(
@@ -1860,6 +1926,38 @@ fn copy_dir(src: &Path, dst: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_link_probe_names_files_and_folders_that_exist_and_nothing_else() {
+        let base = std::env::temp_dir().join(format!("canopy-link-probe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let folder = base.join("Store 2026-12");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("notes (v2).md"), "").unwrap();
+        let dir = folder.to_string_lossy().to_string();
+        let file = folder.join("notes (v2).md").to_string_lossy().to_string();
+        let found = super::probe_link_paths(vec![
+            format!("{dir}/missing.md"),
+            file.clone(),
+            dir.clone(),
+            "relative/path".into(),
+            file.clone(),
+        ]);
+        assert_eq!(
+            found,
+            vec![
+                super::LinkProbe {
+                    path: file,
+                    is_dir: false
+                },
+                super::LinkProbe {
+                    path: dir,
+                    is_dir: true
+                },
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Fake home containing `.canopy/sessions`.
     fn preview_home(tag: &str) -> std::path::PathBuf {
         let base =

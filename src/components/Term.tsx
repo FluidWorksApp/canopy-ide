@@ -19,42 +19,48 @@ import { createTerminal, type CreatedTerminal, type TerminalStats, type TermLike
 import { TerminalEngineStats } from "./TerminalEngineStats";
 import { openFileLink, openLink } from "../links";
 
-/** Link detection runs on every pointer move over a row. A row's answer is kept
- *  for a few seconds, so moving across it does not ask the file system again
- *  for each step (each ask is a round trip on a remote workspace). */
-const spacedLinkCache = new Map<string, { at: number; links: ReturnType<typeof terminalFileLinks> | Promise<ReturnType<typeof terminalFileLinks>> }>();
-/** On another machine the path is that machine's: ask it, not this Mac. */
-const fileExists = (candidate: string, env?: string) =>
-  env ? remoteFileExists(env, candidate) : ipc.fsStat(candidate).then((s) => !s.is_dir, () => false);
+/** Link detection runs on every pointer move over a row. A window's answer is
+ *  kept for a few seconds, so moving across it does not ask the file system
+ *  again for each step (each ask is a round trip on a remote workspace). */
+const pathLinkCache = new Map<string, { at: number; links: Promise<PathLink[]> }>();
+/** On another machine the paths are that machine's: ask it, not this Mac. */
+const probePaths = (env?: string): PathProbe => async (paths) => {
+  const found = env ? await remoteLinkProbe(env, paths) : await ipc.fsLinkProbe(paths);
+  return new Map(found.map((entry) => [entry.path, { isDir: entry.is_dir }]));
+};
 
-async function cachedSpacedLinks(text: string, cwd: string, env?: string) {
-  const key = `${env ?? ""}\n${cwd}\n${text}`;
-  const hit = spacedLinkCache.get(key);
+function cachedPathLinks(text: string, before: number, env?: string) {
+  const key = `${env ?? ""}\n${before}\n${text}`;
+  const hit = pathLinkCache.get(key);
   if (hit && Date.now() - hit.at < 5000) return hit.links;
-  const pending = extendSpacedLinks(text, terminalFileLinks(text), (candidate) => fileExists(candidate, env));
-  spacedLinkCache.set(key, { at: Date.now(), links: pending });
-  if (spacedLinkCache.size > 200) spacedLinkCache.delete(spacedLinkCache.keys().next().value as string);
-  return pending;
+  const links = findPathLinks(text, probePaths(env), { before });
+  pathLinkCache.set(key, { at: Date.now(), links });
+  if (pathLinkCache.size > 200) pathLinkCache.delete(pathLinkCache.keys().next().value as string);
+  return links;
 }
+
 import { matchesModifierClick } from "../shortcuts";
 import * as ipc from "../ipc";
 import { holdsInput } from "../tailnetRemote";
 import { isRemoteHost } from "../host";
 import { liveEnvironments } from "../environments/live";
-import { openRemoteFile, remoteFileExists } from "../environments/remoteFiles";
+import { openRemoteFile, remoteLinkProbe } from "../environments/remoteFiles";
 import { remoteDiagnostic } from "../remoteExecution/remoteDiagnostic";
 import { getSettings, type Settings } from "../settings";
 import { terminalTheme } from "../terminalThemes";
 import {
   createLinkHint,
-  crossesHardJoin,
+  findPathLinks,
   opensLink,
-  extendSpacedLinks,
   logicalLine,
   logicalRange,
+  pathWindow,
   rangeTouchesRow,
-  terminalFileLinks,
   terminalUrls,
+  windowRange,
+  type PathLink,
+  type PathProbe,
+  rowCells,
 } from "../terminalLinks";
 import { matches, matchesChord, resolve } from "../shortcuts";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
@@ -459,17 +465,24 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
         }, bufferLineNumber - 1, term.cols);
         const text = line.text;
         if (!text.trim()) return callback(undefined);
-        // A path with spaces in it is found by asking the file system where it
-        // ends (extendSpacedLinks), so the answer arrives a moment later.
-        void cachedSpacedLinks(text, cwd ?? "", machine).then(async (all) => {
-          const touching = all
-            .map((file) => ({ file, range: logicalRange(line, file.start, file.end) }))
-            .filter(({ range }) => rangeTouchesRow(range, bufferLineNumber));
-          // A join across rows that was guessed from the row's shape is only
-          // trusted when the joined path really is a file.
-          const checked = await Promise.all(touching.map(async (entry) =>
-            !crossesHardJoin(line, entry.file.start, entry.file.end) || (await fileExists(entry.file.path, machine)) ? entry : null));
-          const files = checked.filter((entry): entry is (typeof touching)[number] => entry != null);
+        // Paths: read from the rows around this one, so a path that started
+        // above it or runs on below it is found here too. The file system
+        // decides where each one ends (findPathLinks), so the answer arrives
+        // a moment later.
+        const y = bufferLineNumber - 1;
+        const around = pathWindow((r) => {
+          const row = buffer.getLine(r);
+          return row ? rowCells(row, term.cols) : undefined;
+        }, y);
+        const nextRow = around.at.findIndex((cell) => cell != null && cell.row > y);
+        // A folder opens in Finder, which only this Mac can do.
+        const folders = !machine && !isRemoteHost();
+        void cachedPathLinks(around.text, nextRow < 0 ? around.text.length : nextRow, machine).then((all) => {
+          const files = all
+            .filter((file) => folders || !file.isDir)
+            .map((file) => ({ file, range: windowRange(around, file.start, file.end) }))
+            .filter((entry): entry is { file: PathLink; range: NonNullable<typeof entry.range> } =>
+              entry.range != null && rangeTouchesRow(entry.range, bufferLineNumber));
           const urls = terminalUrls(text)
             .map((found) => ({ found, range: logicalRange(line, found.start, found.end) }))
             // A URL on one row is the engine's own; only one that runs on is ours.
@@ -491,6 +504,10 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
             activate: (event: MouseEvent) => {
               if (!opensLink(event, term.hasSelection())) return;
               linkHint.hide();
+              if (file.isDir) {
+                void ipc.fsOpenLinkFolder(file.path).catch((error) => console.warn(`[terminal-link] could not open ${file.path}: ${String(error)}`));
+                return;
+              }
               if (machine) {
                 // The file is on that machine: a read-only view through its own file commands.
                 openRemoteFile({ env: machine, machine: liveEnvironments.get(machine)?.name ?? "the workspace", path: file.path, line: file.line });
@@ -505,7 +522,7 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
                 open();
               }
             },
-            hover: (event: MouseEvent) => linkHint.show(event, "file"),
+            hover: (event: MouseEvent) => linkHint.show(event, file.isDir ? "folder" : "file"),
             leave: () => linkHint.hide(),
           }));
           links.push(...urls);

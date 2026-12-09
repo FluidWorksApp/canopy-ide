@@ -108,6 +108,9 @@ const BUDGET_MS = 12;
 const TAIL_BYTES = 256 * 1024;
 const SCROLLBACK_CHUNK = 256;
 const SCROLLBAR_WIDTH = 10;
+/** Rows on each side of a line that the app's link providers read (a path
+ *  can run across rows; see pathWindow in src/terminalLinks.ts). */
+const PROVIDED_ROWS = 4;
 const WORD_SEPARATORS = " ()[]{}'\",;` ";
 const URL_PATTERN =
   /(?:https?|ftp):\/\/[^\s"'<>`\u0000-\u001f]*[^\s"'<>`\u0000-\u001f.,;:!?)\]}]/gi;
@@ -277,8 +280,10 @@ export class GhosttyTerminal {
   private dragging = false;
   private dragMoved = false;
   private readonly linkProviders = new Set<ILinkProvider>();
-  private readonly providedLinks = new Map<number, ILink[] | null>();
-  private providedGeneration = -1;
+  /** Links the app's providers found, by line, with the text of the rows
+   *  they cover as it was when asked. Output elsewhere (a spinner, a timer)
+   *  does not throw them away: they stand while their own rows read the same. */
+  private readonly providedLinks = new Map<number, { rows: number[]; text: string; links: ILink[] | null }>();
   private hoverLink: ActiveLink | null = null;
   private hoverCell: Pos | null = null;
   private readonly cleanup: Array<() => void> = [];
@@ -1239,11 +1244,8 @@ export class GhosttyTerminal {
       }
     }
     // Links the app's own providers found on this line (file paths).
-    if (this.providedGeneration !== this.generation) {
-      this.providedLinks.clear();
-      this.providedGeneration = this.generation;
-    }
-    const provided = this.providedLinks.get(at.line);
+    const entry = this.providedLinks.get(at.line);
+    const provided = entry && this.rowsText(entry.rows) === entry.text ? entry.links : undefined;
     if (provided === undefined) {
       this.requestProvidedLinks(at.line, ev);
     } else if (provided) {
@@ -1296,16 +1298,42 @@ export class GhosttyTerminal {
     return null;
   }
 
+  /** The text of these rows, to tell whether they changed. */
+  private rowsText(rows: number[]): string {
+    const last = this.baseY() + this.rows - 1;
+    return rows.map((y) => (y >= 0 && y <= last ? lineText(this.bufferLine(y), false) : "\u0000")).join("\n");
+  }
+
   private requestProvidedLinks(line: number, ev: MouseEvent): void {
     if (!this.linkProviders.size) return;
-    const generation = this.generation;
+    // The rows a provider may read (a path can start above the line or run on
+    // below it), as they are now.
+    const near: number[] = [];
+    for (let y = line - PROVIDED_ROWS; y <= line + PROVIDED_ROWS; y++) if (y >= 0) near.push(y);
+    const asked = new Map(near.map((y) => [y, this.rowsText([y])]));
     const collected: ILink[] = [];
-    this.providedLinks.set(line, null);
+    const covered = new Set<number>([line]);
+    if (this.providedLinks.size > 500) this.providedLinks.clear();
+    this.providedLinks.set(line, { rows: [line], text: this.rowsText([line]), links: null });
     for (const provider of this.linkProviders) {
       provider.provideLinks(line + 1, (links) => {
-        if (this.disposed || generation !== this.generation || !links?.length) return;
-        collected.push(...links);
-        this.providedLinks.set(line, collected);
+        if (this.disposed || !links?.length) return;
+        // The answer is about the rows as they were asked about. The file
+        // system takes a moment and a busy program writes meanwhile (an
+        // agent's spinner is often the very next row); a link stands unless
+        // a row it covers, or this line, changed.
+        const same = (y: number) => asked.has(y) && asked.get(y) === this.rowsText([y]);
+        if (!same(line)) return;
+        for (const link of links) {
+          const rows: number[] = [];
+          for (let y = link.range.start.y - 1; y <= link.range.end.y - 1; y++) rows.push(y);
+          if (!rows.every(same)) continue;
+          rows.forEach((y) => covered.add(y));
+          collected.push(link);
+        }
+        if (!collected.length) return;
+        const rows = [...covered].sort((a, b) => a - b);
+        this.providedLinks.set(line, { rows, text: this.rowsText(rows), links: collected });
         // The answer can arrive after the pointer settled on the link.
         if (this.hoverCell && this.hoverCell.line === line) this.updateHover(ev, this.hoverCell);
       });

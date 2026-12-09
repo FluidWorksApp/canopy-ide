@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ghosttyFailure, ghosttyReady, resetGhosttyStateForTests } from "./engine";
 import { loadEngineForTests } from "../testEngine";
 import { GhosttyTerminal } from "./GhosttyTerminal";
+import type { ILinkProvider } from "@xterm/xterm";
 
 beforeAll(loadEngineForTests);
 
@@ -314,6 +315,47 @@ describe("GhosttyTerminal", () => {
     up();
     expect(sent).toEqual(["\x1b[<0;1;1M", "\x1b[<0;1;1m"]);
     expect(activate).toHaveBeenCalledTimes(2);
+    term.dispose();
+  });
+
+  it("keeps a provider's late answer while a program keeps writing elsewhere", async () => {
+    // A link provider asks the file system, so it answers a moment later; a
+    // busy agent redraws its spinner meanwhile. The answer is about rows that
+    // did not change, so it stands.
+    const { term, host } = opened();
+    const root = host.firstElementChild as HTMLElement;
+    const move = () => root.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    const down = () => root.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    const up = () => document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+    const activate = vi.fn();
+    const answers: ((links: Parameters<Parameters<ILinkProvider["provideLinks"]>[1]>[0]) => void)[] = [];
+    term.registerLinkProvider({ provideLinks: (_line, callback) => void answers.push(callback) });
+    const link = { range: { start: { x: 1, y: 1 }, end: { x: 9, y: 1 } }, text: "/w/a b.md", activate };
+
+    // The spinner is the very next row, as an agent draws it.
+    await parsed(term, "/w/a b.md here\r\nworking 1");
+    move();
+    expect(answers).toHaveLength(1);
+    await parsed(term, "\rworking 2");
+    answers[0]([link]);
+    move();
+    down();
+    up();
+    expect(activate).toHaveBeenCalledTimes(1);
+
+    // When the row itself changed, the answer was about something else: asked again.
+    const leave = () => root.dispatchEvent(new MouseEvent("mouseleave"));
+    leave();
+    await parsed(term, "\x1b[H/w/other.md     ");
+    move();
+    expect(answers).toHaveLength(2);
+    await parsed(term, "\x1b[H/w/third.md     ");
+    answers[1]([link]);
+    leave();
+    move();
+    down();
+    up();
+    expect(activate).toHaveBeenCalledTimes(1);
     term.dispose();
   });
 

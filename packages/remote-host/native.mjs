@@ -327,6 +327,8 @@ export async function nativeInvoke(command,args={}){
   if(command==='fs_rename'){await rename(await scoped(args.from??args.oldPath),await scoped(args.to??args.newPath,true));return args.to??args.newPath;}
   if(command==='fs_duplicate'){const destination=args.destination??args.path+'.copy';await cp(await scoped(args.path),await scoped(destination,true),{recursive:true,dereference:false,errorOnExist:true,force:false});return destination;}
   if(command==='fs_stat'||command==='fs_stat_many'){const inspect=async p=>{const x=await stat(await readableFile(p,args.workspaceOnly===true));return {path:p,is_dir:x.isDirectory(),size:x.size,modified_ms:x.mtimeMs};};return command==='fs_stat'?inspect(target):Promise.all((args.paths??[]).slice(0,512).map(inspect));}
+  // The terminal's link finder: which readings of a printed path exist. Missing ones are left out, not errors.
+  if(command==='fs_link_probe'){const paths=Array.isArray(args.paths)?args.paths.slice(0,256):[];const found=await Promise.all(paths.map(async p=>{if(typeof p!=='string'||!p.startsWith('/'))return null;try{const x=await stat(await readableFile(p,args.workspaceOnly===true));return {path:p,is_dir:x.isDirectory()};}catch{return null;}}));return found.filter(Boolean);}
   if(command==='fs_list_files'||command==='fs_search'){
     if(!Array.isArray(args.roots)||args.roots.length>64)throw Error('Choose project component folders');
     const roots=[...new Set(await Promise.all(args.roots.map(root=>scoped(root))))];
