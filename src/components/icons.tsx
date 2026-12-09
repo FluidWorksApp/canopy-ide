@@ -45,6 +45,7 @@ import { ConnectorIcon } from "./ConnectorIcon";
 export {
   AgentsIcon,
   ChevronIcon,
+  IconPlus as PlusIcon,
   IconBell as BellIcon,
   IconCheck as CheckIcon,
   IconClose as CloseIcon,

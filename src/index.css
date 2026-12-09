@@ -707,26 +707,32 @@ body,
 
 /* ---------- project tabs (top bar) ---------- */
 
-.project-manage-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  background: var(--bg-raised);
+/* The title bar's two unlabeled controls, New project and Manage projects.
+   As plain icon buttons they were a dim 12px glyph with no edge until
+   hovered, the only controls in the bar that did not read as controls. They
+   wear the same raised, edged face as the workspace pill beside them, at
+   full text colour, with a drawn plus and chevron instead of text glyphs.
+   Scoped to the title bar and doubled up on .btn-icon, which comes later in
+   this file and would otherwise reset the face to bare. */
+.titlebar .titlebar-new-project.btn-icon,
+.titlebar .project-manage-btn.btn-icon {
+  flex: none;
+  width: 28px;
+  min-width: 28px;
+  height: 26px;
+  padding: 0;
   color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--r-xs);
-  corner-shape: squircle;
-  padding: 0 10px;
-  font-size: 12px;
-  cursor: pointer;
-  transition:
-    border-color var(--dur-fast) var(--ease-out),
-    background var(--dur-fast) var(--ease-out);
+  background: var(--bg-raised);
+  border-color: var(--border);
 }
 
-.project-manage-btn:hover {
-  border-color: var(--border-strong);
+/* Hover as the workspace pill does it: the edge takes the accent and the face
+   stays put. --bg-hover is darker than --bg-raised in the dark skins, so
+   swapping the face made the button sink into the bar under the pointer. */
+.titlebar .titlebar-new-project.btn-icon:hover,
+.titlebar .project-manage-btn.btn-icon:hover {
+  background: var(--bg-raised);
+  border-color: var(--accent);
 }
 
 .project-mode-toggle {
