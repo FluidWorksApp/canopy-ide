@@ -236,7 +236,7 @@ export function createGateway({ config, workspaces, origins = [], cpus = os.avai
         try{return json(response,200,await sharingAttest.attest(workspace,await body(request,4096)));}
         catch(error){if(error.reason)return json(response,409,{error:error.reason,reason:error.reason});throw error;}
       }
-      if (!['/harness/status', '/harness/query', '/harness/actions', '/shared-ticket', '/shared-execute', '/shared-accounts', '/shared-sessions', '/projects', '/open', '/resources', '/sessions', '/ticket', '/desktop', '/files/list', '/files/read', '/files/write', '/git/status', '/git/diff', '/language/analyze', '/native'].includes(operation) && !/^\/shared-sessions\/[a-f0-9-]{36}\/input$/.test(operation) &&
+      if (!['/harness/status', '/harness/query', '/harness/actions', '/shared-ticket', '/shared-execute', '/shared-accounts', '/shared-sessions', '/projects', '/open', '/resources', '/sessions', '/ticket', '/desktop', '/host-setup', '/files/list', '/files/read', '/files/write', '/git/status', '/git/diff', '/language/analyze', '/native'].includes(operation) && !/^\/shared-sessions\/[a-f0-9-]{36}\/input$/.test(operation) &&
           !/^\/sessions\/\d+\/(input|resize|stop)$/.test(operation)) throw new Error('Unknown operation');
       if(operation.startsWith('/harness/')){
         if(operation==='/harness/status'){if(request.method!=='GET')throw Error('Unsupported method');return json(response,200,harness?harness.status(workspace.id):{available:false,reason:'not-installed',message:'This host does not run the Canopy service'});}
@@ -538,8 +538,8 @@ export function createGateway({ config, workspaces, origins = [], cpus = os.avai
           client.send(data, { binary });
         });
         client.on('close', () => { upstream.close(); release(); });
-        // The agent browser's close codes are its protocol (browser-stream.mjs): 4404 the page is gone, 1012 reconnect.
-        upstream.on('close', (code, reason) => { if (browserStream(grant.stream) && (code === 4404 || code === 1012)) client.close(code, reason); else client.close(); });
+        // The agent browser's close codes are its protocol (browser-stream.mjs): 4404 the page is gone, 4503 it can't start here, 1012 reconnect.
+        upstream.on('close', (code, reason) => { if (browserStream(grant.stream) && (code === 4404 || code === 4503 || code === 1012)) client.close(code, reason); else client.close(); });
         upstream.on('error', error => { streamWarning(`Stream upstream failed for ${principal.memberId?'member':'owner'} ${desktopStream(grant.stream)?'desktop':'terminal'}: ${error.code??error.message}`); client.close(1011); });
         client.on('error', () => upstream.close());
       });

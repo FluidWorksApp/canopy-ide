@@ -1017,6 +1017,11 @@ export interface AgentUiOp {
 }
 export const onAgentUi = (cb: (op: AgentUiOp) => void): Promise<UnlistenFn> =>
   listen<AgentUiOp>("agent:ui", (event) => cb(event.payload));
+/** Tell the bridge this page is listening for `agent:ui`: machine ops that
+ *  arrived while it was loading are handed to it now, and the bridge knows a
+ *  later reload drops what this page took on (context.rs `MachineOps`). */
+export const contextUiListening = () =>
+  invoke<void>("context_ui_listening").catch((err) => console.warn("context_ui_listening failed", err));
 
 /** Claude Code's IDE protocol (claude_ide.rs): what a Claude agent tab's CLI
  *  needs from the window — a diff answered, diagnostics read off Monaco, its
@@ -1591,6 +1596,13 @@ export interface FsStatEntry {
   size: number;
   modified_ms: number | null;
 }
+
+/** Which of these absolute paths exist, and which are folders: the terminal's
+ *  link finder asks about every reading of a path at once. Nothing is read. */
+export const fsLinkProbe = (paths: string[]) =>
+  paths.length ? invoke<{ path: string; is_dir: boolean }[]>("fs_link_probe", { paths }) : Promise.resolve([]);
+/** Open a folder a terminal link names in Finder. */
+export const fsOpenLinkFolder = (path: string) => invoke<void>("fs_open_link_folder", { path });
 
 export const fsStatMany = (paths: string[]): Promise<FsStatEntry[]> => {
   const unique = [...new Set(paths)];

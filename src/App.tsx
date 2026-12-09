@@ -69,7 +69,7 @@ import { startRequestTasks } from "./requestTasks";
 import { startWaitingOnYou } from "./waitingOnYou";
 import { startAwareness } from "./awareness/engine";
 import { setCloudNoteSender, setCloudRosterProvider } from "./awareness/roster";
-import { isWorkspaceHost } from "./host";
+import { isRemoteHost, isWorkspaceHost } from "./host";
 import { reconnectDiagnostic } from "./reconnectDiagnostic";
 import { startCloudSync } from "./remoteExecution/cloudSync";
 import { WorkspaceHooksNotice } from "./remoteExecution/WorkspaceHooksNotice";
@@ -135,6 +135,7 @@ import { AllWorkspacesView } from "./components/AllWorkspacesView";
 import { useAllWorkspaces } from "./remoteExecution/allMode";
 import { useAllWorkspacesPlan } from "./environments/useAllWorkspacesPlan";
 import { isVisitingId, type ForeignSession } from "./environments/allProjects";
+import { openOnThisMac, takeOpenOnThisMac } from "./environments/openOnThisMac";
 import { THIS_MAC } from "./machines/ops";
 import { startClaudeIdeBridge } from "./claudeIdeBridge";
 import { workspaceAgents, workspaceGit, workspaceSearch } from "./companionWorkspace";
@@ -2248,6 +2249,12 @@ export default function App() {
     },
     [update],
   );
+  // The project a click asked for while a workspace had the window (openOnThisMac.ts).
+  useEffect(() => {
+    if (!loaded || isRemoteHost()) return;
+    const id = takeOpenOnThisMac();
+    if (id) void openProject(id);
+  }, [loaded, openProject]);
 
   /** Give back the OS-level resources one project holds — file watchers, scopes,
    *  language servers — for every component path no *awake* project still needs.
@@ -3432,6 +3439,8 @@ export default function App() {
       })
       .then((u) => {
         un = u;
+        // Machine ops are held by the bridge until a page says it hears them.
+        void ipc.contextUiListening();
       });
     return () => un?.();
   }, [projectIdentity]);
@@ -3752,6 +3761,8 @@ export default function App() {
   const allMode = useAllWorkspaces();
   const allPlan = useAllWorkspacesPlan(allMode, ws.projects);
   const [visitingActive, setVisitingActive] = useState<string | null>(null);
+  /** The machine this window runs on, named the way the strip names machines. */
+  const windowMachineName = isWorkspaceHost() ? (activeWorkspace()?.connection.workspaceName ?? "this workspace") : "This Mac";
   // Choosing one of this machine's projects (a click, a digit, a link) leaves
   // the visiting one.
   useEffect(() => setVisitingActive(null), [ws.activeId]);
@@ -3777,13 +3788,19 @@ export default function App() {
   const chooseShownProject = useCallback(
     (id: string) => {
       if (isVisitingId(id)) {
+        // A project this Mac has: switch the window to this Mac and open it in full there.
+        const thisMacId = allPlan.visiting.find((v) => v.id === id)?.thisMacId;
+        if (thisMacId && isWorkspaceHost()) {
+          openOnThisMac(thisMacId).catch((error) => notify(String(error), "error"));
+          return;
+        }
         setVisitingActive(id);
         return;
       }
       setVisitingActive(null);
       selectProject(id);
     },
-    [selectProject],
+    [selectProject, allPlan, notify],
   );
   // The companion's reach: EVERY project, not just the open ones. That is the
   // whole point of it — "which repos have unpushed work" is a question about
@@ -4720,6 +4737,7 @@ export default function App() {
             return (
               <AllWorkspacesView
                 key={`all:asleep:${p.id}`}
+                here={windowMachineName}
                 name={p.name}
                 machines={[...new Set(sessions.map((s) => s.machineName))]}
                 sessions={sessions}
@@ -4732,6 +4750,7 @@ export default function App() {
           allPlan.visiting.map((v) => (
             <AllWorkspacesView
               key={v.id}
+              here={windowMachineName}
               name={v.name}
               machines={v.machines}
               sessions={v.sessions}

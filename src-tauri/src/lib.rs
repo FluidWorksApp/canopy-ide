@@ -637,6 +637,11 @@ pub fn run() {
         .on_page_load(|webview, payload| {
             if webview.label() == "main" {
                 selftest::main_page_load(payload.event());
+                // A reloaded window has dropped the machine ops it was carrying
+                // out: their agents hear so now rather than at their deadline.
+                if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                    context::main_page_started(webview.app_handle());
+                }
             }
         })
         .plugin(tauri_plugin_dialog::init())
@@ -1065,6 +1070,8 @@ pub fn run() {
             fsx::fs_grant_link_file,
             fsx::fs_repo_path,
             fsx::fs_stat_many,
+            fsx::fs_link_probe,
+            fsx::fs_open_link_folder,
             fsx::fs_list_files,
             fsx::fs_snapshot_files,
             fsx::fs_search,
@@ -1285,6 +1292,7 @@ pub fn run() {
             awareness::git_churn,
             context::context_agent_spawn_ready,
             context::browser_result,
+            context::context_ui_listening,
             claude_ide::claude_ide_resolve_diff,
             claude_ide::claude_ide_reply,
             claude_ide::claude_ide_connections,

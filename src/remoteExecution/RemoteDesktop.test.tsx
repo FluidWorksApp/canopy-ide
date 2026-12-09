@@ -15,6 +15,7 @@ it('starts the browser in the selected workspace before connecting its authentic
  const view=render(<RemoteDesktop client={client} workspaceId="alice" previewUrl="http://localhost:6001"/>);
  await waitFor(()=>expect(mock.connect).toHaveBeenCalledOnce());
  expect(workspace.mock.calls).toEqual([
+  ['alice','/host-setup',{feature:'desktop',retry:false}],
   ['alice','/desktop',{}],['alice','/native',{command:'desktop_session',args:{}}],
   ['alice','/native',{command:'workspace_preview_open',args:{url:'http://localhost:6001'}}],
  ]);
@@ -233,4 +234,29 @@ it('replaces the stream when the machine has slept, since its socket may have di
  vi.setSystemTime(1_000_000+10*60_000);// the clock jumps; the next tick sees the gap
  await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});await settle();await settle();
  expect(mock.connect).toHaveBeenCalledTimes(2);
+});
+
+it('installs the desktop on the machine first, showing the host\'s progress, then connects',async()=>{
+ const answers=[{state:'installing',message:'Installing the desktop on this machine. This takes a minute or two, once.'},{state:'ready'}];
+ const workspace=vi.fn().mockImplementation(async(_id,path)=>path==='/host-setup'?answers.shift():{});
+ const client={workspace,streamUrl:vi.fn().mockResolvedValue('wss://example.test/ticket')} as unknown as RemoteExecutionClient;
+ const view=render(<RemoteDesktop client={client} workspaceId="alice"/>);
+ expect(await view.findByText('Installing the desktop on this machine. This takes a minute or two, once.',{selector:'p'})).toBeTruthy();
+ expect(workspace).not.toHaveBeenCalledWith('alice','/desktop',{});
+ await waitFor(()=>expect(mock.connect).toHaveBeenCalledOnce(),{timeout:4_000});
+ expect(view.container.querySelector('.host-setup-notice')).toBeNull();
+});
+it('shows the install command when the machine can\'t install by itself, and asks the host again on Try again',async()=>{
+ const answers:unknown[]=[{state:'manual',message:'The desktop needs x11vnc. Run this on the machine, then try again:',command:'sudo apt-get install -y x11vnc'},{state:'ready'}];
+ const workspace=vi.fn().mockImplementation(async(_id,path)=>path==='/host-setup'?answers.shift():{});
+ const client={workspace,streamUrl:vi.fn().mockResolvedValue('wss://example.test/ticket')} as unknown as RemoteExecutionClient;
+ const view=render(<RemoteDesktop client={client} workspaceId="alice"/>);
+ await waitFor(()=>expect(view.container.querySelector('.host-setup-command')?.textContent).toBe('sudo apt-get install -y x11vnc'));
+ expect(view.getByRole('status').textContent).toBe('Needs setup');
+ fireEvent.click(view.getByRole('button',{name:'Copy command'}));
+ await waitFor(()=>expect(clip.write).toHaveBeenCalledWith('sudo apt-get install -y x11vnc'));
+ expect(mock.connect).not.toHaveBeenCalled();
+ fireEvent.click(view.getByRole('button',{name:'Try again'}));
+ await waitFor(()=>expect(mock.connect).toHaveBeenCalledOnce());
+ expect(workspace).toHaveBeenCalledWith('alice','/host-setup',{feature:'desktop',retry:true});
 });

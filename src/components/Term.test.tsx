@@ -21,8 +21,19 @@ const xterm = vi.hoisted(() => ({
     osc: Map<number, (data: string) => boolean>;
     keyHandler?: (ev: KeyboardEvent) => boolean;
     pasted: string[];
+    /** The rows the buffer holds, and the link providers Term registered. */
+    lines: string[];
+    providers: TestProvider[];
   },
 }));
+interface TestProvider {
+  provideLinks(line: number, callback: (links: TestLink[] | undefined) => void): void;
+}
+interface TestLink {
+  range: { start: { x: number; y: number }; end: { x: number; y: number } };
+  text: string;
+  activate(event: MouseEvent, text: string): void;
+}
 
 /** Whether the code under test thinks execution is on a workspace VM. */
 const hostMode = vi.hoisted(() => ({ remote: false }));
@@ -50,8 +61,21 @@ vi.mock("@xterm/xterm", () => {
       registerCsiHandler: () => ({ dispose() {} }),
       registerEscHandler: () => ({ dispose() {} }),
     };
+    lines: string[] = [];
+    providers: TestProvider[] = [];
     buffer = {
-      active: { length: 0, getLine: () => undefined },
+      active: {
+        get length() {
+          return 0;
+        },
+        getLine: (y: number) =>
+          this.lines[y] === undefined
+            ? undefined
+            : {
+                translateToString: (_trim?: boolean, from = 0, to = this.cols) => this.lines[y].padEnd(this.cols).slice(from, to),
+                isWrapped: false,
+              },
+      },
       normal: { length: 0, getLine: () => undefined },
       alternate: { length: 0, getLine: () => undefined },
       onBufferChange: () => ({ dispose() {} }),
@@ -67,7 +91,8 @@ vi.mock("@xterm/xterm", () => {
       xterm.last = this;
     }
     loadAddon() {}
-    registerLinkProvider() {
+    registerLinkProvider(provider: TestProvider) {
+      this.providers.push(provider);
       return { dispose() {} };
     }
     attachCustomKeyEventHandler(handler: (ev: KeyboardEvent) => boolean) {
@@ -575,3 +600,66 @@ describe("Term clipboard", () => {
   });
 });
 
+describe("Term path links", () => {
+  /** A mounted terminal showing `lines`, whose file system holds `disk`. */
+  const mount = (lines: string[], disk: { path: string; is_dir: boolean }[]) => {
+    const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+    const record = (cmd: string, answer?: (args: Record<string, unknown>) => unknown) => (args: Record<string, unknown>) => {
+      calls.push({ cmd, args });
+      return answer?.(args);
+    };
+    mockCommands({
+      ...events,
+      pty_spawn: () => {
+        throw new Error("not needed here");
+      },
+      fs_link_probe: record("fs_link_probe", (args) => disk.filter((entry) => (args.paths as string[]).includes(entry.path))),
+      fs_open_link_folder: record("fs_open_link_folder"),
+      fs_grant_link_file: record("fs_grant_link_file"),
+      notify_native: () => undefined,
+    });
+    const view = render(<Term cwd="/w" active streaming={false} onSpawned={vi.fn()} onExited={vi.fn()} />);
+    const term = xterm.last!;
+    term.lines = lines;
+    const linksFor = (row: number) =>
+      new Promise<TestLink[] | undefined>((resolve) => term.providers[0].provideLinks(row, resolve));
+    return { calls, view, linksFor };
+  };
+  const click = () => new MouseEvent("mouseup", { button: 0 });
+
+  it("links a folder Claude Code wrapped at the space in its name, and opens it", async () => {
+    const folder = "/w/HandOff/GTM/Store 2026-12/";
+    const { calls, view, linksFor } = mount(["  - The folder /w/HandOff/GTM/Store", "    2026-12/ exists and holds one file."], [{ path: folder, is_dir: true }]);
+    const [link] = (await linksFor(2))!;
+    expect(link.text).toBe(folder);
+    expect(link.range).toEqual({ start: { x: 16, y: 1 }, end: { x: 12, y: 2 } });
+    // One question to the file system for the row, however many readings.
+    expect(calls.filter((c) => c.cmd === "fs_link_probe")).toHaveLength(1);
+    link.activate(click(), link.text);
+    await waitFor(() => expect(calls.find((c) => c.cmd === "fs_open_link_folder")?.args.path).toBe(folder));
+    view.unmount();
+  });
+
+  it("opens a file with spaces at its line", async () => {
+    const file = "/w/My Notes/final draft.md";
+    const { view, linksFor } = mount(["error in /w/My Notes/final draft.md:12 here"], [{ path: file, is_dir: false }]);
+    const opened = vi.fn();
+    window.addEventListener("canopy:open-file", (e) => opened((e as CustomEvent).detail), { once: true });
+    const [link] = (await linksFor(1))!;
+    expect(link.range).toEqual({ start: { x: 10, y: 1 }, end: { x: 38, y: 1 } });
+    link.activate(click(), link.text);
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(expect.objectContaining({ path: file, line: 12 })));
+    view.unmount();
+  });
+
+  it("does not link a folder in a workspace window, where Finder is not this machine's", async () => {
+    hostMode.remote = true;
+    try {
+      const { view, linksFor } = mount(["see /w/Store 2026-12/ now"], [{ path: "/w/Store 2026-12/", is_dir: true }]);
+      expect(await linksFor(1)).toBeUndefined();
+      view.unmount();
+    } finally {
+      hostMode.remote = false;
+    }
+  });
+});

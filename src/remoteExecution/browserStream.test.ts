@@ -31,8 +31,8 @@ class FakeSocket extends EventTarget {
   control(value: PreviewStreamControl) {
     this.message(JSON.stringify({ type: "control", ...value }));
   }
-  closeWith(code: number) {
-    this.dispatchEvent(Object.assign(new Event("close"), { code }));
+  closeWith(code: number, reason = "") {
+    this.dispatchEvent(Object.assign(new Event("close"), { code, reason }));
   }
 }
 
@@ -164,5 +164,16 @@ describe("Canopy stream tickets", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(onGone).toHaveBeenCalledOnce();
     expect(streamUrl).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops for good with the host's reason when the browser can't start there", async () => {
+    const streamUrl = vi.fn().mockResolvedValue("ws://host.test/v1/stream?ticket=x");
+    const onUnavailable = vi.fn();
+    createPreviewStreamClient({ streamUrl, maxWidth: 800, maxHeight: 600 }, { onFrame: vi.fn(), onViewport: vi.fn(), onConnectedChange: vi.fn(), onUnavailable });
+    await vi.advanceTimersByTimeAsync(0);
+    FakeSocket.current.closeWith(4503, "Chromium isn’t installed on this machine yet.");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(onUnavailable).toHaveBeenCalledWith("Chromium isn’t installed on this machine yet.");
+    expect(streamUrl).toHaveBeenCalledOnce();
   });
 });

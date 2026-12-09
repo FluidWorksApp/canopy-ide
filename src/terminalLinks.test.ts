@@ -1,6 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
-  crossesHardJoin,
+  findPathLinks,
+  MAX_PROBES,
+  pathWindow,
+  rowCells,
+  windowRange,
+  type PathProbe,
+  type TerminalCells,
   logicalLine,
   logicalRange,
   rangeTouchesRow,
@@ -160,83 +166,180 @@ describe("createLinkHint", () => {
   });
 });
 
-import { extendSpacedLinks } from "./terminalLinks";
+describe("paths, as far as the file system says they reach", () => {
+  const COLS = 60;
+  /** Rows as a terminal holds them: one string per cell, padded to the width.
+   *  "✅" is a wide character: its second cell is "". */
+  const screen = (rows: (string | { text: string; wrapped: true })[]) => (y: number): TerminalCells | undefined => {
+    const row = rows[y];
+    if (row === undefined) return undefined;
+    const text = typeof row === "string" ? row : row.text;
+    const cells: string[] = [];
+    for (const ch of text) cells.push(...(ch === "✅" ? [ch, ""] : [ch]));
+    while (cells.length < COLS) cells.push(" ");
+    return { cells, wrapped: typeof row !== "string" };
+  };
+  /** A file system holding these files and folders (folders end in "/"). */
+  const disk = (entries: string[]) => {
+    const asked: string[][] = [];
+    const probe = async (paths: string[]) => {
+      asked.push(paths);
+      const found = new Map<string, { isDir: boolean }>();
+      for (const entry of entries) {
+        const isDir = entry.endsWith("/");
+        for (const form of isDir ? [entry, entry.slice(0, -1)] : [entry]) if (paths.includes(form)) found.set(form, { isDir });
+      }
+      return found;
+    };
+    return { probe, asked };
+  };
+  /** The links touching row `y`, with the text each covers on screen. */
+  const linksAt = async (rows: Parameters<typeof screen>[0], y: number, probe: PathProbe) => {
+    const read = screen(rows);
+    const around = pathWindow(read, y);
+    const nextRow = around.at.findIndex((cell) => cell != null && cell.row > y);
+    const links = await findPathLinks(around.text, probe, { before: nextRow < 0 ? around.text.length : nextRow });
+    return links
+      .map((link) => ({ link, range: windowRange(around, link.start, link.end)! }))
+      .filter(({ range }) => rangeTouchesRow(range, y + 1))
+      .map(({ link, range }) => ({ path: link.path, line: link.line, isDir: link.isDir, range }));
+  };
 
-describe("paths with spaces", () => {
-  const DIR = "/Users/shoaib/Documents/GitHub/everyapp/reports";
-  const FILE = `${DIR}/EveryApp store policy risk.md`;
-  const text = `I'll summarize it when it lands at ${FILE}.`;
-  const exists = (known: string[]) => async (p: string) => known.includes(p);
-
-  it("extends a bare path across spaces to the file that really exists", async () => {
-    const [link] = await extendSpacedLinks(text, terminalFileLinks(text), exists([FILE]));
-    expect(link.path).toBe(FILE);
-    expect(text.slice(link.start, link.end)).toBe(FILE);
+  it("reads a folder with a space in its name to its end, not to the space (the screenshot)", async () => {
+    const { probe, asked } = disk(["/Users/me/HandOff/GTM/Store 2026-12/"]);
+    const rows = ["  /Users/me/HandOff/GTM/Store 2026-12/; the May files stay."];
+    const [link] = await linksAt(rows, 0, probe);
+    expect(link).toMatchObject({ path: "/Users/me/HandOff/GTM/Store 2026-12/", isDir: true });
+    expect(link.range).toEqual({ start: { x: 3, y: 1 }, end: { x: 38, y: 1 } });
+    expect(asked).toHaveLength(1);
   });
 
-  it("leaves the link alone when no longer path exists", async () => {
-    const [link] = await extendSpacedLinks(text, terminalFileLinks(text), exists([]));
-    expect(link.path).toBe(`${DIR}/EveryApp`);
+  it("joins a path Claude Code wrapped at a space inside it, from either row", async () => {
+    // Claude Code's own wrap: the row stops short of the edge, the space is
+    // dropped, and the next row is indented under the bullet's text.
+    const rows = ["  - The folder /w/HandOff/GTM/Store", "    2026-12/ exists and holds one file.", ""];
+    for (const y of [0, 1]) {
+      const [link] = await linksAt(rows, y, disk(["/w/HandOff/GTM/Store 2026-12/"]).probe);
+      expect(link).toMatchObject({ path: "/w/HandOff/GTM/Store 2026-12/", isDir: true });
+      expect(link.range).toEqual({ start: { x: 16, y: 1 }, end: { x: 12, y: 2 } });
+    }
   });
 
-  it("does not swallow the sentence after an ordinary path", async () => {
-    const prose = "see /tmp/a.md and then read the other notes.txt for more";
-    const links = terminalFileLinks(prose);
-    const out = await extendSpacedLinks(prose, links, exists(["/tmp/a.md"]));
-    expect(out[0].path).toBe("/tmp/a.md");
+  it("keeps spaces, brackets and & in a file name, across a wrap", async () => {
+    const file = "/w/Client Work (2026)/Q4 & Wrap-up [final]/notes v2.md";
+    const rows = ["  - /w/Client Work (2026)/Q4 & Wrap-up", "    [final]/notes v2.md exists but is 0 bytes."];
+    const [link] = await linksAt(rows, 1, disk([file]).probe);
+    expect(link).toMatchObject({ path: file, isDir: false });
+    expect(link.range).toEqual({ start: { x: 5, y: 1 }, end: { x: 23, y: 2 } });
   });
 
-  it("keeps the longest existing candidate and reads a trailing :line", async () => {
-    const t = "open /w/My Notes/final draft.md:12 now";
-    const out = await extendSpacedLinks(t, terminalFileLinks(t), exists(["/w/My Notes/final draft.md"]));
-    expect(out[0]).toMatchObject({ path: "/w/My Notes/final draft.md", line: 12 });
+  it("joins a path broken mid-word at the edge, over three rows", async () => {
+    const file = "/w/averyveryverylongdirectorynamethatkeepsgoing/anotherlongsegmentwithoutanyspaces/checklist.md";
+    const rows = [
+      "  See /w/averyveryverylongdirectorynamethatkeepsgoing/anoth",
+      "  erlongsegmentwithoutanyspaces/checklist.md, which lists",
+      "  every step.",
+    ];
+    for (const y of [0, 1]) {
+      const [link] = await linksAt(rows, y, disk([file]).probe);
+      expect(link?.path).toBe(file);
+      expect(link.range.end).toEqual({ x: 44, y: 2 });
+    }
   });
 
-  it("only asks the file system about words that could end a file name", async () => {
-    const calls: string[] = [];
-    const t = "at /a/b one two three four";
-    await extendSpacedLinks(t, terminalFileLinks(t), async (p) => {
-      calls.push(p);
-      return false;
-    });
-    expect(calls).toEqual([]);
+  it("joins a row the terminal wrapped cell for cell, as ls and cat print", async () => {
+    const file = "/w/reports/a very long report name that runs past the edge.md";
+    const rows = ["-rw-r--r-- 1 me staff 0 /w/reports/a very long report name th", { text: "at runs past the edge.md", wrapped: true as const }];
+    const [link] = await linksAt(rows, 1, disk([file]).probe);
+    expect(link.path).toBe(file);
   });
 
-  it("does not extend a path that already names a line", async () => {
-    const t = "error in /src/app.ts:10 and more.md";
-    const [link] = await extendSpacedLinks(t, terminalFileLinks(t), async () => true);
-    expect(link).toMatchObject({ path: "/src/app.ts", line: 10 });
+  it("reads an indented row as a break even when the engine calls it wrapped", async () => {
+    // Ghostty flags Claude Code's continuation row as wrapped when the row
+    // above ran to the last column; the indent is still not part of the path.
+    const file = "/w/averyveryverylongdirectorynamethatkeepsgoingonandonan/x.md";
+    const rows = ["  - /w/averyveryverylongdirectorynamethatkeepsgoingonandonan", { text: "    /x.md exists but is 0 bytes.", wrapped: true as const }];
+    const [link] = await linksAt(rows, 1, disk([file]).probe);
+    expect(link?.path).toBe(file);
+  });
+
+  it("does not swallow the sentence after a path", async () => {
+    const [link] = await linksAt(["see /tmp/a.md and then read the other notes.txt for more"], 0, disk(["/tmp/a.md"]).probe);
+    expect(link.path).toBe("/tmp/a.md");
+    expect(link.range.end.x).toBe(13);
+  });
+
+  it("reads a :line after a name with spaces, and the link covers it", async () => {
+    const [link] = await linksAt(["open /w/My Notes/final draft.md:12 now"], 0, disk(["/w/My Notes/final draft.md"]).probe);
+    expect(link).toMatchObject({ path: "/w/My Notes/final draft.md", line: 12 });
+    expect(link.range.end.x).toBe(34);
+  });
+
+  it("reads shell-escaped spaces and stops at a closing quote", async () => {
+    const shot = "/w/Shots/Screen Shot 1.png";
+    expect((await linksAt(["open /w/Shots/Screen\\ Shot\\ 1.png"], 0, disk([shot]).probe))[0].path).toBe(shot);
+    const [quoted] = await linksAt([`read '${shot}' first`], 0, disk([shot]).probe);
+    expect(quoted.path).toBe(shot);
+    expect(quoted.range).toEqual({ start: { x: 7, y: 1 }, end: { x: 6 + shot.length, y: 1 } });
+  });
+
+  it("puts the underline under the right cells after a wide character", async () => {
+    const [link] = await linksAt(["✅ saved /w/out.md"], 0, disk(["/w/out.md"]).probe);
+    expect(link.range).toEqual({ start: { x: 10, y: 1 }, end: { x: 18, y: 1 } });
+  });
+
+  it("links nothing the file system has not got, not even half of it", async () => {
+    expect(await linksAt(["  /Users/me/HandOff/GTM/Store 2026-12/; the May files"], 0, disk([]).probe)).toEqual([]);
+  });
+
+  it("falls back to the first word as written when the file system cannot be asked", async () => {
+    const broken: PathProbe = async () => {
+      throw new Error("no file system");
+    };
+    const [link] = await linksAt(["at /repo/src/main.ts:42:7). and more"], 0, broken);
+    expect(link).toMatchObject({ path: "/repo/src/main.ts", line: 42 });
+  });
+
+  it("asks about a bounded number of readings, in one batch", async () => {
+    const { probe, asked } = disk([]);
+    await linksAt([`see /a/b ${"word ".repeat(40)}`, "  and /c/d more words here", "  /e/f"], 1, probe);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].length).toBeLessThanOrEqual(MAX_PROBES);
+    // The path that starts below this row is not asked about at all.
+    expect(asked[0].some((p) => p.startsWith("/e/f"))).toBe(false);
+  });
+
+  it("does not take a URL's path for a file", async () => {
+    expect(await linksAt(["open https://example.com/image.png"], 0, async () => {
+      throw new Error("not asked");
+    })).toEqual([]);
   });
 });
 
-describe("links that run onto the next row", () => {
+describe("rowCells", () => {
+  it("reads xterm's cells, where a wide character's second half has width 0", () => {
+    const cells = [["✅", 2], ["", 0], ["", 1], ["/", 1]] as const;
+    const row = {
+      isWrapped: true,
+      translateToString: () => "unused",
+      getCell: (x: number) => ({ getChars: () => cells[x][0], getWidth: () => cells[x][1] }),
+    };
+    expect(rowCells(row, 4)).toEqual({ cells: ["✅", "", " ", "/"], wrapped: true });
+  });
+
+  it("reads an engine without a cell API one column at a time", () => {
+    const text = ["✅", "", " ", "/"];
+    const row = { isWrapped: false, translateToString: (_trim?: boolean, from = 0) => text[from] };
+    expect(rowCells(row, 4)).toEqual({ cells: text, wrapped: false });
+  });
+});
+
+describe("URLs that run onto the next row", () => {
   const COLS = 40;
   const rowsOf = (rows: { text: string; wrapped?: boolean }[]) => (y: number) => {
     const row = rows[y];
     return row ? { text: row.text.padEnd(COLS, " "), wrapped: !!row.wrapped } : undefined;
   };
-
-  it("joins a path Claude Code wrapped itself, dropping the indent it added", () => {
-    // Exactly what a TUI draws: the path fills row 0 to the edge, breaks mid-word,
-    // and carries on indented on row 1. Neither row is marked as wrapped.
-    const rows = rowsOf([
-      { text: "  the sheet is at /private/tmp/claude-5" },
-      { text: "  01/scratchpad/contrast.png." },
-      { text: "" },
-    ]);
-    for (const y of [0, 1]) {
-      const line = logicalLine(rows, y, COLS);
-      expect(line.text).toBe("  the sheet is at /private/tmp/claude-501/scratchpad/contrast.png.");
-      const [link] = terminalFileLinks(line.text);
-      expect(link.path).toBe("/private/tmp/claude-501/scratchpad/contrast.png");
-      const range = logicalRange(line, link.start, link.end);
-      expect(range.start).toEqual({ x: 19, y: 1 });
-      // Ends on row 2, after the two-space indent: "01/scratchpad/contrast.png" is 26 long.
-      expect(range.end).toEqual({ x: 2 + 26, y: 2 });
-      expect(rangeTouchesRow(range, y + 1)).toBe(true);
-      expect(crossesHardJoin(line, link.start, link.end)).toBe(true);
-    }
-  });
 
   it("joins a row the terminal wrapped, keeping every cell", () => {
     const rows = rowsOf([
@@ -249,14 +352,12 @@ describe("links that run onto the next row", () => {
     const range = logicalRange(line, url.start, url.end);
     expect(range.start.y).toBe(1);
     expect(range.end).toEqual({ x: 16, y: 2 });
-    expect(crossesHardJoin(line, url.start, url.end)).toBe(false);
   });
 
-  it("leaves a sentence wrapped at a space as separate rows", () => {
-    // Stops short of the edge: the program wrapped between words.
-    const rows = rowsOf([{ text: "a short line ending /tmp/a.txt" }, { text: "next sentence here" }]);
-    expect(logicalLine(rows, 0, COLS).text).toBe("a short line ending /tmp/a.txt");
-    expect(logicalLine(rows, 1, COLS).text).toBe("next sentence here");
+  it("joins a URL a program broke at the edge, dropping the indent it added", () => {
+    const rows = rowsOf([{ text: "  see https://example.com/a/very/long/pa" }, { text: "  th/to/page now" }]);
+    const line = logicalLine(rows, 0, COLS);
+    expect(terminalUrls(line.text)[0].url).toBe("https://example.com/a/very/long/path/to/page");
   });
 
   it("does not join a full row onto a blank one", () => {

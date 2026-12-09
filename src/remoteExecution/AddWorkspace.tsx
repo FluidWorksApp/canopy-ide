@@ -84,11 +84,13 @@ function ConnectMachine({ onCancel, onOpen }: { onCancel: () => void; onOpen: Op
       <p className="add-workspace-ok" role="status">✓ Connected to {host}</p>
       <fieldset className="add-workspace-choices">
         <legend>Which workspace do you want to open?</legend>
-        {choices.workspaces.map(w => <label key={w.id} className={picked === w.id ? 'is-selected' : undefined}>
-          <input type="radio" name="add-workspace-pick" checked={picked === w.id} onChange={() => setPicked(w.id)}/>
-          <span className="add-workspace-choice-name">{w.name}</span>
-          {w.root && <code>{w.root}</code>}
-        </label>)}
+        <div className="add-workspace-choice-list">
+          {choices.workspaces.map(w => <label key={w.id} className={picked === w.id ? 'is-selected' : undefined}>
+            <input type="radio" name="add-workspace-pick" checked={picked === w.id} onChange={() => setPicked(w.id)}/>
+            <span className="add-workspace-choice-name">{w.name}</span>
+            {w.root && <code>{w.root}</code>}
+          </label>)}
+        </div>
       </fieldset>
       {error && <p className="workspace-feedback error" role="alert">{error}</p>}
       <footer className="add-workspace-footer"><span/><div className="workspace-inline-actions">
@@ -107,7 +109,7 @@ function ConnectMachine({ onCancel, onOpen }: { onCancel: () => void; onOpen: Op
         <small>Linux with Node 22. No root or Docker needed.</small>
       </li>
       <li><label htmlFor="add-workspace-link"><strong>Paste the link it prints</strong></label>
-        <TextInput id="add-workspace-link" width="full" value={shown} placeholder="http://…/connect#token=…" autoComplete="off" spellCheck={false}
+        <TextInput id="add-workspace-link" data-autofocus width="full" value={shown} placeholder="http://…/connect#token=…" autoComplete="off" spellCheck={false}
           // A hidden token can't be edited in place, so changing a link that shows one starts over.
           onChange={e => { const value = e.target.value; setError(''); setLink(shown !== link && value.includes('•') ? '' : value); }}
           onKeyDown={e => { if (e.key === 'Enter' && parsed && !busy) void connect(); }}/>

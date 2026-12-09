@@ -19,7 +19,7 @@
 import { canonicalProjectId, counterpartOf } from "../placement/identity";
 import { projectForTerminalCwd } from "../terminalAttachmentQueue";
 import { sameRepoId, type RepoId } from "../machines/repoIdentity";
-import type { MachineSession } from "./allWorkspaceTabs";
+import { THIS_MAC_ENV, type MachineSession } from "./allWorkspaceTabs";
 
 export interface StoreProject {
   id: string;
@@ -57,6 +57,9 @@ export interface VisitingProject {
   /** The machines it is on, by label, in the order read. */
   machines: string[];
   sessions: ForeignSession[];
+  /** Its id in this Mac's own project list, when this Mac has it. The window
+   *  can open it there in full instead of showing it as a visitor. */
+  thisMacId?: string;
 }
 
 export interface AllPlan {
@@ -139,10 +142,12 @@ export async function planAllWorkspaces(
       }
       // 3. A project of its own, once however many machines have it.
       const existing = visiting.find((v) => v.sources.some((s) => s === project || counterpartOf(project, [s]) === s));
+      const thisMac = machine.env === THIS_MAC_ENV ? project.id : undefined;
       if (existing) {
         if (!existing.machines.includes(machine.name)) existing.machines.push(machine.name);
         existing.sessions.push(...sessions);
         existing.sources.push(project);
+        existing.thisMacId ??= thisMac;
       } else {
         visiting.push({
           id: `${VISITING_PREFIX}${canonicalProjectId(project)}`,
@@ -150,6 +155,7 @@ export async function planAllWorkspaces(
           machines: [machine.name],
           sessions: [...sessions],
           sources: [project],
+          ...(thisMac ? { thisMacId: thisMac } : {}),
         });
       }
     }

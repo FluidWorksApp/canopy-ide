@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
   type MouseEvent,
 } from "react";
-import { BellIcon, CameraIcon, CloseIcon, FrostIcon, PinIcon } from "./icons";
+import { BellIcon, CameraIcon, ChevronIcon, CloseIcon, FrostIcon, PinIcon, PlusIcon } from "./icons";
 import { ContextMenu, useContextMenu } from "./ContextMenu";
 import type { Urgency } from "../attention";
 import type { Project } from "../projects";
@@ -403,8 +403,8 @@ function TitleBarImpl({
           </div>
         ))}
       </div>
-        <Button icon title="New project" onClick={onNewProject}>
-          +
+        <Button icon className="titlebar-new-project" title="New project" aria-label="New project" onClick={onNewProject}>
+          <PlusIcon size={15} />
         </Button>
       </div>
       )}
@@ -463,7 +463,7 @@ function TitleBarImpl({
         <Button className="project-manage-btn" icon aria-label="Manage projects"
           title="Manage projects — open, create, edit, delete"
           onClick={onManageProjects}>
-          ▾
+          <ChevronIcon size={15} className="chevron-down" />
         </Button>
       )}
       {menu.menu && (

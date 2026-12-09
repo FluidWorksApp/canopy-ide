@@ -16,10 +16,15 @@ const session = (id: number, title: string, env = "local", machineName = "This M
 });
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
+it("names the machine this window is on instead of calling it \"this machine\"", () => {
+  render(<AllWorkspacesView here="build-box" name="Side" machines={["This Mac"]} sessions={[]} visible reconnect={async () => ({ kind: "failed", reason: "" })} />);
+  expect(screen.getByText(/this window is on/).textContent).toBe("On This Mac · this window is on build-box, so only its terminals show");
+});
+
 describe("AllWorkspacesView", () => {
   it("attaches each live terminal from its machine, never starting one here", async () => {
     const reconnect = vi.fn(async (_env: string, id: number) => ({ kind: "attached" as const, alias: 1000 + id, machineName: "x" }));
-    render(<AllWorkspacesView name="Side" machines={["This Mac"]} sessions={[session(1, "agent one"), session(2, "agent two", "remote:w", "w")]} visible reconnect={reconnect} />);
+    render(<AllWorkspacesView here="box" name="Side" machines={["This Mac"]} sessions={[session(1, "agent one"), session(2, "agent two", "remote:w", "w")]} visible reconnect={reconnect} />);
     await flush();
     expect(reconnect).toHaveBeenCalledWith("local", 1);
     expect(reconnect).toHaveBeenCalledWith("remote:w", 2);
@@ -32,14 +37,14 @@ describe("AllWorkspacesView", () => {
 
   it("does not bring back a tab the person closed, and drops one whose session ended", async () => {
     const reconnect = vi.fn(async (_env: string, id: number) => ({ kind: "attached" as const, alias: id, machineName: "x" }));
-    const { rerender } = render(<AllWorkspacesView name="P" machines={["m"]} sessions={[session(1, "one"), session(2, "two")]} visible reconnect={reconnect} />);
+    const { rerender } = render(<AllWorkspacesView here="box" name="P" machines={["m"]} sessions={[session(1, "one"), session(2, "two")]} visible reconnect={reconnect} />);
     await flush();
     fireEvent.click(screen.getByLabelText("Close one"));
-    rerender(<AllWorkspacesView name="P" machines={["m"]} sessions={[session(1, "one"), session(2, "two")]} visible reconnect={reconnect} />);
+    rerender(<AllWorkspacesView here="box" name="P" machines={["m"]} sessions={[session(1, "one"), session(2, "two")]} visible reconnect={reconnect} />);
     await flush();
     expect(screen.queryByText("one")).toBeNull();
     expect(reconnect).toHaveBeenCalledTimes(2);
-    rerender(<AllWorkspacesView name="P" machines={["m"]} sessions={[]} visible reconnect={reconnect} />);
+    rerender(<AllWorkspacesView here="box" name="P" machines={["m"]} sessions={[]} visible reconnect={reconnect} />);
     await flush();
     expect(screen.queryByTestId("term")).toBeNull();
     expect(screen.getByRole("status").textContent).toBe("Nothing is running in this project.");
@@ -51,7 +56,8 @@ describe("AllWorkspacesView", () => {
     render(
       <AllWorkspacesView
         name="Sleeper"
-        machines={["This Mac"]}
+        here="This Mac"
+        machines={["w"]}
         sessions={[session(3, "three")]}
         visible
         onWake={onWake}
@@ -60,14 +66,14 @@ describe("AllWorkspacesView", () => {
     );
     await flush();
     expect(screen.getByRole("status").textContent).toContain("timed out");
-    expect(screen.getByText(/Asleep here/).textContent).toContain("This Mac");
+    expect(screen.getByText(/Asleep on/).textContent).toBe("Asleep on This Mac · running on w");
     fireEvent.click(screen.getByText("Wake here"));
     expect(onWake).toHaveBeenCalled();
   });
 
   it("waits until it is shown before attaching", async () => {
     const reconnect = vi.fn(async () => ({ kind: "attached" as const, alias: 9, machineName: "x" }));
-    render(<AllWorkspacesView name="P" machines={["m"]} sessions={[session(1, "one")]} visible={false} reconnect={reconnect} />);
+    render(<AllWorkspacesView here="box" name="P" machines={["m"]} sessions={[session(1, "one")]} visible={false} reconnect={reconnect} />);
     await flush();
     expect(reconnect).not.toHaveBeenCalled();
   });

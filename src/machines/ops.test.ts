@@ -320,4 +320,58 @@ describe("machine ops", () => {
     write(hereDir, RECIPE_PATH, JSON.stringify({ ...RECIPE, checkouts: { build: box.home } }));
     await expect(runMachineOp("run", { machine: "build", command: "pwd", sync: false }, from(mac, hereDir))).rejects.toThrow(/not a checkout of it/);
   });
+  it("starts a long run in the background, answers at once, and gives its result to whoever looks", async () => {
+    const started = (await runMachineOp(
+      "run",
+      { machine: "Build Box", command: "sleep 1; echo done; echo warn >&2; exit 4", sync: false, background: true },
+      from(mac, hereDir),
+    )) as { job: string; state: string; machine: string; cwd: string };
+    expect(started).toMatchObject({ state: "running", machine: "Build Box", cwd: thereDir });
+    expect(started.job).toMatch(new RegExp(`^${box.id}/[0-9a-f-]{36}$`));
+    // A quick look finds it still going.
+    const early = (await runMachineOp("run", { job: started.job, wait: 0 }, from(mac, hereDir))) as Record<string, unknown>;
+    expect(early).toMatchObject({ job: started.job, state: "running" });
+    // A look that waits gets the result, exit code and output included.
+    const done = (await runMachineOp("run", { job: started.job, wait: 20 }, from(mac, hereDir))) as Record<string, unknown>;
+    expect(done).toMatchObject({ job: started.job, state: "done", ok: false, code: 4, stdout: "done\n", stderr: "warn\n", problem: "it exited with code 4", command: "sleep 1; echo done; echo warn >&2; exit 4" });
+  });
+
+  it("looks at a background run without running anything on any machine", async () => {
+    const started = (await runMachineOp("run", { machine: "Build Box", command: "echo hi", sync: false, background: true }, from(mac, hereDir))) as { job: string };
+    box.calls.length = 0;
+    mac.calls.length = 0;
+    const done = (await runMachineOp("run", { job: started.job, wait: 10 }, from(mac, hereDir))) as Record<string, unknown>;
+    expect(done).toMatchObject({ state: "done", ok: true, stdout: "hi\n" });
+    expect(box.calls.every((call) => call === "receipt_check_status")).toBe(true);
+    expect(mac.calls).toEqual([]);
+  });
+
+  it("says plainly when a background run is unknown or the id is not one", async () => {
+    await expect(runMachineOp("run", { job: `${box.id}/00000000-0000-0000-0000-000000000000` }, from(mac, hereDir))).rejects.toThrow(/no record of that run.*outcome is unknown/s);
+    await expect(runMachineOp("run", { job: "not a job" }, from(mac, hereDir))).rejects.toThrow(/not a run canopy_machine_run started/);
+    await expect(runMachineOp("run", { job: "w-gone/00000000-0000-0000-0000-000000000000" }, from(mac, hereDir))).rejects.toThrow(/could not be reached.*goes on there/s);
+  });
+
+  it("runs on this Mac at once when asked for the background: it keeps no jobs", async () => {
+    const run = (await runMachineOp("run", { machine: "this-mac", command: "echo here", sync: false, background: true }, from(box, thereDir))) as Record<string, unknown>;
+    expect(run).toMatchObject({ ok: true, stdout: "here\n", machine: "This Mac" });
+    expect(run.job).toBeUndefined();
+  });
+
+  it("asks hosts to run a command at once, not in the queue their own checks share", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const invoke = box.invoke;
+    box.invoke = (async (command: string, args?: Record<string, unknown>) => {
+      if (command === "receipt_run_check" || command === "receipt_check_start") seen.push(args ?? {});
+      return invoke(command, args);
+    }) as typeof box.invoke;
+    try {
+      await runMachineOp("run", { machine: "Build Box", command: "true", sync: false }, from(mac, hereDir));
+      await runMachineOp("run", { machine: "Build Box", command: "true", sync: false, background: true }, from(mac, hereDir));
+    } finally {
+      box.invoke = invoke;
+    }
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    expect(seen.every((args) => args.lane === "machine")).toBe(true);
+  });
 });
