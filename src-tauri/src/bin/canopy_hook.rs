@@ -5475,11 +5475,14 @@ fn tool_defs() -> serde_json::Value {
 fn agent_spawn_tool_defs() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "name": "canopy_spawn_agent",
-        "description": "Delegate a bounded piece of this workspace's work to a new agent. The child starts with no conversation memory: `brief` must be complete. It always opens as a pane beside your own terminal — never a new tab — and never steals the user's focus. Canopy reserves its durable task identity before spawning, records this parent→child brief in the mesh, and limits delegation depth and live children. Pass `autoClose: true` for a one-shot task: the child is told to report through canopy_job_done and Canopy closes its pane when the job is done.",
+        "description": "Delegate a bounded piece of this workspace's work to a new agent — optionally on a different CLI and/or model by name (e.g. `agent: \"antigravity\", model: \"neon\"`, `agent: \"claude\", model: \"sonnet-5.5\"`, `agent: \"codex\", model: \"gpt-5.6-sol\"`, or combined `agent: \"antigravity neon\"`). The child starts with no conversation memory: `brief` must be complete. It always opens as a pane beside your own terminal — never a new tab — and never steals the user's focus. Canopy reserves its durable task identity before spawning, records this parent→child brief in the mesh, and limits delegation depth and live children. Pass `autoClose: true` for a one-shot task: the child is told to report through canopy_job_done and Canopy closes its pane when the job is done.",
         "inputSchema": { "type": "object", "properties": {
             "brief": { "type": "string", "description": "Complete task, relevant context/files, constraints, and what done looks like" },
             "title": { "type": "string", "description": "Short human-visible name for the child pane and task" },
-            "agent": { "type": "string", "description": "CLI id (codex, claude, …); omit to use Canopy's configured route" },
+            "agent": { "type": "string", "description": "CLI id or name (claude, Claude Code, agy, Antigravity, codex, opencode, omp, cursor, grok, kiro, aider, amp, or a custom CLI name), or a combined CLI + model phrase like \"antigravity neon\" or \"claude sonnet 5.5\"; omit to use Canopy's configured route (or infer from `model`)" },
+            "model": { "type": "string", "description": "Optional model id or friendly name for the child CLI (e.g. \"sonnet\", \"claude-sonnet-5-5\", \"opus\", \"neon\", \"gemini-4-neon-high\", \"gpt-5.6-sol\")" },
+            "effort": { "type": "string", "description": "Optional reasoning/thinking effort when supported by the CLI (e.g. \"low\", \"medium\", \"high\", \"xhigh\", \"max\")" },
+            "provider": { "type": "string", "description": "Optional provider for multi-provider CLIs such as opencode, omp, or aider (e.g. \"anthropic\", \"openai\", \"google\")" },
             "direction": { "type": "string", "enum": ["left", "right", "top", "bottom"], "description": "Which side of your terminal the child's pane opens on (default right)" },
             "autoClose": { "type": "boolean", "description": "One-shot: the child reports via canopy_job_done and its pane closes itself when done (default false)" }
         }, "required": ["brief"], "additionalProperties": false }
@@ -5893,6 +5896,9 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
                         "text": brief,
                         "title": args.get("title").and_then(|value| value.as_str()),
                         "agent": args.get("agent").and_then(|value| value.as_str()),
+                        "model": args.get("model").and_then(|value| value.as_str()),
+                        "effort": args.get("effort").and_then(|value| value.as_str()),
+                        "provider": args.get("provider").and_then(|value| value.as_str()),
                         "direction": args.get("direction").and_then(|value| value.as_str()),
                         "autoClose": args.get("autoClose").and_then(|value| value.as_bool()),
                     })
@@ -9220,6 +9226,10 @@ mod tests {
             serde_json::json!(["left", "right", "top", "bottom"]),
         );
         assert_eq!(props["autoClose"]["type"], "boolean");
+        assert_eq!(props["agent"]["type"], "string");
+        assert_eq!(props["model"]["type"], "string");
+        assert_eq!(props["effort"]["type"], "string");
+        assert_eq!(props["provider"]["type"], "string");
         let (action, detail) = describe_action(
             "canopy_spawn_agent",
             &serde_json::json!({ "brief": "Own the parser tests and report back" }),

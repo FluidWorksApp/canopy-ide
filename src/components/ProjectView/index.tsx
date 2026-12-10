@@ -239,6 +239,12 @@ import {
   type AgentSpawnPlacement,
 } from "../../agentSpawn";
 import {
+  LIVE_MODEL_LIST_CLIS,
+  parseCliModels,
+  resolveSpawnTarget,
+  type LiveModelEntry,
+} from "../../agentSpawnTarget";
+import {
   agentWorkspaceRoot,
   prLanded,
   reapDecision,
@@ -2133,9 +2139,16 @@ const ProjectViewBody = memo(function ProjectViewBody({
         runId: string;
         attemptId: string;
         cwd: string;
+        agent: string;
+        agentName: string;
+        model?: string;
+        effort?: string;
         ready?: Promise<void>;
       }
     >(),
+  );
+  const liveCliModelsCache = useRef(
+    new Map<string, { at: number; models: LiveModelEntry[] }>(),
   );
   useEffect(
     () => () => {
@@ -4191,8 +4204,36 @@ const ProjectViewBody = memo(function ProjectViewBody({
         );
       }
       const installed = await getInstalledForLaunch();
-      const cli = pickLaunchCli(a.agent, (bin) => Boolean(installed[bin]));
-      if (!cli) throw new Error(`Unknown agent "${a.agent}".`);
+      const hasBin = (bin: string) => Boolean(installed[bin]);
+      const spawnReq = {
+        agent: a.agent,
+        model: a.model,
+        effort: a.effort,
+        provider: a.provider,
+      };
+      let target = resolveSpawnTarget(spawnReq, hasBin);
+      // When a model was asked for on a CLI that can list its own account
+      // models (`agy models`, `opencode models`, `omp models --json`), refine
+      // the friendly name against that live catalogue (cached for 5 minutes).
+      if (target.options?.model && LIVE_MODEL_LIST_CLIS.has(target.cli.id)) {
+        const now = Date.now();
+        const cached = liveCliModelsCache.current.get(target.cli.id);
+        let liveModels =
+          cached && now - cached.at < 5 * 60_000 ? cached.models : undefined;
+        if (!liveModels) {
+          const stdout = await ipc.modelCatalog(target.cli.id, 0).catch(() => null);
+          liveModels = stdout ? parseCliModels(stdout) : [];
+          liveCliModelsCache.current.set(target.cli.id, {
+            at: now,
+            models: liveModels,
+          });
+        }
+        if (liveModels.length > 0) {
+          target = resolveSpawnTarget(spawnReq, hasBin, { liveModels });
+        }
+      }
+      const cli = target.cli;
+      const launchOptions = target.options;
       const fleet = await gateManagedLaunch(cli, installed);
       if (!fleet.allowed) throw new Error("Canopy's fleet gate refused this agent launch");
       // autoClose = the micro-task contract, reused whole: the env below
@@ -4201,7 +4242,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       // (wait for its turn to end, kill, forget, close the pane) applies.
       const oneShot = Boolean(a.autoClose);
       const seed = oneShot ? `${a.text} ${microTaskProtocol()}` : a.text;
-      const start = await startCommandParked(cli.id, seed, a.route);
+      const start = await startCommandParked(cli.id, seed, a.route, launchOptions);
       if (!start) throw new Error(`Agent CLI "${cli.id}" cannot be launched`);
       const component = [...project.components]
         .filter(
@@ -4229,10 +4270,16 @@ const ProjectViewBody = memo(function ProjectViewBody({
             parentPtyId: a.parentPtyId,
             depth: a.spawnDepth,
             placement,
+            ...(launchOptions?.model ? { model: launchOptions.model } : {}),
+            ...(launchOptions?.effort ? { effort: launchOptions.effort } : {}),
+            ...(launchOptions?.provider ? { provider: launchOptions.provider } : {}),
           },
         },
         route: {
           cli: cli.id,
+          ...(launchOptions?.provider ? { requestedProvider: launchOptions.provider } : {}),
+          ...(launchOptions?.model ? { requestedModel: launchOptions.model } : {}),
+          ...(launchOptions?.effort ? { requestedEffort: launchOptions.effort } : {}),
           profileId: fleet.route.profile,
           harnessVersion: "agent-spawn-v1",
           promptVersion: "agent-spawn-v1",
@@ -4252,13 +4299,16 @@ const ProjectViewBody = memo(function ProjectViewBody({
       const spawnEnv: [string, string][] = oneShot
         ? [...fleet.env, ["CANOPY_MICRO_TASK", "1"]]
         : fleet.env;
+      const paneTitle = launchOptions?.model
+        ? `${title} · ${cli.name} (${launchOptions.model})`
+        : `${title} · ${cli.name}`;
       // `activate` rides in the activate slot, nowhere else: it used to be
       // passed as the `run` flag with activate hard-coded true, which is why
       // a spawned child stole focus whatever the attention setting said.
       const id = addTerminal(
         a.route,
         start.command,
-        `${title} · ${cli.name}`,
+        paneTitle,
         cli.icon,
         false,
         spawnEnv,
@@ -4332,6 +4382,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
         runId: spawnedTask.runId,
         attemptId: spawnedTask.attemptId,
         cwd: a.route,
+        agent: cli.id,
+        agentName: cli.name,
+        ...(launchOptions?.model ? { model: launchOptions.model } : {}),
+        ...(launchOptions?.effort ? { effort: launchOptions.effort } : {}),
       });
       if (start.typePrompt) pendingTerminalPrompts.current.set(id, seed);
     },
@@ -15143,6 +15197,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
                           cwd: spawn.cwd,
                           runId: spawn.runId,
                           attemptId: spawn.attemptId,
+                          agent: spawn.agent,
+                          agentName: spawn.agentName,
+                          ...(spawn.model ? { model: spawn.model } : {}),
+                          ...(spawn.effort ? { effort: spawn.effort } : {}),
                         });
                       if (spawn) pendingAgentSpawnOps.current.delete(tab.id);
                     } catch (error) {

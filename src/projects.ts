@@ -1275,7 +1275,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     execution: {
       fields: [
         modelField(["google"]),
-        effortField(["low", "medium", "high"]),
+        effortField(["low", "medium", "high", "xhigh"]),
       ],
       launchArgs: (config) => [
         ...option("--model", config.model),

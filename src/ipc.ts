@@ -791,6 +791,9 @@ export interface AgentAction {
   spawnDepth?: number;
   brief?: string;
   agent?: string;
+  model?: string;
+  effort?: string;
+  provider?: string;
   placement?: "tab" | "split";
   relativeToPtyId?: number;
   direction?: "left" | "right" | "top" | "bottom";
