@@ -43,6 +43,7 @@ vi.mock("../previewAgent", () => ({
 vi.mock("../vibePreviewContext", () => ({ publishVibePreviewContext: vi.fn(), removeVibePreviewContext: vi.fn() }));
 vi.mock("../settings", () => ({
   getSettings: () => ({ previewCaptureMode: "viewport", previewChrome: true }),
+  subscribeSettings: () => () => {},
   updateSettings: vi.fn(),
 }));
 vi.mock("../ipc", () => ({ browserResult: mocks.browserResult, previewStart: vi.fn(() => new Promise(() => {})), previewStop: vi.fn() }));

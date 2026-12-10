@@ -5,10 +5,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BrowserContexts } from './browser-contexts.mjs';
+import { BrowserContexts, clearStaleProfileLock } from './browser-contexts.mjs';
 
 const makeContext = () => {
   const events = new EventEmitter();
@@ -131,4 +131,23 @@ test('cleans up a context whose launch finishes during shutdown and rejects futu
   await Promise.all([opening, closing]);
   await assert.rejects(contexts.contextFor('default'), /closed/);
   assert.equal(late.closes >= 1, true);
+});
+
+test('clearStaleProfileLock removes dead-PID SingletonLock files but preserves live-PID locks', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'browser-contexts-lock-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  // Live PID (this process): must never be removed.
+  await symlink(`some-host.local-${process.pid}`, join(dir, 'SingletonLock'));
+  assert.equal(await clearStaleProfileLock(dir), false);
+  await rm(join(dir, 'SingletonLock'));
+
+  // Dead PID (even with a different hostname, as happens after a macOS hostname change): must be cleaned.
+  await symlink('old-hostname.local-99999999', join(dir, 'SingletonLock'));
+  await writeFile(join(dir, 'SingletonSocket'), '');
+  await writeFile(join(dir, 'SingletonCookie'), '');
+  assert.equal(await clearStaleProfileLock(dir), true);
+  assert.equal(await exists(join(dir, 'SingletonLock')), false);
+  assert.equal(await exists(join(dir, 'SingletonSocket')), false);
+  assert.equal(await exists(join(dir, 'SingletonCookie')), false);
 });

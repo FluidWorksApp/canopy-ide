@@ -32,6 +32,7 @@ vi.mock("../vibePreviewContext", () => ({
 }));
 vi.mock("../settings", () => ({
   getSettings: () => ({ previewCaptureMode: "viewport" }),
+  subscribeSettings: () => () => {},
   updateSettings: vi.fn(),
 }));
 vi.mock("../ipc", () => ({}));

@@ -5262,6 +5262,13 @@ const MODEL_DONORS: &[(&str, &[&[&str]], bool)] = &[
     // `omp models --json` — omp's own refreshed catalogue, with one entry per
     // model and a `provider` field to filter on. ~0.8s, no tty needed.
     ("omp", &[&["models", "--json"]], false),
+    // CLIs that enumerate their own account-specific models without a PTY,
+    // used by canopy_spawn_agent to match friendly names (e.g. "neon", "sonnet 5.5").
+    ("agy", &[&["models"]], false),
+    ("opencode", &[&["models"]], false),
+    ("cursor", &[&["--list-models"]], false),
+    ("kiro", &[&["chat", "--list-models"]], false),
+    ("grok", &[&["models"]], false),
     // `aider --list-models <substr>` — LiteLLM's static registry, so it answers
     // for every vendor rather than only the ones the user holds a key for. It
     // exits with an uncaught OSError when stdin is not a terminal, and takes

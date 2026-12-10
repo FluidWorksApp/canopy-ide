@@ -831,6 +831,21 @@ export interface AgentCliCapabilities {
   routingModelFamily?: "anthropic" | "openai" | "google";
   /** Family whose launch-time menu may be refined from a donor catalogue. */
   refreshModelCatalog?: "anthropic" | "openai" | "google";
+  /** Primary model vendor owned by this single-vendor CLI, used to infer
+   *  the CLI when a caller delegates by bare model name (e.g. "sonnet 5.5"). */
+  modelProvider?: "anthropic" | "openai" | "google" | "xai";
+  /** True when the Rust host allowlists a non-PTY model-list command for this
+   *  CLI (`MODEL_DONORS`) so sub-agent spawning can refine names against live
+   *  account models. */
+  liveModelCatalog?: true;
+  /** Human-friendly CLI names/spellings accepted by `canopy_spawn_agent` in
+   *  addition to `id`, `name`, `bin`, and historical `aliases`. */
+  spawnNames?: readonly string[];
+  /** Verified shorthand model aliases accepted verbatim by `--model`. */
+  modelAliases?: readonly string[];
+  /** Model prefix prepended when stripping the CLI name leaves a bare version
+   *  (e.g. `"grok 4.7"` -> `"4.7"` -> `"grok-4.7"`). */
+  modelVersionPrefix?: string;
   /** Other instruction namespaces implied when this CLI is installed. */
   instructionCompanions?: readonly string[];
   conversationStore?: {
@@ -948,6 +963,19 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
       approvalInput: "keystroke",
       routingModelFamily: "anthropic",
       refreshModelCatalog: "anthropic",
+      modelProvider: "anthropic",
+      spawnNames: ["claude code", "claude-code", "claudecode", "anthropic"],
+      modelAliases: [
+        "default",
+        "fable",
+        "opus",
+        "sonnet",
+        "haiku",
+        "best",
+        "opusplan",
+        "sonnet[1m]",
+        "opus[1m]",
+      ],
       restoreRequiresHumanPrompt: true,
       usageLimitNote: {
         text: "Claude also caps some models individually each week; that limit isn't exposed locally",
@@ -1036,6 +1064,8 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
       planUsageRequiresSession: true,
       terminalMinimumContrast: 4.5,
       routingModelFamily: "openai",
+      modelProvider: "openai",
+      spawnNames: ["codex cli", "codex-cli", "openai codex", "openai"],
       conversationStore: { path: "~/.codex/sessions/**/rollout-*.jsonl", open: "session" },
     },
     structuredRunner: CODEX_RUNNER,
@@ -1131,7 +1161,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     bin: "amp",
     icon: "⚡",
     brandColor: "#f34e3f",
-    capabilities: { profiles: true, managedIntegration: true },
+    capabilities: { profiles: true, managedIntegration: true, spawnNames: ["ampcode"] },
     install: "npm install -g @ampcode/cli",
     // @sourcegraph/amp remains as the compatibility-package identity.
     pkgs: ["npm:@ampcode/cli", "npm:@sourcegraph/amp"],
@@ -1233,6 +1263,18 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     icon: "◇",
     capabilities: {
       managedIntegration: true,
+      modelProvider: "google",
+      liveModelCatalog: true,
+      spawnNames: [
+        "antigravity",
+        "anti-gravity",
+        "anti gravity",
+        "antigravity cli",
+        "antigravity-cli",
+        "google antigravity",
+        "gemini",
+      ],
+      modelVersionPrefix: "gemini",
       instructionCompanions: ["gemini"],
       conversationStore: {
         path: "~/.gemini/antigravity-cli/conversations/*.db",
@@ -1275,7 +1317,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     execution: {
       fields: [
         modelField(["google"]),
-        effortField(["low", "medium", "high"]),
+        effortField(["low", "medium", "high", "xhigh"]),
       ],
       launchArgs: (config) => [
         ...option("--model", config.model),
@@ -1291,6 +1333,8 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     capabilities: {
       profiles: true,
       managedIntegration: true,
+      liveModelCatalog: true,
+      spawnNames: ["open code", "open-code"],
       eventSessionLookup: true,
       conversationStore: { path: "~/.local/share/opencode/opencode.db", open: "session" },
     },
@@ -1365,6 +1409,8 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     icon: "π",
     capabilities: {
       managedIntegration: true,
+      liveModelCatalog: true,
+      spawnNames: ["oh-my-pi", "oh my pi", "ohmypi"],
       conversationStore: {
         path: "~/.omp/agent/sessions/**/*.jsonl",
         note: "Sub-agent transcripts are indexed under their parent.",
@@ -1433,6 +1479,8 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     brandColor: "#ffffff",
     capabilities: {
       managedIntegration: true,
+      liveModelCatalog: true,
+      spawnNames: ["cursor agent", "cursor-agent", "cursoragent"],
     },
     structuredRunner: CURSOR_RUNNER,
     acpRunner: CURSOR_ACP_RUNNER,
@@ -1474,6 +1522,10 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     brandColor: "#ffffff",
     capabilities: {
       managedIntegration: true,
+      modelProvider: "xai",
+      liveModelCatalog: true,
+      spawnNames: ["grok build", "grok-build"],
+      modelVersionPrefix: "grok",
     },
     modelSwitch: MODEL_SWITCH.grok,
     install: "curl -fsSL https://x.ai/cli/install.sh | bash",
@@ -1514,6 +1566,8 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     brandColor: "#9046FF",
     capabilities: {
       managedIntegration: true,
+      liveModelCatalog: true,
+      spawnNames: ["kiro cli", "kiro-cli"],
     },
     modelSwitch: MODEL_SWITCH.kiro,
     install: "curl -fsSL https://cli.kiro.dev/install | bash",

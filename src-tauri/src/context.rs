@@ -3559,6 +3559,9 @@ struct Action {
     /// `relativeToPtyId` from older sidecars arrive as unknown fields and are
     /// ignored.
     agent: Option<String>,
+    model: Option<String>,
+    effort: Option<String>,
+    provider: Option<String>,
     direction: Option<String>,
     /// spawn_agent: run the child as a one-shot task — it reports through
     /// canopy_job_done and Canopy closes its pane when the job is done.
@@ -4055,6 +4058,9 @@ async fn action(
                     "brief": body,
                     "title": act.title,
                     "agent": act.agent,
+                    "model": act.model,
+                    "effort": act.effort,
+                    "provider": act.provider,
                     "placement": "split",
                     "relativeToPtyId": parent.pty_id,
                     "direction": direction,
@@ -4104,10 +4110,21 @@ async fn action(
                     };
                     snaps.mesh.note_delivery(&record.id, &delivered);
                     snaps.mesh.mark_submitted(&record.id);
+                    let agent_label = match (
+                        data.get("agentName")
+                            .or_else(|| data.get("agent"))
+                            .and_then(|v| v.as_str()),
+                        data.get("model").and_then(|v| v.as_str()),
+                    ) {
+                        (Some(cli), Some(model)) => format!(" ({cli}, model {model})"),
+                        (Some(cli), None) => format!(" ({cli})"),
+                        (None, Some(model)) => format!(" (model {model})"),
+                        (None, None) => String::new(),
+                    };
                     (
                         StatusCode::OK,
                         format!(
-                            "Started child agent in terminal {child_id} as task {} (attempt {}). Opening brief recorded as mesh message {}.",
+                            "Started child agent{agent_label} in terminal {child_id} as task {} (attempt {}). Opening brief recorded as mesh message {}.",
                             data.get("runId").and_then(|v| v.as_str()).unwrap_or("unknown"),
                             data.get("attemptId").and_then(|v| v.as_str()).unwrap_or("unknown"),
                             record.id,
