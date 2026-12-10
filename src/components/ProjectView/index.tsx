@@ -21,6 +21,10 @@ import { resolveProjectMachineLaunch } from "./placement";
 import { publishAwarenessRoster } from "../../awareness/roster";
 import {
   decideAttachedTabActivation,
+  handleActiveTabTransition,
+  nextActiveTabAfterClose,
+  pruneClosedTabOpener,
+  recordTabOpener,
   shouldActivateAgentAction,
 } from "../../tabActivation";
 import {
@@ -1627,6 +1631,31 @@ const ProjectViewBody = memo(function ProjectViewBody({
     },
     [project.id],
   );
+  const tabOpenersRef = useRef(new Map<string, string>());
+  const prevActiveTabIdRef = useRef<string | null>(null);
+  const prevVisibleTabIdsRef = useRef<Set<string>>(new Set());
+  const suppressNextNewTabOpenerRef = useRef(false);
+  const activateOpenedTab = useCallback((id: string) => {
+    recordTabOpener(tabOpenersRef.current, id, activeTabIdRef.current);
+    setActiveTabId(id);
+  }, []);
+  useEffect(() => {
+    const currentIds = new Set(visibleTabs.map((t) => t.id));
+    const prevActive = prevActiveTabIdRef.current;
+    const suppressNew = suppressNextNewTabOpenerRef.current;
+    suppressNextNewTabOpenerRef.current = false;
+    if (prevActive && activeTabId && prevActive !== activeTabId) {
+      handleActiveTabTransition(
+        tabOpenersRef.current,
+        prevActive,
+        activeTabId,
+        currentIds.has(prevActive),
+        !suppressNew && !prevVisibleTabIdsRef.current.has(activeTabId),
+      );
+    }
+    prevActiveTabIdRef.current = activeTabId;
+    prevVisibleTabIdsRef.current = currentIds;
+  }, [activeTabId, visibleTabs]);
   /** Committed activity, newest first. This is session memory rather than a
    *  workspace preference: after a restart there is no honest "previous tab"
    *  until the user has moved between two of them. */
@@ -2511,6 +2540,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         visible: visibleRef.current,
       });
       if (d.recovered && decision.markFallback) activatedRecoveredTerminalRef.current = true;
+      if (d.recovered && decision.activate) suppressNextNewTabOpenerRef.current = true;
       if (d.recovered) reconnectDiagnostic("tab-attached");
       attachTerminal(
         d.ptyId,
@@ -2618,13 +2648,13 @@ const ProjectViewBody = memo(function ProjectViewBody({
         t.type === "pr" && t.repo === repo && t.pr.number === pr.number,
     );
     if (existing) {
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs((prev) => [...prev, { id, type: "pr", repo, pr }]);
     setActiveTabId(id);
-  }, []);
+  }, [activateOpenedTab]);
 
   /** Open a PR we only know the number of — what a research entry's links
    *  carry. Native tab when the PR is still open (the list the watcher already
@@ -2762,27 +2792,27 @@ const ProjectViewBody = memo(function ProjectViewBody({
       (t): t is ChatSubTab => t.type === "chat" && !t.accountConversation && t.peer === peer,
     );
     if (existing) {
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs((prev) => [...prev, { id, type: "chat", peer, name }]);
     setActiveTabId(id);
-  }, []);
+  }, [activateOpenedTab]);
 
   const openAccountChat = useCallback((conversation: AccountConversation) => {
     const existing = tabsRef.current.find(t => t.type === "chat" && t.accountConversation?.teamId === conversation.teamId && t.accountConversation?.userId === conversation.userId && t.peer === conversation.peer);
     if (existing) {
       // A message link into an open conversation: carry the message to focus.
       if (conversation.focusMessage) setTabs(prev => prev.map(t => t.id === existing.id && t.type === "chat" && t.accountConversation ? {...t, accountConversation:{...t.accountConversation, focusMessage:conversation.focusMessage}} : t));
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs(prev => [...prev, {id, type:"chat", peer:conversation.peer, name:conversation.name, accountConversation:conversation}]);
     setActiveTabId(id);
     dismissPeekRef.current();
-  }, []);
+  }, [activateOpenedTab]);
 
   // ---- live editing ----
   // Owner-side sessions this project started, keyed by path. Outside React
@@ -3802,14 +3832,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (existing) {
         // The audit's copy is fresher (dirty counts move); take it.
         patchTabRaw(existing.id, { branch } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "branch", repo, branch }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Open a commit as its own tab, reusing one already open for it. */
@@ -3822,14 +3852,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
         (t): t is CommitSubTab => t.type === "commit" && t.hash === commit.hash,
       );
       if (existing) {
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "commit", repo, ...commit }]);
       setActiveTabId(id);
     },
-    [],
+    [activateOpenedTab],
   );
 
   /** Open an agent's workspace as its own tab — the files it changed, its
@@ -3862,7 +3892,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           digest: p.digest,
           ptyId: p.ptyId,
         } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       let repo: string | null = null;
@@ -3896,7 +3926,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       ]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Open the completed-tasks tab, or focus it if it's already up. Only ever
@@ -3909,28 +3939,28 @@ const ProjectViewBody = memo(function ProjectViewBody({
         // Already open: hand it the run anyway, so a click from the panel lands
         // on that row instead of wherever the tab was last left.
         if (focus) patchTabRaw(existing.id, { focus } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "task-history", focus }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** One workflow control room per project. Definitions, live runs and human
-   * decisions share the page because they are three views of the same route. */
+   *  decisions share the page because they are three views of the same route. */
   const openWorkflows = useCallback(() => {
     const existing = tabsRef.current.find((tab) => tab.type === "workflows");
     if (existing) {
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs((previous) => [...previous, { id, type: "workflows" }]);
     setActiveTabId(id);
-  }, []);
+  }, [activateOpenedTab]);
 
   /** Open the agent-instructions tab, focused on one file when a panel row
    *  asked for it. One per project, like the history tab. */
@@ -3939,14 +3969,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
       const existing = tabsRef.current.find((t) => t.type === "instructions");
       if (existing) {
         if (focus) patchTabRaw(existing.id, { focus } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "instructions", focus }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   // "Edit rule" / "Open rules" from anywhere outside this view (a card, a
@@ -3977,24 +4007,24 @@ const ProjectViewBody = memo(function ProjectViewBody({
   const openAgentsPage = useCallback(() => {
     const existing = tabsRef.current.find((t) => t.type === "agents");
     if (existing) {
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs((prev) => [...prev, { id, type: "agents" }]);
     setActiveTabId(id);
-  }, []);
+  }, [activateOpenedTab]);
 
   const openCollectionPage = useCallback((type: "research-list" | "notes-list" | "prs-list" | "issues-list") => {
     const existing = tabsRef.current.find((t) => t.type === type);
     if (existing) {
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs((prev) => [...prev, { id, type }]);
     setActiveTabId(id);
-  }, []);
+  }, [activateOpenedTab]);
 
   /** Open one MCP server as its own tab, reusing the one already open for it.
    *  Identity is the server key — the same server reached through two CLIs is
@@ -4007,14 +4037,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (existing) {
         // The panel's copy is the fresher read of the configs.
         patchTabRaw(existing.id, { server } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "mcp", server }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Open one advisory file claim as its own tab. Keyed on the claim id, not
@@ -4028,14 +4058,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (existing) {
         // The list's copy is the fresher read of the same row.
         patchTabRaw(existing.id, { claim } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "claim", claimId: claim.id, claim }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Open an issue as its own tab, reusing one already open for it. */
@@ -4054,7 +4084,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           ticket,
           repo: requestedRepo ?? existing.repo,
         } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
@@ -4075,7 +4105,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         },
       );
     },
-    [patchTabRaw, ticketRepo],
+    [activateOpenedTab, patchTabRaw, ticketRepo],
   );
 
   /** Open a research entry as a tab. One tab per entry: the view re-reads the
@@ -4091,14 +4121,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
         if (title && title !== existing.title) {
           patchTabRaw(existing.id, { title } as Partial<SubTab>);
         }
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "research", researchId, title }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Open a note as a tab. Same shape as openResearch: the tab holds the id
@@ -4112,14 +4142,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
         if (title && title !== existing.title) {
           patchTabRaw(existing.id, { title } as Partial<SubTab>);
         }
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "note", noteId, title }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Hand ticket context to an agent terminal that is already running. */
@@ -7690,6 +7720,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
         return next;
       });
     }
+    const openersSnapshot = new Map(tabOpenersRef.current);
+    pruneClosedTabOpener(tabOpenersRef.current, id);
     setTabs((prev) => {
       const closing = prev.find((t) => t.id === id);
       if (
@@ -7745,17 +7777,21 @@ const ProjectViewBody = memo(function ProjectViewBody({
         );
       setActiveTabId((active) => {
         if (active !== id) return active;
-        if (nextGroupActive && next.some((t) => t.id === nextGroupActive))
-          return nextGroupActive;
-        if (next.length === 0) return null;
-        // Land on the neighbour that took the closed tab's place (the tab to
-        // its right), or the new last one when the last tab was closed — so
-        // closing left-to-right stays predictable instead of jumping away.
-        return next[Math.min(closingIndex, next.length - 1)].id;
+        const picked = nextActiveTabAfterClose({
+          closingId: id,
+          closingIndex,
+          remainingIds: next.map((t) => t.id),
+          nextGroupActive,
+          openers: openersSnapshot,
+        });
+        if (picked) {
+          rememberActiveTab(project.id, picked, terminalMemoryScopeRef.current);
+        }
+        return picked;
       });
       return next;
     });
-  }, [dropPendingAgentTab]);
+  }, [dropPendingAgentTab, project.id]);
 
   const finalizePendingAgentClose = useCallback(
     (closeId: string) => {
@@ -7909,15 +7945,20 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (tabIds.includes(activeTabIdRef.current ?? "")) {
         const remaining = tabsRef.current.filter((tab) => !hidden.has(tab.id));
         const firstIndex = tabsRef.current.findIndex((tab) => tab.id === tabIds[0]);
-        setActiveTabId(
-          remaining.length === 0
-            ? null
-            : remaining[Math.min(Math.max(firstIndex, 0), remaining.length - 1)].id,
-        );
+        const picked = nextActiveTabAfterClose({
+          closingId: activeTabIdRef.current as string,
+          closingIndex: firstIndex,
+          remainingIds: remaining.map((tab) => tab.id),
+          openers: tabOpenersRef.current,
+        });
+        setActiveTabId(picked);
+        if (picked) {
+          rememberActiveTab(project.id, picked, terminalMemoryScopeRef.current);
+        }
       }
       return true;
     },
-    [commitPendingAgentCloses, finalizePendingAgentClose],
+    [commitPendingAgentCloses, finalizePendingAgentClose, project.id],
   );
 
   const restorePendingAgentClose = useCallback(
@@ -8514,7 +8555,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             ? { view: "diff" as const, diffOriginal }
             : {}),
         });
-        if (opts?.activate !== false) setActiveTabId(existing.id);
+        if (opts?.activate !== false) activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
