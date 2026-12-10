@@ -9,6 +9,7 @@ import { Button } from "./ui";
 import { closedKey, THIS_MAC_ENV } from "../environments/allWorkspaceTabs";
 import { localTabReconnect, remoteTabReconnect, type ReconnectResult } from "../environments/remoteReconnect";
 import type { ForeignSession } from "../environments/allProjects";
+import { rememberedVisitingTab, rememberVisitingTab } from "../tabActivation";
 
 type Reconnect = (env: string, sessionId: number) => Promise<ReconnectResult>;
 
@@ -24,6 +25,7 @@ interface Attached {
 }
 
 export function AllWorkspacesView({
+  projectKey,
   name,
   machines,
   here,
@@ -32,6 +34,8 @@ export function AllWorkspacesView({
   onWake,
   reconnect = defaultReconnect,
 }: {
+  /** Stable identifier for remembering the active tab across remounts/switches. */
+  projectKey?: string;
   name: string;
   machines: string[];
   /** The machine this window runs on ("This Mac", or a workspace's name). */
@@ -42,9 +46,14 @@ export function AllWorkspacesView({
   onWake?: () => void;
   reconnect?: Reconnect;
 }) {
+  const persistKey = projectKey ?? name;
   const [attached, setAttached] = useState<Attached[]>([]);
   const [failed, setFailed] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(() => rememberedVisitingTab(persistKey));
+  const selectTab = (key: string) => {
+    setSelected(key);
+    rememberVisitingTab(persistKey, key);
+  };
   const joining = useRef(new Set<string>());
   const closed = useRef(new Set<string>());
   const attachedRef = useRef(attached);
@@ -106,7 +115,7 @@ export function AllWorkspacesView({
               role="tab"
               aria-selected={a.key === current?.key}
               className={`all-workspaces-tab${a.key === current?.key ? " active" : ""}`}
-              onClick={() => setSelected(a.key)}
+              onClick={() => selectTab(a.key)}
             >
               <span>{a.title}</span>
               <span className="project-tab-machine">{a.machineName}</span>

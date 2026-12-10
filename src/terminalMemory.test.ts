@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  rememberActiveTab,
   rememberTerminals,
   rememberedTerminalState,
   rememberedTerminals,
@@ -48,6 +49,34 @@ describe("terminal memory", () => {
       ],
       terminalGroups: { g1: group },
     });
+  });
+
+  it("remembers and preserves activeTabId across snapshots", () => {
+    rememberTerminals(
+      "p1",
+      [
+        { cwd: "/repo", title: "One", tabId: "t1" },
+        { cwd: "/repo", title: "Two", tabId: "t2" },
+      ],
+      {},
+      "local",
+      "t2",
+    );
+    expect(rememberedTerminalState("p1").activeTabId).toBe("t2");
+    // A subsequent snapshot that omits activeTabId preserves the remembered choice.
+    rememberTerminals(
+      "p1",
+      [
+        { cwd: "/repo", title: "One", tabId: "t1" },
+        { cwd: "/repo", title: "Two", tabId: "t2" },
+      ],
+      {},
+      "local",
+    );
+    expect(rememberedTerminalState("p1").activeTabId).toBe("t2");
+    rememberActiveTab("p1", "t1");
+    expect(rememberedTerminalState("p1").activeTabId).toBe("t1");
+    expect(rememberedTerminalState("p1").terminals.map((t) => t.tabId)).toEqual(["t1", "t2"]);
   });
 
   it("does not offer rows written from another machine's terminals", () => {

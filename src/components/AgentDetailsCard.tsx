@@ -37,6 +37,7 @@ import { requestTasksFor, subscribeRequestTasks } from "../requestTasks";
 import { WaitingOnYou } from "./WaitingOnYou";
 import { openAsksFor, subscribeAsks } from "../waitingOnYou";
 import { AgentIcon, GitBranchIcon, TasksIcon } from "./icons";
+import type { LineageThread } from "../agentHierarchy";
 import type { Life } from "../../shared/agentLife";
 
 const COLLAPSED_KEY = "canopy:agentCard:collapsed";
@@ -259,17 +260,79 @@ function ChecksBadge({ pr }: { pr: ipc.PrInfo }) {
   );
 }
 
-/** The agent's sub-agents, as T3 Code's "Lineage": the ones running now with
- *  their age, and the finished ones behind a row that opens. This is the list
- *  Claude Code draws as a block of text inside the terminal ("8 agents"); here
- *  it stays small and out of the way. */
-function Lineage({ subagents }: { subagents: readonly ipc.SubagentRun[] }) {
+/** The agent's sub-agents and spawned child threads, as T3 Code's "Lineage":
+ *  live spawned threads (clickable to switch directly between parent and child
+ *  threads) and running CLI sub-agents on top, with finished ones collapsed
+ *  under "Previous agents". */
+function Lineage({
+  subagents,
+  threads = [],
+  onSelectThread,
+}: {
+  subagents: readonly ipc.SubagentRun[];
+  threads?: readonly LineageThread[];
+  onSelectThread?: (tabId: string) => void;
+}) {
   const [showPrevious, setShowPrevious] = useState(false);
   const running = subagents.filter((s) => s.status === "running");
   const previous = subagents.filter((s) => s.status !== "running");
-  const failed = previous.filter((s) => s.status === "failed").length;
-  const now = useNow(running.length > 0);
+  const liveThreads = threads.filter(
+    (t) => t.isRoot || t.status === "running" || t.status === "idle",
+  );
+  const previousThreads = threads.filter(
+    (t) => !t.isRoot && (t.status === "done" || t.status === "failed"),
+  );
+  const runningThreadCount = threads.filter(
+    (t) => !t.isRoot && t.status === "running",
+  ).length;
+  const totalRunning = running.length + runningThreadCount;
+  const totalPrevious = previous.length + previousThreads.length;
+  const failed =
+    previous.filter((s) => s.status === "failed").length +
+    previousThreads.filter((t) => t.status === "failed").length;
+  const now = useNow(totalRunning > 0);
   const [openId, setOpenId] = useState<string | null>(null);
+  const threadRow = (t: LineageThread) => {
+    const elapsed =
+      !t.isRoot && t.status === "running" && t.startedAt != null
+        ? Math.max(0, Math.floor(now / 1000) - t.startedAt)
+        : null;
+    const label = t.subtitle ? `${t.title} · ${t.subtitle}` : t.title;
+    return (
+      <li
+        key={`thread:${t.tabId}`}
+        className={`agent-card-sub agent-card-sub-${t.status}${t.active ? " agent-card-sub-active" : ""}`}
+        style={
+          t.depth > 0
+            ? { paddingLeft: `${8 + Math.min(t.depth, 3) * 12}px` }
+            : undefined
+        }
+      >
+        <button
+          type="button"
+          className="agent-card-sub-btn"
+          title={label}
+          aria-current={t.active ? "true" : undefined}
+          onClick={() => onSelectThread?.(t.tabId)}
+        >
+          <span className="agent-card-sub-dot" aria-hidden="true" />
+          <span className="agent-card-sub-name">{t.title}</span>
+          {t.isRoot ? (
+            <span className="agent-card-dim agent-card-sub-meta">Parent</span>
+          ) : t.subtitle ? (
+            <span className="agent-card-dim agent-card-sub-meta">
+              {t.subtitle}
+            </span>
+          ) : null}
+          {elapsed != null && (
+            <span className="agent-card-dim agent-card-sub-age">
+              {fmtSpan(elapsed)}
+            </span>
+          )}
+        </button>
+      </li>
+    );
+  };
   const row = (s: ipc.SubagentRun) => {
     const span = subagentSpan(s, now);
     const open = openId === s.id;
@@ -312,13 +375,16 @@ function Lineage({ subagents }: { subagents: readonly ipc.SubagentRun[] }) {
     <div className="agent-card-lineage">
       <div className="agent-card-lineage-head">
         <span>
-          Lineage{running.length > 0 ? ` · ${running.length} running` : ""}
+          Lineage{totalRunning > 0 ? ` · ${totalRunning} running` : ""}
         </span>
       </div>
-      {running.length > 0 && (
-        <ul className="agent-card-subs">{running.map(row)}</ul>
+      {(liveThreads.length > 0 || running.length > 0) && (
+        <ul className="agent-card-subs">
+          {liveThreads.map(threadRow)}
+          {running.map(row)}
+        </ul>
       )}
-      {previous.length > 0 && (
+      {totalPrevious > 0 && (
         <button
           type="button"
           className="agent-card-row agent-card-btn"
@@ -330,12 +396,13 @@ function Lineage({ subagents }: { subagents: readonly ipc.SubagentRun[] }) {
           {failed > 0 && (
             <span className="agent-card-del">{failed} failed</span>
           )}
-          <span className="agent-card-dim">{previous.length}</span>
+          <span className="agent-card-dim">{totalPrevious}</span>
           <span aria-hidden="true">{showPrevious ? "▾" : "▸"}</span>
         </button>
       )}
       {showPrevious && (
         <ul className="agent-card-subs">
+          {previousThreads.map(threadRow)}
           {previous.slice(0, MAX_PREVIOUS).map(row)}
         </ul>
       )}
@@ -381,6 +448,10 @@ interface AgentDetailsCardProps {
   ) => Promise<{ delivered: boolean; note: string }> | void;
   /** Say why a send failed. */
   onNotice?: (message: string) => void;
+  /** Spawned parent/child agent threads in this thread's lineage. */
+  lineageThreads?: readonly LineageThread[];
+  /** Switch the main terminal view to another thread in this lineage. */
+  onSelectLineageThread?: (tabId: string) => void;
 }
 
 /** Ports are read every ten seconds or so; a stopped server's row can outlive
@@ -406,6 +477,8 @@ export function AgentDetailsCard({
   onSendToAgent,
   onNotice,
   machine: remoteMachine,
+  lineageThreads,
+  onSelectLineageThread,
 }: AgentDetailsCardProps) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [docked, setDocked] = useState(readDocked);
@@ -1316,8 +1389,12 @@ export function AgentDetailsCard({
       </div>
 
       <div className="agent-card-section">
-      {subagents.length > 0 ? (
-        <Lineage subagents={subagents} />
+      {subagents.length > 0 || (lineageThreads && lineageThreads.length > 0) ? (
+        <Lineage
+          subagents={subagents}
+          threads={lineageThreads}
+          onSelectThread={onSelectLineageThread}
+        />
       ) : (
         helpers > 0 && (
           <div className="agent-card-row">

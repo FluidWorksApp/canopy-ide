@@ -794,7 +794,7 @@ export interface AgentAction {
   model?: string;
   effort?: string;
   provider?: string;
-  placement?: "tab" | "split";
+  placement?: "tab" | "split" | "hidden";
   relativeToPtyId?: number;
   direction?: "left" | "right" | "top" | "bottom";
   /** spawn_agent: the child is a one-shot task — micro-task harness, pane

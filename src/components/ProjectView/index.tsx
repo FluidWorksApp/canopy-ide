@@ -20,6 +20,20 @@ import type { DisplayTarget, Preference, Target } from "../../placement/types";
 import { resolveProjectMachineLaunch } from "./placement";
 import { publishAwarenessRoster } from "../../awareness/roster";
 import {
+  decideAttachedTabActivation,
+  handleActiveTabTransition,
+  nextActiveTabAfterClose,
+  pruneClosedTabOpener,
+  recordTabOpener,
+  shouldActivateAgentAction,
+} from "../../tabActivation";
+import {
+  buildLineageThreads,
+  hiddenChildRootTabId,
+  isHiddenLineageTab,
+  type LineageThreadStatus,
+} from "../../agentHierarchy";
+import {
   hostLiveTerminals,
   recoveredIdentity,
   rememberedLiveTerminal,
@@ -633,6 +647,7 @@ import {
 import { pinnedDocuments, pinsToRestore, rememberPinnedTabs, rememberedPinnedTabs } from "../../pinnedTabs";
 import {
   forgetTerminals,
+  rememberActiveTab,
   rememberTerminals,
   rememberedTerminalState,
   terminalResumeCards,
@@ -1610,6 +1625,43 @@ const ProjectViewBody = memo(function ProjectViewBody({
   const activeTabIdRef = useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
   const activatedRecoveredTerminalRef = useRef(false);
+  const rememberedActiveTabIdRef = useRef<string | null>(
+    terminalRecoveryMemory.activeTabId ?? null,
+  );
+  const userSelectedTabRef = useRef(false);
+  const selectUserTab = useCallback(
+    (id: string) => {
+      userSelectedTabRef.current = true;
+      setActiveTabId(id);
+      rememberActiveTab(project.id, id, terminalMemoryScopeRef.current);
+    },
+    [project.id],
+  );
+  const tabOpenersRef = useRef(new Map<string, string>());
+  const prevActiveTabIdRef = useRef<string | null>(null);
+  const prevVisibleTabIdsRef = useRef<Set<string>>(new Set());
+  const suppressNextNewTabOpenerRef = useRef(false);
+  const activateOpenedTab = useCallback((id: string) => {
+    recordTabOpener(tabOpenersRef.current, id, activeTabIdRef.current);
+    setActiveTabId(id);
+  }, []);
+  useEffect(() => {
+    const currentIds = new Set(visibleTabs.map((t) => t.id));
+    const prevActive = prevActiveTabIdRef.current;
+    const suppressNew = suppressNextNewTabOpenerRef.current;
+    suppressNextNewTabOpenerRef.current = false;
+    if (prevActive && activeTabId && prevActive !== activeTabId) {
+      handleActiveTabTransition(
+        tabOpenersRef.current,
+        prevActive,
+        activeTabId,
+        currentIds.has(prevActive),
+        !suppressNew && !prevVisibleTabIdsRef.current.has(activeTabId),
+      );
+    }
+    prevActiveTabIdRef.current = activeTabId;
+    prevVisibleTabIdsRef.current = currentIds;
+  }, [activeTabId, visibleTabs]);
   /** Committed activity, newest first. This is session memory rather than a
    *  workspace preference: after a restart there is no honest "previous tab"
    *  until the user has moved between two of them. */
@@ -2469,21 +2521,39 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (saved?.tabId) expectedRecoveredTabs.current.add(saved.tabId);
     }
     return terminalAttachmentQueue.subscribe(project.id, (d) => {
-      // Recovery must not replace a user's existing selection, but a fresh or
-      // remounted view has no selection to protect. Activate one recovered tab
-      // so its viewer actually resumes instead of leaving every live stream
-      // mounted behind the empty launcher.
-      const activate =
-        d.activate !== false ||
-        (d.recovered && !activatedRecoveredTerminalRef.current);
-      if (d.recovered && activate) activatedRecoveredTerminalRef.current = true;
+      // Recovery must not replace a user's existing selection, and when
+      // remounting after a workspace/project switch it restores the exact
+      // remembered active tab once it attaches instead of jumping to tab 0.
+      const saved = thisInstanceRef.current
+        ? rememberedLiveTerminal(terminalRecoveryMemory, d, thisInstanceRef.current)
+        : undefined;
+      const existingTab = tabsRef.current.find(
+        (t): t is TermSubTab => t.type === "terminal" && t.attachId === d.ptyId,
+      );
+      const resolvedTabId =
+        existingTab?.id ??
+        (saved?.tabId && !tabsRef.current.some((tab) => tab.id === saved.tabId)
+          ? saved.tabId
+          : "");
+      const decision = decideAttachedTabActivation({
+        requestedActivate: d.activate !== false,
+        recovered: Boolean(d.recovered),
+        tabId: resolvedTabId,
+        currentActiveTabId: activeTabIdRef.current,
+        rememberedActiveTabId: rememberedActiveTabIdRef.current,
+        userSelectedTab: userSelectedTabRef.current,
+        activatedFallback: activatedRecoveredTerminalRef.current,
+        visible: visibleRef.current,
+      });
+      if (d.recovered && decision.markFallback) activatedRecoveredTerminalRef.current = true;
+      if (d.recovered && decision.activate) suppressNextNewTabOpenerRef.current = true;
       if (d.recovered) reconnectDiagnostic("tab-attached");
       attachTerminal(
         d.ptyId,
         d.cwd,
         d.title,
         d.killOnClose ? "⌨" : "📱",
-        activate,
+        decision.activate,
         d.killOnClose === true,
         d.name,
         d,
@@ -2542,7 +2612,13 @@ const ProjectViewBody = memo(function ProjectViewBody({
       const focusedGroup = fresh.find(([, group]) =>
         leafIds(group.root).includes(activeTabIdRef.current ?? ""),
       );
-      if (focusedGroup) setActiveTabId(focusedGroup[1].activeTabId);
+      if (
+        focusedGroup &&
+        !userSelectedTabRef.current &&
+        activeTabIdRef.current !== rememberedActiveTabIdRef.current
+      ) {
+        setActiveTabId(focusedGroup[1].activeTabId);
+      }
       return; // Persist after both group and pane membership have committed.
     }
     const attached = [...expectedRecoveredTabs.current].every(id => recoveredTabIds.current.has(id));
@@ -2578,13 +2654,13 @@ const ProjectViewBody = memo(function ProjectViewBody({
         t.type === "pr" && t.repo === repo && t.pr.number === pr.number,
     );
     if (existing) {
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs((prev) => [...prev, { id, type: "pr", repo, pr }]);
     setActiveTabId(id);
-  }, []);
+  }, [activateOpenedTab]);
 
   /** Open a PR we only know the number of — what a research entry's links
    *  carry. Native tab when the PR is still open (the list the watcher already
@@ -2722,27 +2798,27 @@ const ProjectViewBody = memo(function ProjectViewBody({
       (t): t is ChatSubTab => t.type === "chat" && !t.accountConversation && t.peer === peer,
     );
     if (existing) {
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs((prev) => [...prev, { id, type: "chat", peer, name }]);
     setActiveTabId(id);
-  }, []);
+  }, [activateOpenedTab]);
 
   const openAccountChat = useCallback((conversation: AccountConversation) => {
     const existing = tabsRef.current.find(t => t.type === "chat" && t.accountConversation?.teamId === conversation.teamId && t.accountConversation?.userId === conversation.userId && t.peer === conversation.peer);
     if (existing) {
       // A message link into an open conversation: carry the message to focus.
       if (conversation.focusMessage) setTabs(prev => prev.map(t => t.id === existing.id && t.type === "chat" && t.accountConversation ? {...t, accountConversation:{...t.accountConversation, focusMessage:conversation.focusMessage}} : t));
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs(prev => [...prev, {id, type:"chat", peer:conversation.peer, name:conversation.name, accountConversation:conversation}]);
     setActiveTabId(id);
     dismissPeekRef.current();
-  }, []);
+  }, [activateOpenedTab]);
 
   // ---- live editing ----
   // Owner-side sessions this project started, keyed by path. Outside React
@@ -2890,7 +2966,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
   // A guest session appears only when the owner answers our `open` with a
   // snapshot, so the tab is opened from the manager's state rather than at the
   // moment we accept — there is nothing to show until the text arrives.
+  // Guarded on `visible` so a guest session only opens in the active project
+  // instead of stealing the active tab in every backgrounded project.
   useEffect(() => {
+    if (!visible) return;
     const open = tabsRef.current.filter(
       (t): t is CollabSubTab => t.type === "collab",
     );
@@ -2904,7 +2983,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       setActiveTabId(id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [relay.collabTick]);
+  }, [relay.collabTick, visible]);
 
   // A teammate shared their whole project: open one browser for it in the
   // project that's in front (guarding on `visible` keeps it from opening a
@@ -3225,8 +3304,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
         profile: t.profile,
         ...(t.pinned ? { pinned: true } : {}),
       }));
-    rememberTerminals(project.id, open, terminalGroups, terminalMemoryScope);
-  }, [tabs, terminalGroups, project.id, events, thisInstance, terminalMemoryScope]);
+    rememberTerminals(
+      project.id,
+      open,
+      terminalGroups,
+      terminalMemoryScope,
+      activeTabId,
+    );
+  }, [tabs, terminalGroups, activeTabId, project.id, events, thisInstance, terminalMemoryScope]);
 
   const [remembered, setRemembered] = useState<RememberedTerminal[]>([]);
   const [rememberedLayouts, setRememberedLayouts] = useState<
@@ -3753,14 +3838,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (existing) {
         // The audit's copy is fresher (dirty counts move); take it.
         patchTabRaw(existing.id, { branch } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "branch", repo, branch }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Open a commit as its own tab, reusing one already open for it. */
@@ -3773,14 +3858,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
         (t): t is CommitSubTab => t.type === "commit" && t.hash === commit.hash,
       );
       if (existing) {
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "commit", repo, ...commit }]);
       setActiveTabId(id);
     },
-    [],
+    [activateOpenedTab],
   );
 
   /** Open an agent's workspace as its own tab — the files it changed, its
@@ -3813,7 +3898,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           digest: p.digest,
           ptyId: p.ptyId,
         } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       let repo: string | null = null;
@@ -3847,7 +3932,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       ]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Open the completed-tasks tab, or focus it if it's already up. Only ever
@@ -3860,28 +3945,28 @@ const ProjectViewBody = memo(function ProjectViewBody({
         // Already open: hand it the run anyway, so a click from the panel lands
         // on that row instead of wherever the tab was last left.
         if (focus) patchTabRaw(existing.id, { focus } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "task-history", focus }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** One workflow control room per project. Definitions, live runs and human
-   * decisions share the page because they are three views of the same route. */
+   *  decisions share the page because they are three views of the same route. */
   const openWorkflows = useCallback(() => {
     const existing = tabsRef.current.find((tab) => tab.type === "workflows");
     if (existing) {
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs((previous) => [...previous, { id, type: "workflows" }]);
     setActiveTabId(id);
-  }, []);
+  }, [activateOpenedTab]);
 
   /** Open the agent-instructions tab, focused on one file when a panel row
    *  asked for it. One per project, like the history tab. */
@@ -3890,14 +3975,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
       const existing = tabsRef.current.find((t) => t.type === "instructions");
       if (existing) {
         if (focus) patchTabRaw(existing.id, { focus } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "instructions", focus }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   // "Edit rule" / "Open rules" from anywhere outside this view (a card, a
@@ -3928,24 +4013,24 @@ const ProjectViewBody = memo(function ProjectViewBody({
   const openAgentsPage = useCallback(() => {
     const existing = tabsRef.current.find((t) => t.type === "agents");
     if (existing) {
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs((prev) => [...prev, { id, type: "agents" }]);
     setActiveTabId(id);
-  }, []);
+  }, [activateOpenedTab]);
 
   const openCollectionPage = useCallback((type: "research-list" | "notes-list" | "prs-list" | "issues-list") => {
     const existing = tabsRef.current.find((t) => t.type === type);
     if (existing) {
-      setActiveTabId(existing.id);
+      activateOpenedTab(existing.id);
       return;
     }
     const id = tabId();
     setTabs((prev) => [...prev, { id, type }]);
     setActiveTabId(id);
-  }, []);
+  }, [activateOpenedTab]);
 
   /** Open one MCP server as its own tab, reusing the one already open for it.
    *  Identity is the server key — the same server reached through two CLIs is
@@ -3958,14 +4043,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (existing) {
         // The panel's copy is the fresher read of the configs.
         patchTabRaw(existing.id, { server } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "mcp", server }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Open one advisory file claim as its own tab. Keyed on the claim id, not
@@ -3979,14 +4064,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (existing) {
         // The list's copy is the fresher read of the same row.
         patchTabRaw(existing.id, { claim } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "claim", claimId: claim.id, claim }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Open an issue as its own tab, reusing one already open for it. */
@@ -4005,7 +4090,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           ticket,
           repo: requestedRepo ?? existing.repo,
         } as Partial<SubTab>);
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
@@ -4026,7 +4111,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         },
       );
     },
-    [patchTabRaw, ticketRepo],
+    [activateOpenedTab, patchTabRaw, ticketRepo],
   );
 
   /** Open a research entry as a tab. One tab per entry: the view re-reads the
@@ -4042,14 +4127,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
         if (title && title !== existing.title) {
           patchTabRaw(existing.id, { title } as Partial<SubTab>);
         }
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "research", researchId, title }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Open a note as a tab. Same shape as openResearch: the tab holds the id
@@ -4063,14 +4148,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
         if (title && title !== existing.title) {
           patchTabRaw(existing.id, { title } as Partial<SubTab>);
         }
-        setActiveTabId(existing.id);
+        activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
       setTabs((prev) => [...prev, { id, type: "note", noteId, title }]);
       setActiveTabId(id);
     },
-    [patchTabRaw],
+    [activateOpenedTab, patchTabRaw],
   );
 
   /** Hand ticket context to an agent terminal that is already running. */
@@ -4185,13 +4270,15 @@ const ProjectViewBody = memo(function ProjectViewBody({
         throw new Error("Canopy received an incomplete agent spawn request");
       }
       const placement: AgentSpawnPlacement =
-        a.placement === "split"
-          ? {
-              mode: "split",
-              relativeToPtyId: a.relativeToPtyId as number,
-              direction: a.direction as "left" | "right" | "top" | "bottom",
-            }
-          : { mode: "tab" };
+        a.placement === "hidden"
+          ? { mode: "hidden", parentPtyId: a.parentPtyId }
+          : a.placement === "split"
+            ? {
+                mode: "split",
+                relativeToPtyId: a.relativeToPtyId as number,
+                direction: a.direction as "left" | "right" | "top" | "bottom",
+              }
+            : { mode: "tab" };
       if (
         placement.mode === "split" &&
         !tabsRef.current.some(
@@ -4286,14 +4373,22 @@ const ProjectViewBody = memo(function ProjectViewBody({
           executionMode: "pty",
         },
       });
+      const subtitle = launchOptions?.model
+        ? `${cli.name} · ${launchOptions.model}`
+        : cli.name;
       const spawnedTask = {
         runId: reservation.envelope.runId,
         attemptId: reservation.attempt.attemptId,
         parentPtyId: a.parentPtyId,
         depth: a.spawnDepth,
+        hidden: placement.mode === "hidden",
+        title,
+        subtitle,
+        startedAt: Math.floor(Date.now() / 1000),
       };
       const activate = spawnedAgentTakesFocus(
         getSettings().agentAskForAttention,
+        placement.mode,
       );
       const spawnEnv: [string, string][] = oneShot
         ? [...fleet.env, ["CANOPY_MICRO_TASK", "1"]]
@@ -4317,6 +4412,12 @@ const ProjectViewBody = memo(function ProjectViewBody({
         undefined,
         spawnedTask,
       );
+      const parentTab = tabsRef.current.find(
+        (tab) => tab.type === "terminal" && tab.ptyId === a.parentPtyId,
+      );
+      if (parentTab) {
+        recordTabOpener(tabOpenersRef.current, id, parentTab.id);
+      }
       try {
         const placed = placeSpawnedTab(
           terminalGroupsRef.current,
@@ -5961,7 +6062,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         tab?.type === "terminal" && tab.paneGroup
           ? terminalGroupsRef.current[tab.paneGroup]
           : undefined;
-      setActiveTabId(group?.activeTabId ?? id);
+      selectUserTab(group?.activeTabId ?? id);
     };
     const visualTabs = () => {
       const seen = new Set<string>();
@@ -6301,9 +6402,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
         tab?.type === "terminal" && tab.paneGroup
           ? terminalGroupsRef.current[tab.paneGroup]
           : undefined;
-      setActiveTabId(group?.activeTabId ?? id);
+      selectUserTab(group?.activeTabId ?? id);
     }
-  }, [visualOpenTabs]);
+  }, [visualOpenTabs, selectUserTab]);
   const cancelSwitcher = useCallback(() => {
     switcherRef.current = null;
     setSwitcher(null);
@@ -6564,7 +6665,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
           // said what happened, and the Tasks row now says "Needs you" with the
           // terminal one click away.
           if (tab) {
-            if (getSettings().agentAskForAttention) setActiveTabId(tab.id);
+            if (shouldActivateAgentAction(visibleRef.current, getSettings().agentAskForAttention))
+              setActiveTabId(tab.id);
           } else {
             updateMicroRuns((runs) =>
               patchRun(runs, ptyId, {
@@ -6666,7 +6768,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
         const id = openPreview(
           a.url,
           a.ptyId,
-          a.ptyId == null && getSettings().agentAskForAttention,
+          a.ptyId == null &&
+            shouldActivateAgentAction(visibleRef.current, getSettings().agentAskForAttention),
         );
         if (a.ptyId != null) showBrowserPip(id, a.ptyId);
       } else if (a.kind === "start_server" && a.dir && a.command) {
@@ -6694,7 +6797,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
               }
             : undefined;
         if (existing && !existing.exited) {
-          if (getSettings().agentAskForAttention) setActiveTabId(existing.id);
+          if (shouldActivateAgentAction(visibleRef.current, getSettings().agentAskForAttention))
+            setActiveTabId(existing.id);
         }
         else if (existing) restartRun(existing.id, configured);
         else
@@ -6706,7 +6810,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             true,
             undefined,
             undefined,
-            getSettings().agentAskForAttention,
+            shouldActivateAgentAction(visibleRef.current, getSettings().agentAskForAttention),
             undefined,
             configured,
           );
@@ -6719,7 +6823,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
         void openFileRef
           .current(path, {
             diff: a.kind === "show_diff",
-            activate: getSettings().agentAskForAttention,
+            activate: shouldActivateAgentAction(
+              visibleRef.current,
+              getSettings().agentAskForAttention,
+            ),
           })
           .then(() => {
             if (line)
@@ -6818,6 +6925,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   }, [visible, activeTerminalPty]);
   useEffect(() => {
     const onMentioned = (e: Event) => {
+      if (!visibleRef.current) return;
       const ptyId = (e as CustomEvent<{ ptyId: number }>).detail?.ptyId;
       const tab = tabsRef.current.find((t) => t.type === "terminal" && t.ptyId === ptyId);
       if (tab) setActiveTabId(tab.id);
@@ -7634,6 +7742,18 @@ const ProjectViewBody = memo(function ProjectViewBody({
         return next;
       });
     }
+    const openersSnapshot = new Map(tabOpenersRef.current);
+    if (
+      closingTab?.type === "terminal" &&
+      closingTab.spawnedTask &&
+      !openersSnapshot.has(id)
+    ) {
+      const parentTab = tabsRef.current.find(
+        (t) => t.type === "terminal" && t.ptyId === closingTab.spawnedTask?.parentPtyId,
+      );
+      if (parentTab) openersSnapshot.set(id, parentTab.id);
+    }
+    pruneClosedTabOpener(tabOpenersRef.current, id);
     setTabs((prev) => {
       const closing = prev.find((t) => t.id === id);
       if (
@@ -7689,17 +7809,21 @@ const ProjectViewBody = memo(function ProjectViewBody({
         );
       setActiveTabId((active) => {
         if (active !== id) return active;
-        if (nextGroupActive && next.some((t) => t.id === nextGroupActive))
-          return nextGroupActive;
-        if (next.length === 0) return null;
-        // Land on the neighbour that took the closed tab's place (the tab to
-        // its right), or the new last one when the last tab was closed — so
-        // closing left-to-right stays predictable instead of jumping away.
-        return next[Math.min(closingIndex, next.length - 1)].id;
+        const picked = nextActiveTabAfterClose({
+          closingId: id,
+          closingIndex,
+          remainingIds: next.map((t) => t.id),
+          nextGroupActive,
+          openers: openersSnapshot,
+        });
+        if (picked) {
+          rememberActiveTab(project.id, picked, terminalMemoryScopeRef.current);
+        }
+        return picked;
       });
       return next;
     });
-  }, [dropPendingAgentTab]);
+  }, [dropPendingAgentTab, project.id]);
 
   const finalizePendingAgentClose = useCallback(
     (closeId: string) => {
@@ -7853,15 +7977,35 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (tabIds.includes(activeTabIdRef.current ?? "")) {
         const remaining = tabsRef.current.filter((tab) => !hidden.has(tab.id));
         const firstIndex = tabsRef.current.findIndex((tab) => tab.id === tabIds[0]);
-        setActiveTabId(
-          remaining.length === 0
-            ? null
-            : remaining[Math.min(Math.max(firstIndex, 0), remaining.length - 1)].id,
-        );
+        const activeClosingId = activeTabIdRef.current as string;
+        const openersSnapshot = new Map(tabOpenersRef.current);
+        const activeClosing = closingTabs.find((tab) => tab.id === activeClosingId);
+        if (
+          activeClosing?.type === "terminal" &&
+          activeClosing.spawnedTask &&
+          !openersSnapshot.has(activeClosingId)
+        ) {
+          const parentTab = tabsRef.current.find(
+            (t) =>
+              t.type === "terminal" &&
+              t.ptyId === activeClosing.spawnedTask?.parentPtyId,
+          );
+          if (parentTab) openersSnapshot.set(activeClosingId, parentTab.id);
+        }
+        const picked = nextActiveTabAfterClose({
+          closingId: activeClosingId,
+          closingIndex: firstIndex,
+          remainingIds: remaining.map((tab) => tab.id),
+          openers: openersSnapshot,
+        });
+        setActiveTabId(picked);
+        if (picked) {
+          rememberActiveTab(project.id, picked, terminalMemoryScopeRef.current);
+        }
       }
       return true;
     },
-    [commitPendingAgentCloses, finalizePendingAgentClose],
+    [commitPendingAgentCloses, finalizePendingAgentClose, project.id],
   );
 
   const restorePendingAgentClose = useCallback(
@@ -8175,9 +8319,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
       [group.id]: next,
     };
     setTerminalGroups(terminalGroupsRef.current);
-    setActiveTabId(target);
+    selectUserTab(target);
     setTimeout(() => termHandles.current.get(target)?.focus(), 50);
-  }, []);
+  }, [selectUserTab]);
   focusPaneRef.current = focusPane;
 
   const movePane = useCallback((direction: PaneDirection) => {
@@ -8458,7 +8602,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             ? { view: "diff" as const, diffOriginal }
             : {}),
         });
-        if (opts?.activate !== false) setActiveTabId(existing.id);
+        if (opts?.activate !== false) activateOpenedTab(existing.id);
         return;
       }
       const id = tabId();
@@ -9407,8 +9551,17 @@ const ProjectViewBody = memo(function ProjectViewBody({
       }
       if (cancelled) return;
       // Bringing pins back is not a reason to move the person: whatever was in
-      // front stays in front.
-      if (missing.length && front && tabsRef.current.some((t) => t.id === front)) setActiveTabId(front);
+      // front stays in front, and if the user explicitly switched tabs while
+      // pins were restoring, keep the user's new selection.
+      if (
+        missing.length &&
+        front &&
+        !userSelectedTabRef.current &&
+        activeTabIdRef.current !== front &&
+        tabsRef.current.some((t) => t.id === front)
+      ) {
+        setActiveTabId(front);
+      }
       pinsRestored.current = true;
     })();
     return () => {
@@ -10820,7 +10973,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
           member.type === "terminal" &&
           (member.id === t.id ||
             (Boolean(t.paneGroup) && member.paneGroup === t.paneGroup)) &&
-          (!!agentIdForCommand(member.command) ||
+          (Boolean(member.spawnedTask) ||
+            !!agentIdForCommand(member.command) ||
             (member.ptyId != null && agentPtyIds.has(member.ptyId))),
       ),
     [agentPtyIds, tabs],
@@ -11021,6 +11175,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
     const out: SubTab[] = [];
     for (const tab of visibleTabs) {
       if (tab.type === "terminal" && tab.run) continue;
+      if (isHiddenLineageTab(visibleTabs, tab)) continue;
       if (tab.type !== "terminal" || !tab.paneGroup) {
         out.push(tab);
         continue;
@@ -11047,13 +11202,27 @@ const ProjectViewBody = memo(function ProjectViewBody({
     return out;
   }, [visibleTabs, tabs, terminalGroups]);
   const activeVisualTabId = useMemo(() => {
+    if (activeTab?.type === "terminal" && isHiddenLineageTab(visibleTabs, activeTab)) {
+      const rootId = hiddenChildRootTabId(visibleTabs, activeTab.id);
+      if (rootId) {
+        const rootTab = visibleTabs.find((tab) => tab.id === rootId);
+        if (rootTab?.type === "terminal" && rootTab.paneGroup) {
+          return (
+            stripTabs.find(
+              (tab) => tab.type === "terminal" && tab.paneGroup === rootTab.paneGroup,
+            )?.id ?? rootId
+          );
+        }
+        return rootId;
+      }
+    }
     if (activeTab?.type !== "terminal" || !activeTab.paneGroup) return activeTabId;
     return (
       stripTabs.find(
         (tab) => tab.type === "terminal" && tab.paneGroup === activeTab.paneGroup,
       )?.id ?? activeTabId
     );
-  }, [activeTab, activeTabId, stripTabs]);
+  }, [activeTab, activeTabId, stripTabs, visibleTabs]);
   const shellTabs = useMemo(
     () =>
       stripTabs.filter(
@@ -11492,7 +11661,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           const group = tab.paneGroup
             ? terminalGroupsRef.current[tab.paneGroup]
             : undefined;
-          setActiveTabId(group?.activeTabId ?? tab.id);
+          selectUserTab(group?.activeTabId ?? tab.id);
           if (terminalMemoryWarning(tab)) setMemoryFlyoutTabId(tab.id);
           else setMemoryFlyoutTabId(null);
         },
@@ -11535,7 +11704,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             </Button>
           ) : undefined,
           onSelect: () => {
-            setActiveTabId(tab.id);
+            selectUserTab(tab.id);
             if (terminalMemoryWarning(tab)) setMemoryFlyoutTabId(tab.id);
             else setMemoryFlyoutTabId(null);
           },
@@ -13035,7 +13204,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (preview) {
         if (!vibeWasVisible.current) setActiveTabId(preview.id);
       } else {
-        vibeOwnedPreviewId.current = openPreview();
+        vibeOwnedPreviewId.current = openPreview("", undefined, !vibeWasVisible.current);
       }
     } else if (!vibe && vibeWasVisible.current) {
       const restore = engineerTabBeforeVibe.current;
@@ -13311,6 +13480,20 @@ const ProjectViewBody = memo(function ProjectViewBody({
   // Derived, not stored: the overlay shows when the terminal in front is one you
   // opened it on. Anything else in front — another agent, a file, no agent tab
   // at all — and there is nothing to close, because it was never open for that.
+  const activeLineageThreads = useMemo(() => {
+    if (!activeTab || activeTab.type !== "terminal") return [];
+    const termTabs = visibleTabs.filter(
+      (tab): tab is TermSubTab => tab.type === "terminal",
+    );
+    return buildLineageThreads(termTabs, activeTab.id, (tab): LineageThreadStatus => {
+      const failed = tab.exitCode != null && tab.exitCode !== 0;
+      if (tab.exited) return failed ? "failed" : "done";
+      const state = lifeForPty(tab.ptyId).state;
+      if (state === "ended") return failed ? "failed" : "done";
+      if (state === "working" || state === "starting") return "running";
+      return "idle";
+    });
+  }, [activeTab, visibleTabs, lifeForPty]);
   const wsDrawerPty = agentTermWs?.ptyId ?? null;
   const wsDrawerOpen = wsDrawerPty != null && wsOpenPtys.has(wsDrawerPty);
   const setWsDrawerOpen = useCallback(
@@ -13422,10 +13605,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
           tab?.type === "terminal" && tab.paneGroup
             ? terminalGroupsRef.current[tab.paneGroup]
             : undefined;
-        setActiveTabId(group?.activeTabId ?? id);
+        selectUserTab(group?.activeTabId ?? id);
       }
     },
-    [startRename, terminalMemoryWarning],
+    [startRename, terminalMemoryWarning, selectUserTab],
   );
   const closeVisualTab = useCallback(
     (id: string) => {
@@ -13774,12 +13957,12 @@ const ProjectViewBody = memo(function ProjectViewBody({
               t.type === "terminal" && t.paneGroup
                 ? terminalGroupsRef.current[t.paneGroup]
                 : undefined;
-            setActiveTabId(group?.activeTabId ?? t.id);
+            selectUserTab(group?.activeTabId ?? t.id);
           },
         })),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tabMenu.open, stripTabs, activeVisualTabId],
+    [tabMenu.open, stripTabs, activeVisualTabId, selectUserTab],
   );
 
   /** Everything Enter can do in SpotSearch, routed to the same handlers the
@@ -14943,7 +15126,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
                 // A recovered group can remember this pane as active while no
                 // live tab owns focus yet. Clicking it must still establish
                 // the live focus id and re-enable terminal input.
-                setActiveTabId(tab.id);
+                selectUserTab(tab.id);
               }}
               // Selected text is a task waiting to be written down — an error,
               // a TODO the shell just printed, a command worth automating.
@@ -15689,6 +15872,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
                 // A terminal on another machine reports pids of that machine.
                 onStopServer={isAliasPty(agentTermWs.ptyId) ? undefined : stopServerFor(projectStats.find((s) => s.id === agentTermWs.ptyId), ipc.killProcess)}
                 life={lifeForPty(agentTermWs.ptyId)}
+                lineageThreads={activeLineageThreads}
+                onSelectLineageThread={selectUserTab}
                 onOpenWorkspace={() => setWsDrawerOpen(true)}
                 onDockChange={setCardDocked}
                 onSendToWorkspace={isRemoteHost() || !hasSendTargets ? undefined : () => {
@@ -16945,7 +17130,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
               tab?.type === "terminal" && tab.paneGroup
                 ? terminalGroupsRef.current[tab.paneGroup]
                 : undefined;
-            setActiveTabId(group?.activeTabId ?? id);
+            selectUserTab(group?.activeTabId ?? id);
           }}
         />
       )}
