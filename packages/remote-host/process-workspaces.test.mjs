@@ -5,7 +5,7 @@ import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ProcessWorkspaces } from './process-workspaces.mjs';
-import { initHost, serviceUnit, servicePlist, servicePath, checks, runTailscale, hostPaths, LAUNCHD_LABEL } from './canopy-host.mjs';
+import { initHost, serviceUnit, servicePlist, servicePath, checks, runTailscale, startKeepAwake, hostPaths, LAUNCHD_LABEL } from './canopy-host.mjs';
 import { validateConfig, digest } from './policy.mjs';
 
 const SECRET = 'x'.repeat(64);
@@ -108,6 +108,26 @@ test('checks require launchctl on macOS and systemd on Linux, and Tailscale fall
   });
   assert.equal(out, '100.64.1.2');
   assert.deepEqual(tried, ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']);
+});
+
+test('startKeepAwake holds a macOS caffeinate assertion tied to the host pid and is a no-op on Linux', () => {
+  const calls = [];
+  let killed = false;
+  const linuxStop = startKeepAwake({ platform: 'linux', pid: 42, spawn: (...args) => { calls.push(args); return {}; } });
+  linuxStop();
+  assert.equal(calls.length, 0);
+
+  const darwinStop = startKeepAwake({
+    platform: 'darwin',
+    pid: 4242,
+    spawn: (cmd, args, opts) => {
+      calls.push([cmd, args, opts]);
+      return { on() {}, unref() {}, kill() { killed = true; } };
+    },
+  });
+  assert.deepEqual(calls, [['/usr/bin/caffeinate', ['-i', '-s', '-w', '4242'], { stdio: 'ignore' }]]);
+  darwinStop();
+  assert.equal(killed, true);
 });
 
 test('the connect link carries the address, and the token only in the fragment', async () => {

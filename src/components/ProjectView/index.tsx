@@ -20,6 +20,10 @@ import type { DisplayTarget, Preference, Target } from "../../placement/types";
 import { resolveProjectMachineLaunch } from "./placement";
 import { publishAwarenessRoster } from "../../awareness/roster";
 import {
+  decideAttachedTabActivation,
+  shouldActivateAgentAction,
+} from "../../tabActivation";
+import {
   hostLiveTerminals,
   recoveredIdentity,
   rememberedLiveTerminal,
@@ -633,6 +637,7 @@ import {
 import { pinnedDocuments, pinsToRestore, rememberPinnedTabs, rememberedPinnedTabs } from "../../pinnedTabs";
 import {
   forgetTerminals,
+  rememberActiveTab,
   rememberTerminals,
   rememberedTerminalState,
   terminalResumeCards,
@@ -1610,6 +1615,18 @@ const ProjectViewBody = memo(function ProjectViewBody({
   const activeTabIdRef = useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
   const activatedRecoveredTerminalRef = useRef(false);
+  const rememberedActiveTabIdRef = useRef<string | null>(
+    terminalRecoveryMemory.activeTabId ?? null,
+  );
+  const userSelectedTabRef = useRef(false);
+  const selectUserTab = useCallback(
+    (id: string) => {
+      userSelectedTabRef.current = true;
+      setActiveTabId(id);
+      rememberActiveTab(project.id, id, terminalMemoryScopeRef.current);
+    },
+    [project.id],
+  );
   /** Committed activity, newest first. This is session memory rather than a
    *  workspace preference: after a restart there is no honest "previous tab"
    *  until the user has moved between two of them. */
@@ -2469,21 +2486,38 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (saved?.tabId) expectedRecoveredTabs.current.add(saved.tabId);
     }
     return terminalAttachmentQueue.subscribe(project.id, (d) => {
-      // Recovery must not replace a user's existing selection, but a fresh or
-      // remounted view has no selection to protect. Activate one recovered tab
-      // so its viewer actually resumes instead of leaving every live stream
-      // mounted behind the empty launcher.
-      const activate =
-        d.activate !== false ||
-        (d.recovered && !activatedRecoveredTerminalRef.current);
-      if (d.recovered && activate) activatedRecoveredTerminalRef.current = true;
+      // Recovery must not replace a user's existing selection, and when
+      // remounting after a workspace/project switch it restores the exact
+      // remembered active tab once it attaches instead of jumping to tab 0.
+      const saved = thisInstanceRef.current
+        ? rememberedLiveTerminal(terminalRecoveryMemory, d, thisInstanceRef.current)
+        : undefined;
+      const existingTab = tabsRef.current.find(
+        (t): t is TermSubTab => t.type === "terminal" && t.attachId === d.ptyId,
+      );
+      const resolvedTabId =
+        existingTab?.id ??
+        (saved?.tabId && !tabsRef.current.some((tab) => tab.id === saved.tabId)
+          ? saved.tabId
+          : "");
+      const decision = decideAttachedTabActivation({
+        requestedActivate: d.activate !== false,
+        recovered: Boolean(d.recovered),
+        tabId: resolvedTabId,
+        currentActiveTabId: activeTabIdRef.current,
+        rememberedActiveTabId: rememberedActiveTabIdRef.current,
+        userSelectedTab: userSelectedTabRef.current,
+        activatedFallback: activatedRecoveredTerminalRef.current,
+        visible: visibleRef.current,
+      });
+      if (d.recovered && decision.markFallback) activatedRecoveredTerminalRef.current = true;
       if (d.recovered) reconnectDiagnostic("tab-attached");
       attachTerminal(
         d.ptyId,
         d.cwd,
         d.title,
         d.killOnClose ? "⌨" : "📱",
-        activate,
+        decision.activate,
         d.killOnClose === true,
         d.name,
         d,
@@ -2542,7 +2576,13 @@ const ProjectViewBody = memo(function ProjectViewBody({
       const focusedGroup = fresh.find(([, group]) =>
         leafIds(group.root).includes(activeTabIdRef.current ?? ""),
       );
-      if (focusedGroup) setActiveTabId(focusedGroup[1].activeTabId);
+      if (
+        focusedGroup &&
+        !userSelectedTabRef.current &&
+        activeTabIdRef.current !== rememberedActiveTabIdRef.current
+      ) {
+        setActiveTabId(focusedGroup[1].activeTabId);
+      }
       return; // Persist after both group and pane membership have committed.
     }
     const attached = [...expectedRecoveredTabs.current].every(id => recoveredTabIds.current.has(id));
@@ -2890,7 +2930,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
   // A guest session appears only when the owner answers our `open` with a
   // snapshot, so the tab is opened from the manager's state rather than at the
   // moment we accept — there is nothing to show until the text arrives.
+  // Guarded on `visible` so a guest session only opens in the active project
+  // instead of stealing the active tab in every backgrounded project.
   useEffect(() => {
+    if (!visible) return;
     const open = tabsRef.current.filter(
       (t): t is CollabSubTab => t.type === "collab",
     );
@@ -2904,7 +2947,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       setActiveTabId(id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [relay.collabTick]);
+  }, [relay.collabTick, visible]);
 
   // A teammate shared their whole project: open one browser for it in the
   // project that's in front (guarding on `visible` keeps it from opening a
@@ -3225,8 +3268,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
         profile: t.profile,
         ...(t.pinned ? { pinned: true } : {}),
       }));
-    rememberTerminals(project.id, open, terminalGroups, terminalMemoryScope);
-  }, [tabs, terminalGroups, project.id, events, thisInstance, terminalMemoryScope]);
+    rememberTerminals(
+      project.id,
+      open,
+      terminalGroups,
+      terminalMemoryScope,
+      activeTabId,
+    );
+  }, [tabs, terminalGroups, activeTabId, project.id, events, thisInstance, terminalMemoryScope]);
 
   const [remembered, setRemembered] = useState<RememberedTerminal[]>([]);
   const [rememberedLayouts, setRememberedLayouts] = useState<
@@ -5961,7 +6010,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         tab?.type === "terminal" && tab.paneGroup
           ? terminalGroupsRef.current[tab.paneGroup]
           : undefined;
-      setActiveTabId(group?.activeTabId ?? id);
+      selectUserTab(group?.activeTabId ?? id);
     };
     const visualTabs = () => {
       const seen = new Set<string>();
@@ -6301,9 +6350,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
         tab?.type === "terminal" && tab.paneGroup
           ? terminalGroupsRef.current[tab.paneGroup]
           : undefined;
-      setActiveTabId(group?.activeTabId ?? id);
+      selectUserTab(group?.activeTabId ?? id);
     }
-  }, [visualOpenTabs]);
+  }, [visualOpenTabs, selectUserTab]);
   const cancelSwitcher = useCallback(() => {
     switcherRef.current = null;
     setSwitcher(null);
@@ -6564,7 +6613,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
           // said what happened, and the Tasks row now says "Needs you" with the
           // terminal one click away.
           if (tab) {
-            if (getSettings().agentAskForAttention) setActiveTabId(tab.id);
+            if (shouldActivateAgentAction(visibleRef.current, getSettings().agentAskForAttention))
+              setActiveTabId(tab.id);
           } else {
             updateMicroRuns((runs) =>
               patchRun(runs, ptyId, {
@@ -6666,7 +6716,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
         const id = openPreview(
           a.url,
           a.ptyId,
-          a.ptyId == null && getSettings().agentAskForAttention,
+          a.ptyId == null &&
+            shouldActivateAgentAction(visibleRef.current, getSettings().agentAskForAttention),
         );
         if (a.ptyId != null) showBrowserPip(id, a.ptyId);
       } else if (a.kind === "start_server" && a.dir && a.command) {
@@ -6694,7 +6745,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
               }
             : undefined;
         if (existing && !existing.exited) {
-          if (getSettings().agentAskForAttention) setActiveTabId(existing.id);
+          if (shouldActivateAgentAction(visibleRef.current, getSettings().agentAskForAttention))
+            setActiveTabId(existing.id);
         }
         else if (existing) restartRun(existing.id, configured);
         else
@@ -6706,7 +6758,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             true,
             undefined,
             undefined,
-            getSettings().agentAskForAttention,
+            shouldActivateAgentAction(visibleRef.current, getSettings().agentAskForAttention),
             undefined,
             configured,
           );
@@ -6719,7 +6771,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
         void openFileRef
           .current(path, {
             diff: a.kind === "show_diff",
-            activate: getSettings().agentAskForAttention,
+            activate: shouldActivateAgentAction(
+              visibleRef.current,
+              getSettings().agentAskForAttention,
+            ),
           })
           .then(() => {
             if (line)
@@ -6818,6 +6873,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   }, [visible, activeTerminalPty]);
   useEffect(() => {
     const onMentioned = (e: Event) => {
+      if (!visibleRef.current) return;
       const ptyId = (e as CustomEvent<{ ptyId: number }>).detail?.ptyId;
       const tab = tabsRef.current.find((t) => t.type === "terminal" && t.ptyId === ptyId);
       if (tab) setActiveTabId(tab.id);
@@ -8175,9 +8231,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
       [group.id]: next,
     };
     setTerminalGroups(terminalGroupsRef.current);
-    setActiveTabId(target);
+    selectUserTab(target);
     setTimeout(() => termHandles.current.get(target)?.focus(), 50);
-  }, []);
+  }, [selectUserTab]);
   focusPaneRef.current = focusPane;
 
   const movePane = useCallback((direction: PaneDirection) => {
@@ -9407,8 +9463,17 @@ const ProjectViewBody = memo(function ProjectViewBody({
       }
       if (cancelled) return;
       // Bringing pins back is not a reason to move the person: whatever was in
-      // front stays in front.
-      if (missing.length && front && tabsRef.current.some((t) => t.id === front)) setActiveTabId(front);
+      // front stays in front, and if the user explicitly switched tabs while
+      // pins were restoring, keep the user's new selection.
+      if (
+        missing.length &&
+        front &&
+        !userSelectedTabRef.current &&
+        activeTabIdRef.current !== front &&
+        tabsRef.current.some((t) => t.id === front)
+      ) {
+        setActiveTabId(front);
+      }
       pinsRestored.current = true;
     })();
     return () => {
@@ -11492,7 +11557,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           const group = tab.paneGroup
             ? terminalGroupsRef.current[tab.paneGroup]
             : undefined;
-          setActiveTabId(group?.activeTabId ?? tab.id);
+          selectUserTab(group?.activeTabId ?? tab.id);
           if (terminalMemoryWarning(tab)) setMemoryFlyoutTabId(tab.id);
           else setMemoryFlyoutTabId(null);
         },
@@ -11535,7 +11600,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             </Button>
           ) : undefined,
           onSelect: () => {
-            setActiveTabId(tab.id);
+            selectUserTab(tab.id);
             if (terminalMemoryWarning(tab)) setMemoryFlyoutTabId(tab.id);
             else setMemoryFlyoutTabId(null);
           },
@@ -13035,7 +13100,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (preview) {
         if (!vibeWasVisible.current) setActiveTabId(preview.id);
       } else {
-        vibeOwnedPreviewId.current = openPreview();
+        vibeOwnedPreviewId.current = openPreview("", undefined, !vibeWasVisible.current);
       }
     } else if (!vibe && vibeWasVisible.current) {
       const restore = engineerTabBeforeVibe.current;
@@ -13422,10 +13487,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
           tab?.type === "terminal" && tab.paneGroup
             ? terminalGroupsRef.current[tab.paneGroup]
             : undefined;
-        setActiveTabId(group?.activeTabId ?? id);
+        selectUserTab(group?.activeTabId ?? id);
       }
     },
-    [startRename, terminalMemoryWarning],
+    [startRename, terminalMemoryWarning, selectUserTab],
   );
   const closeVisualTab = useCallback(
     (id: string) => {
@@ -13774,12 +13839,12 @@ const ProjectViewBody = memo(function ProjectViewBody({
               t.type === "terminal" && t.paneGroup
                 ? terminalGroupsRef.current[t.paneGroup]
                 : undefined;
-            setActiveTabId(group?.activeTabId ?? t.id);
+            selectUserTab(group?.activeTabId ?? t.id);
           },
         })),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tabMenu.open, stripTabs, activeVisualTabId],
+    [tabMenu.open, stripTabs, activeVisualTabId, selectUserTab],
   );
 
   /** Everything Enter can do in SpotSearch, routed to the same handlers the
@@ -14943,7 +15008,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
                 // A recovered group can remember this pane as active while no
                 // live tab owns focus yet. Clicking it must still establish
                 // the live focus id and re-enable terminal input.
-                setActiveTabId(tab.id);
+                selectUserTab(tab.id);
               }}
               // Selected text is a task waiting to be written down — an error,
               // a TODO the shell just printed, a command worth automating.
@@ -16945,7 +17010,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
               tab?.type === "terminal" && tab.paneGroup
                 ? terminalGroupsRef.current[tab.paneGroup]
                 : undefined;
-            setActiveTabId(group?.activeTabId ?? id);
+            selectUserTab(group?.activeTabId ?? id);
           }}
         />
       )}

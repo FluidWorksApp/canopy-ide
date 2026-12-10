@@ -6,7 +6,7 @@
 //   token   print the bare access token
 //   status  show whether the service is running
 //   update  --from <package.tgz>: replace the installed host (host-self-update.mjs)
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn as childSpawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile, access, rm } from 'node:fs/promises';
 import { existsSync, realpathSync } from 'node:fs';
@@ -300,10 +300,27 @@ function tailnetForwarder(port, { every = 30000 } = {}) {
   return () => { clearInterval(timer); server?.close(); };
 }
 
+/** Keep a macOS host awake while `canopy-host serve` runs, without blocking
+ *  display sleep. `-w <pid>` ties the assertion to this process so even a
+ *  SIGKILL releases it automatically. No-op off macOS. */
+export function startKeepAwake({ platform = process.platform, pid = process.pid, spawn = childSpawn, log = console } = {}) {
+  if (platform !== 'darwin') return () => {};
+  try {
+    const child = spawn('/usr/bin/caffeinate', ['-i', '-s', '-w', String(pid)], { stdio: 'ignore' });
+    child.on?.('error', error => log.warn?.(`Keep-awake unavailable: ${error.message}`));
+    child.unref?.();
+    return () => { try { child.kill(); } catch {} };
+  } catch (error) {
+    log.warn?.(`Keep-awake unavailable: ${error?.message ?? error}`);
+    return () => {};
+  }
+}
+
 async function serve() {
   const paths = hostPaths();
   const config = validateConfig(JSON.parse(await readFile(process.env.CANOPY_HOST_CONFIG ?? paths.config, 'utf8')));
   const secret = (await readFile(paths.key, 'utf8')).trim();
+  const stopKeepAwake = startKeepAwake();
   // Before any runner starts, so runners and terminals are born in host/.
   if (process.platform === 'linux') {
     const statusFile = path.join(paths.state, 'cgroup.json');
@@ -319,7 +336,7 @@ async function serve() {
   const resume = process.env.CANOPY_AGENT_RESUME === 'off' ? null : processResume({ config, workspaces, directory: path.join(paths.state, 'session-resume'), SessionResume });
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
   let stopTailnet = () => {}, reopenTimer = null;
-  const stop = () => { stopTailnet(); clearInterval(reopenTimer); resume?.close(); workspaces.close(); server.close(); process.exit(0); };
+  const stop = () => { stopKeepAwake(); stopTailnet(); clearInterval(reopenTimer); resume?.close(); workspaces.close(); server.close(); process.exit(0); };
   process.on('SIGTERM', stop); process.on('SIGINT', stop);
   server.listen(port, '127.0.0.1', () => {
     console.log('Canopy host listening on loopback'); stopTailnet = tailnetForwarder(port);

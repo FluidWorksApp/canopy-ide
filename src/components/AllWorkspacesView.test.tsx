@@ -77,4 +77,49 @@ describe("AllWorkspacesView", () => {
     await flush();
     expect(reconnect).not.toHaveBeenCalled();
   });
+
+  it("remembers the selected terminal tab across remounts and out-of-order reattaches", async () => {
+    sessionStorage.clear();
+    const fastReconnect = vi.fn(async (_env: string, id: number) => ({ kind: "attached" as const, alias: id, machineName: "m" }));
+    const { unmount } = render(
+      <AllWorkspacesView
+        projectKey="visit:proj-a"
+        here="box"
+        name="Proj A"
+        machines={["m"]}
+        sessions={[session(1, "tab one"), session(2, "tab two")]}
+        visible
+        reconnect={fastReconnect}
+      />,
+    );
+    await flush();
+    fireEvent.click(screen.getByText("tab two"));
+    expect(screen.getByRole("tab", { name: /tab two/ }).getAttribute("aria-selected")).toBe("true");
+    unmount();
+
+    // Remount where tab one attaches first and tab two attaches second: tab two still wins.
+    let resolveTwo!: (v: { kind: "attached"; alias: number; machineName: string }) => void;
+    const staggered = vi.fn((_env: string, id: number) =>
+      id === 1
+        ? Promise.resolve({ kind: "attached" as const, alias: 1, machineName: "m" })
+        : new Promise<{ kind: "attached"; alias: number; machineName: string }>((r) => { resolveTwo = r; }),
+    );
+    render(
+      <AllWorkspacesView
+        projectKey="visit:proj-a"
+        here="box"
+        name="Proj A"
+        machines={["m"]}
+        sessions={[session(1, "tab one"), session(2, "tab two")]}
+        visible
+        reconnect={staggered}
+      />,
+    );
+    await flush();
+    await act(async () => {
+      resolveTwo({ kind: "attached", alias: 2, machineName: "m" });
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("tab", { name: /tab two/ }).getAttribute("aria-selected")).toBe("true");
+  });
 });

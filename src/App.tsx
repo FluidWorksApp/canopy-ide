@@ -4737,6 +4737,7 @@ export default function App() {
             return (
               <AllWorkspacesView
                 key={`all:asleep:${p.id}`}
+                projectKey={`all:asleep:${p.id}`}
                 here={windowMachineName}
                 name={p.name}
                 machines={[...new Set(sessions.map((s) => s.machineName))]}
@@ -4750,6 +4751,7 @@ export default function App() {
           allPlan.visiting.map((v) => (
             <AllWorkspacesView
               key={v.id}
+              projectKey={v.id}
               here={windowMachineName}
               name={v.name}
               machines={v.machines}

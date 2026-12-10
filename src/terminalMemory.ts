@@ -67,6 +67,9 @@ export interface TerminalResumeCard {
 export interface RememberedTerminalState {
   terminals: RememberedTerminal[];
   terminalGroups: Record<string, TerminalGroup>;
+  /** Tab that was in front when this snapshot was recorded, so a remount or
+   *  workspace switch lands back on the same tab instead of jumping to tab 0. */
+  activeTabId?: string;
 }
 
 const KEY = "canopy.terminals";
@@ -89,21 +92,55 @@ export function rememberTerminals(
   terminals: RememberedTerminal[],
   terminalGroups: Record<string, TerminalGroup> = {},
   scope = "local",
+  activeTabId?: string | null,
 ) {
   // Never record an empty set. Closing the last tab is exactly when this
   // memory becomes valuable — overwriting it at that moment would erase the
   // thing the user wants back.
   if (terminals.length === 0) return;
   const store = read();
-  store[storageKey(projectId, scope)] = {
+  const key = storageKey(projectId, scope);
+  const existing = store[key];
+  const existingActive =
+    !Array.isArray(existing) && existing ? existing.activeTabId : undefined;
+  const nextActive =
+    activeTabId === undefined ? existingActive : (activeTabId ?? undefined);
+  store[key] = {
     terminals,
     terminalGroups,
+    ...(nextActive ? { activeTabId: nextActive } : {}),
   };
   try {
     localStorage.setItem(KEY, JSON.stringify(store));
   } catch {
     // Storage full or unavailable — a lost convenience record is not worth
     // interrupting anyone over.
+  }
+}
+
+/** Persist the active tab id immediately on explicit user selection, even if
+ *  terminal recovery has not finished committing a full snapshot yet. */
+export function rememberActiveTab(
+  projectId: string,
+  activeTabId: string | null,
+  scope = "local",
+) {
+  if (!activeTabId) return;
+  const store = read();
+  const key = storageKey(projectId, scope);
+  const existing = store[key];
+  if (Array.isArray(existing)) {
+    store[key] = { terminals: existing, terminalGroups: {}, activeTabId };
+  } else if (existing) {
+    if (existing.activeTabId === activeTabId) return;
+    store[key] = { ...existing, activeTabId };
+  } else {
+    store[key] = { terminals: [], terminalGroups: {}, activeTabId };
+  }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(store));
+  } catch {
+    // ignore
   }
 }
 
