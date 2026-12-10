@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  LIVE_MODEL_LIST_CLIS,
   inferCliIdFromModel,
   inferProviderFromModel,
+  liveModelListCliIds,
   parseCliModels,
   resolveSpawnTarget,
 } from "./agentSpawnTarget";
@@ -125,7 +125,7 @@ describe("resolveSpawnTarget — CLI names and combined CLI + model strings", ()
   });
 
   it("matches live CLI model catalogues across dotted/hyphenated versions and providers", () => {
-    expect([...LIVE_MODEL_LIST_CLIS].sort()).toEqual([
+    expect(liveModelListCliIds().sort()).toEqual([
       "agy",
       "cursor",
       "grok",

@@ -239,7 +239,6 @@ import {
   type AgentSpawnPlacement,
 } from "../../agentSpawn";
 import {
-  LIVE_MODEL_LIST_CLIS,
   parseCliModels,
   resolveSpawnTarget,
   type LiveModelEntry,
@@ -4215,7 +4214,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       // When a model was asked for on a CLI that can list its own account
       // models (`agy models`, `opencode models`, `omp models --json`), refine
       // the friendly name against that live catalogue (cached for 5 minutes).
-      if (target.options?.model && LIVE_MODEL_LIST_CLIS.has(target.cli.id)) {
+      if (target.options?.model && target.cli.capabilities?.liveModelCatalog) {
         const now = Date.now();
         const cached = liveCliModelsCache.current.get(target.cli.id);
         let liveModels =

@@ -9,7 +9,13 @@
 
 import { SEEDS, type ModelFamily } from "./modelCatalog";
 import { pickLaunchCli } from "./agentSeed";
-import { AGENT_CLIS, binName, type AgentCli, type AgentLaunchOptions } from "./projects";
+import {
+  AGENT_CLIS,
+  agentClisWith,
+  binName,
+  type AgentCli,
+  type AgentLaunchOptions,
+} from "./projects";
 
 export interface SpawnTargetRequest {
   readonly agent?: string;
@@ -29,53 +35,10 @@ export interface ResolvedSpawnTarget {
   readonly options?: AgentLaunchOptions;
 }
 
-/** Human-friendly names and common spellings for built-in CLIs. Custom CLIs
- *  are matched automatically via their id, display name, binary name, and
- *  configured aliases. */
-const BUILTIN_CLI_SYNONYMS: Record<string, readonly string[]> = {
-  claude: ["claude", "claude code", "claude-code", "claudecode", "anthropic"],
-  codex: ["codex", "codex cli", "codex-cli", "openai codex", "openai"],
-  agy: [
-    "agy",
-    "antigravity",
-    "anti-gravity",
-    "anti gravity",
-    "antigravity cli",
-    "antigravity-cli",
-    "google antigravity",
-    "gemini",
-  ],
-  opencode: ["opencode", "open code", "open-code"],
-  omp: ["omp", "oh-my-pi", "oh my pi", "ohmypi"],
-  cursor: ["cursor", "cursor agent", "cursor-agent", "cursoragent"],
-  grok: ["grok", "grok build", "grok-build"],
-  kiro: ["kiro", "kiro cli", "kiro-cli"],
-  aider: ["aider"],
-  amp: ["amp", "ampcode"],
-};
-
-/** CLIs whose own non-PTY model-list command is allowlisted in Rust (`MODEL_DONORS`). */
-export const LIVE_MODEL_LIST_CLIS = new Set([
-  "agy",
-  "opencode",
-  "omp",
-  "cursor",
-  "kiro",
-  "grok",
-]);
-
-/** Verified shorthand aliases accepted directly by `claude --model`. */
-const CLAUDE_MODEL_ALIASES = new Set([
-  "default",
-  "fable",
-  "opus",
-  "sonnet",
-  "haiku",
-  "best",
-  "opusplan",
-  "sonnet[1m]",
-  "opus[1m]",
-]);
+/** IDs of CLIs whose own non-PTY model-list command is declared via
+ *  `capabilities.liveModelCatalog` (matching `MODEL_DONORS` in Rust). */
+export const liveModelListCliIds = (): string[] =>
+  agentClisWith("liveModelCatalog").map((cli) => cli.id);
 
 const normalizeSpace = (text: string): string =>
   text
@@ -103,7 +66,7 @@ function namesForCli(cli: AgentCli): string[] {
     cli.name,
     binName(cli.bin),
     ...(cli.aliases ?? []),
-    ...(BUILTIN_CLI_SYNONYMS[cli.id] ?? []),
+    ...(cli.capabilities?.spawnNames ?? []),
   ]);
   return [...names]
     .map((n) => n.trim())
@@ -164,13 +127,13 @@ export function inferProviderFromModel(raw: string): string | null {
 
 /** Infer a CLI id from an unmistakable model name when the caller omitted `agent`
  *  or passed a bare model name like `"sonnet 5.5"`, `"gpt-5.6-sol"`, or `"neon"`. */
-export function inferCliIdFromModel(raw: string): string | null {
+export function inferCliIdFromModel(
+  raw: string,
+  clis: readonly AgentCli[] = AGENT_CLIS,
+): string | null {
   const provider = inferProviderFromModel(raw);
-  if (provider === "anthropic") return "claude";
-  if (provider === "openai") return "codex";
-  if (provider === "google") return "agy";
-  if (provider === "xai") return "grok";
-  return null;
+  if (!provider) return null;
+  return clis.find((cli) => cli.capabilities?.modelProvider === provider)?.id ?? null;
 }
 
 /** Parse stdout from `agy models`, `opencode models`, `omp models --json`,
@@ -464,32 +427,21 @@ export function resolveModelForCli(
     }
   }
 
-  // Claude Code accepts verified shorthand aliases verbatim (`sonnet`, `opus`,
-  // `fable`, `haiku`, `best`, `opusplan`, `sonnet[1m]`, `opus[1m]`, `default`).
-  if (cli.id === "claude" && CLAUDE_MODEL_ALIASES.has(trimmed.toLowerCase())) {
+  // Verified shorthand model aliases accepted verbatim by the CLI manifest.
+  if (cli.capabilities?.modelAliases?.includes(trimmed.toLowerCase())) {
     return { model: trimmed.toLowerCase() };
   }
 
-  // OpenCode strictly requires `provider/model` (e.g. `anthropic/claude-sonnet-5-5`).
-  // When no live catalogue match occurred and no provider was supplied, infer
-  // the canonical provider from the model family so OpenCode doesn't reject it.
-  if (cli.id === "opencode") {
+  // Multi-provider CLIs that declare a `provider` field (e.g. OpenCode, omp,
+  // Aider): preserve already `provider/model`-qualified ids, otherwise normalize
+  // recognizable vendor models and infer the canonical provider when omitted.
+  const cliHasProvider = cli.execution?.fields.some((f) => f.key === "provider");
+  if (cliHasProvider) {
     if (trimmed.includes("/")) return { model: trimmed };
-    const normalized = normalizeVendorModelId(trimmed, effort);
-    const inferredProvider = explicitProvider || inferProviderFromModel(trimmed) || undefined;
-    return {
-      model: normalized,
-      ...(inferredProvider && !explicitProvider ? { provider: inferredProvider } : {}),
-    };
-  }
-
-  // Multi-provider CLIs (`omp`, `aider`): normalize recognizable vendor models
-  // and infer provider when omitted and the model isn't already qualified.
-  if (cli.id === "omp") {
     const normalized = normalizeVendorModelId(trimmed, effort);
     const inferredProvider =
       !explicitProvider && !normalized.includes("/")
-        ? inferProviderFromModel(trimmed) ?? undefined
+        ? (inferProviderFromModel(trimmed) ?? undefined)
         : undefined;
     return {
       model: normalized,
@@ -497,18 +449,12 @@ export function resolveModelForCli(
     };
   }
 
-  if (cli.id === "grok") {
-    const withPrefix = /^\d/.test(trimmed) ? `grok-${trimmed}` : trimmed;
+  // Single-vendor CLIs: re-attach any stripped version prefix (e.g. `"grok 4.7"`
+  // -> `"4.7"` -> `"grok-4.7"`) and normalize friendly vendor model spellings.
+  if (cli.capabilities?.modelProvider) {
+    const prefix = cli.capabilities.modelVersionPrefix;
+    const withPrefix = prefix && /^\d/.test(trimmed) ? `${prefix}-${trimmed}` : trimmed;
     return { model: normalizeVendorModelId(withPrefix, effort) };
-  }
-
-  if (cli.id === "agy") {
-    const withPrefix = /^\d/.test(trimmed) ? `gemini-${trimmed}` : trimmed;
-    return { model: normalizeVendorModelId(withPrefix, effort) };
-  }
-
-  if (cli.id === "claude" || cli.id === "codex") {
-    return { model: normalizeVendorModelId(trimmed, effort) };
   }
 
   return { model: trimmed };
@@ -543,7 +489,7 @@ export function resolveSpawnTarget(
       if (!modelHint && matched.remainder) modelHint = matched.remainder;
     } else {
       // Allow bare model phrases in `agent`, e.g. agent: "sonnet 5.5" or agent: "gemini-4-neon".
-      const inferredId = inferCliIdFromModel(rawAgent);
+      const inferredId = inferCliIdFromModel(rawAgent, clis);
       const inferred = inferredId ? clis.find((c) => c.id === inferredId) : undefined;
       if (inferred) {
         cli = inferred;
@@ -573,7 +519,7 @@ export function resolveSpawnTarget(
     }
   } else {
     // No explicit agent: infer from `model` if unmistakable and installed, else Canopy's route.
-    const inferredId = modelHint ? inferCliIdFromModel(modelHint) : null;
+    const inferredId = modelHint ? inferCliIdFromModel(modelHint, clis) : null;
     const inferred = inferredId ? clis.find((c) => c.id === inferredId) : undefined;
     if (inferred && installed(inferred.bin)) {
       cli = inferred;
