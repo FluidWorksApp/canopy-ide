@@ -24,12 +24,27 @@ describe("spawn focus", () => {
     expect(spawnedAgentTakesFocus(false)).toBe(false);
     expect(spawnedAgentTakesFocus(true)).toBe(true);
   });
+
+  it("never steals focus for hidden Lineage children", () => {
+    expect(spawnedAgentTakesFocus(true, "hidden")).toBe(false);
+    expect(spawnedAgentTakesFocus(false, "hidden")).toBe(false);
+  });
 });
 
 describe("placeSpawnedTab", () => {
   it("leaves a plain spawned tab outside the mux model", () => {
     const groups = {};
     expect(placeSpawnedTab(groups, [], "child", { mode: "tab" })).toEqual({ groups });
+  });
+
+  it("leaves a hidden Lineage child unsplit outside the mux model", () => {
+    const groups = {};
+    expect(
+      placeSpawnedTab(groups, [{ id: "parent", ptyId: 7 }], "child", {
+        mode: "hidden",
+        parentPtyId: 7,
+      }),
+    ).toEqual({ groups });
   });
 
   it("splits relative to the requested live terminal", () => {

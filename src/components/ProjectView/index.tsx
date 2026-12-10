@@ -28,6 +28,12 @@ import {
   shouldActivateAgentAction,
 } from "../../tabActivation";
 import {
+  buildLineageThreads,
+  hiddenChildRootTabId,
+  isHiddenLineageTab,
+  type LineageThreadStatus,
+} from "../../agentHierarchy";
+import {
   hostLiveTerminals,
   recoveredIdentity,
   rememberedLiveTerminal,
@@ -4264,13 +4270,15 @@ const ProjectViewBody = memo(function ProjectViewBody({
         throw new Error("Canopy received an incomplete agent spawn request");
       }
       const placement: AgentSpawnPlacement =
-        a.placement === "split"
-          ? {
-              mode: "split",
-              relativeToPtyId: a.relativeToPtyId as number,
-              direction: a.direction as "left" | "right" | "top" | "bottom",
-            }
-          : { mode: "tab" };
+        a.placement === "hidden"
+          ? { mode: "hidden", parentPtyId: a.parentPtyId }
+          : a.placement === "split"
+            ? {
+                mode: "split",
+                relativeToPtyId: a.relativeToPtyId as number,
+                direction: a.direction as "left" | "right" | "top" | "bottom",
+              }
+            : { mode: "tab" };
       if (
         placement.mode === "split" &&
         !tabsRef.current.some(
@@ -4365,14 +4373,22 @@ const ProjectViewBody = memo(function ProjectViewBody({
           executionMode: "pty",
         },
       });
+      const subtitle = launchOptions?.model
+        ? `${cli.name} · ${launchOptions.model}`
+        : cli.name;
       const spawnedTask = {
         runId: reservation.envelope.runId,
         attemptId: reservation.attempt.attemptId,
         parentPtyId: a.parentPtyId,
         depth: a.spawnDepth,
+        hidden: placement.mode === "hidden",
+        title,
+        subtitle,
+        startedAt: Math.floor(Date.now() / 1000),
       };
       const activate = spawnedAgentTakesFocus(
         getSettings().agentAskForAttention,
+        placement.mode,
       );
       const spawnEnv: [string, string][] = oneShot
         ? [...fleet.env, ["CANOPY_MICRO_TASK", "1"]]
@@ -4396,6 +4412,12 @@ const ProjectViewBody = memo(function ProjectViewBody({
         undefined,
         spawnedTask,
       );
+      const parentTab = tabsRef.current.find(
+        (tab) => tab.type === "terminal" && tab.ptyId === a.parentPtyId,
+      );
+      if (parentTab) {
+        recordTabOpener(tabOpenersRef.current, id, parentTab.id);
+      }
       try {
         const placed = placeSpawnedTab(
           terminalGroupsRef.current,
@@ -7721,6 +7743,16 @@ const ProjectViewBody = memo(function ProjectViewBody({
       });
     }
     const openersSnapshot = new Map(tabOpenersRef.current);
+    if (
+      closingTab?.type === "terminal" &&
+      closingTab.spawnedTask &&
+      !openersSnapshot.has(id)
+    ) {
+      const parentTab = tabsRef.current.find(
+        (t) => t.type === "terminal" && t.ptyId === closingTab.spawnedTask?.parentPtyId,
+      );
+      if (parentTab) openersSnapshot.set(id, parentTab.id);
+    }
     pruneClosedTabOpener(tabOpenersRef.current, id);
     setTabs((prev) => {
       const closing = prev.find((t) => t.id === id);
@@ -7945,11 +7977,26 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (tabIds.includes(activeTabIdRef.current ?? "")) {
         const remaining = tabsRef.current.filter((tab) => !hidden.has(tab.id));
         const firstIndex = tabsRef.current.findIndex((tab) => tab.id === tabIds[0]);
+        const activeClosingId = activeTabIdRef.current as string;
+        const openersSnapshot = new Map(tabOpenersRef.current);
+        const activeClosing = closingTabs.find((tab) => tab.id === activeClosingId);
+        if (
+          activeClosing?.type === "terminal" &&
+          activeClosing.spawnedTask &&
+          !openersSnapshot.has(activeClosingId)
+        ) {
+          const parentTab = tabsRef.current.find(
+            (t) =>
+              t.type === "terminal" &&
+              t.ptyId === activeClosing.spawnedTask?.parentPtyId,
+          );
+          if (parentTab) openersSnapshot.set(activeClosingId, parentTab.id);
+        }
         const picked = nextActiveTabAfterClose({
-          closingId: activeTabIdRef.current as string,
+          closingId: activeClosingId,
           closingIndex: firstIndex,
           remainingIds: remaining.map((tab) => tab.id),
-          openers: tabOpenersRef.current,
+          openers: openersSnapshot,
         });
         setActiveTabId(picked);
         if (picked) {
@@ -10926,7 +10973,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
           member.type === "terminal" &&
           (member.id === t.id ||
             (Boolean(t.paneGroup) && member.paneGroup === t.paneGroup)) &&
-          (!!agentIdForCommand(member.command) ||
+          (Boolean(member.spawnedTask) ||
+            !!agentIdForCommand(member.command) ||
             (member.ptyId != null && agentPtyIds.has(member.ptyId))),
       ),
     [agentPtyIds, tabs],
@@ -11127,6 +11175,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
     const out: SubTab[] = [];
     for (const tab of visibleTabs) {
       if (tab.type === "terminal" && tab.run) continue;
+      if (isHiddenLineageTab(visibleTabs, tab)) continue;
       if (tab.type !== "terminal" || !tab.paneGroup) {
         out.push(tab);
         continue;
@@ -11153,13 +11202,27 @@ const ProjectViewBody = memo(function ProjectViewBody({
     return out;
   }, [visibleTabs, tabs, terminalGroups]);
   const activeVisualTabId = useMemo(() => {
+    if (activeTab?.type === "terminal" && isHiddenLineageTab(visibleTabs, activeTab)) {
+      const rootId = hiddenChildRootTabId(visibleTabs, activeTab.id);
+      if (rootId) {
+        const rootTab = visibleTabs.find((tab) => tab.id === rootId);
+        if (rootTab?.type === "terminal" && rootTab.paneGroup) {
+          return (
+            stripTabs.find(
+              (tab) => tab.type === "terminal" && tab.paneGroup === rootTab.paneGroup,
+            )?.id ?? rootId
+          );
+        }
+        return rootId;
+      }
+    }
     if (activeTab?.type !== "terminal" || !activeTab.paneGroup) return activeTabId;
     return (
       stripTabs.find(
         (tab) => tab.type === "terminal" && tab.paneGroup === activeTab.paneGroup,
       )?.id ?? activeTabId
     );
-  }, [activeTab, activeTabId, stripTabs]);
+  }, [activeTab, activeTabId, stripTabs, visibleTabs]);
   const shellTabs = useMemo(
     () =>
       stripTabs.filter(
@@ -13417,6 +13480,20 @@ const ProjectViewBody = memo(function ProjectViewBody({
   // Derived, not stored: the overlay shows when the terminal in front is one you
   // opened it on. Anything else in front — another agent, a file, no agent tab
   // at all — and there is nothing to close, because it was never open for that.
+  const activeLineageThreads = useMemo(() => {
+    if (!activeTab || activeTab.type !== "terminal") return [];
+    const termTabs = visibleTabs.filter(
+      (tab): tab is TermSubTab => tab.type === "terminal",
+    );
+    return buildLineageThreads(termTabs, activeTab.id, (tab): LineageThreadStatus => {
+      const failed = tab.exitCode != null && tab.exitCode !== 0;
+      if (tab.exited) return failed ? "failed" : "done";
+      const state = lifeForPty(tab.ptyId).state;
+      if (state === "ended") return failed ? "failed" : "done";
+      if (state === "working" || state === "starting") return "running";
+      return "idle";
+    });
+  }, [activeTab, visibleTabs, lifeForPty]);
   const wsDrawerPty = agentTermWs?.ptyId ?? null;
   const wsDrawerOpen = wsDrawerPty != null && wsOpenPtys.has(wsDrawerPty);
   const setWsDrawerOpen = useCallback(
@@ -15795,6 +15872,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
                 // A terminal on another machine reports pids of that machine.
                 onStopServer={isAliasPty(agentTermWs.ptyId) ? undefined : stopServerFor(projectStats.find((s) => s.id === agentTermWs.ptyId), ipc.killProcess)}
                 life={lifeForPty(agentTermWs.ptyId)}
+                lineageThreads={activeLineageThreads}
+                onSelectLineageThread={selectUserTab}
                 onOpenWorkspace={() => setWsDrawerOpen(true)}
                 onDockChange={setCardDocked}
                 onSendToWorkspace={isRemoteHost() || !hasSendTargets ? undefined : () => {

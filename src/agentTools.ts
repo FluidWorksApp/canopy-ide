@@ -116,7 +116,7 @@ export const AGENT_TOOL_GROUPS: AgentToolGroup[] = [
       {
         name: "canopy_spawn_agent",
         label: "Spawn agent",
-        note: "Delegate a bounded brief to a new visible agent tab",
+        note: "Delegate a bounded brief to a child agent under Lineage",
       },
       {
         name: "canopy_message_agent",

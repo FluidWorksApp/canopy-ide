@@ -5,6 +5,7 @@ export const MAX_AGENT_SPAWN_CHILDREN = 4;
 
 export type AgentSpawnPlacement =
   | { mode: "tab" }
+  | { mode: "hidden"; parentPtyId: number }
   | {
       mode: "split";
       relativeToPtyId: number;
@@ -18,10 +19,12 @@ export interface SpawnPlacementTab {
 }
 
 /** The existing attention preference is the single focus authority for agent
- *  delegation. Off means create the tab and leave the user's current project,
- *  tab, and active split pane untouched. */
-export const spawnedAgentTakesFocus = (agentAskForAttention: boolean) =>
-  agentAskForAttention;
+ *  delegation, except for hidden Lineage children which always start quietly in
+ *  the background until the user clicks them in the Lineage panel. */
+export const spawnedAgentTakesFocus = (
+  agentAskForAttention: boolean,
+  placementMode?: AgentSpawnPlacement["mode"],
+) => (placementMode === "hidden" ? false : agentAskForAttention);
 
 /** The sanitized agent id as it appears in workspace branch names — the piece
  *  reuse and reap match on, so it must never drift from agentWorkspaceBranch. */
@@ -51,7 +54,7 @@ export function placeSpawnedTab(
   placement: AgentSpawnPlacement,
   activate = true,
 ): { groups: Record<string, TerminalGroup>; groupId?: string } {
-  if (placement.mode === "tab") return { groups };
+  if (placement.mode === "tab" || placement.mode === "hidden") return { groups };
   const target = tabs.find((tab) => tab.ptyId === placement.relativeToPtyId);
   if (!target) {
     throw new Error(

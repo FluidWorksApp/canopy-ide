@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildAgentHierarchy, flattenAgents, treeForTab } from "./agentHierarchy";
+import {
+  buildAgentHierarchy,
+  buildLineageThreads,
+  flattenAgents,
+  hiddenChildRootTabId,
+  isHiddenLineageTab,
+  treeForTab,
+} from "./agentHierarchy";
 import type { TermSubTab } from "./components/ProjectView/helpers";
 
 const tab = (id: string, ptyId: number, over: Partial<TermSubTab> = {}): TermSubTab =>
@@ -36,5 +43,91 @@ describe("buildAgentHierarchy", () => {
     const t = treeForTab(roots, "b");
     expect(t?.tabId).toBe("a");
     expect(flattenAgents([t!]).find((n) => n.tabId === "b")?.parentTabId).toBe("a");
+  });
+
+  it("includes one-shot delegated children that carry both micro and spawnedTask", () => {
+    const oneShot = tab("b", 2, {
+      micro: { taskId: "agent-delegation", runId: "r", attemptId: "a1" },
+      spawnedTask: { runId: "r", attemptId: "a1", parentPtyId: 1, depth: 1, hidden: true },
+    });
+    const roots = buildAgentHierarchy([tab("a", 1), oneShot]);
+    expect(roots).toHaveLength(1);
+    expect(roots[0].children.map((c) => c.tabId)).toEqual(["b"]);
+  });
+});
+
+describe("hidden Lineage helpers", () => {
+  const hiddenChild = (
+    id: string,
+    ptyId: number,
+    parentPtyId: number,
+    depth = 1,
+    extra: Partial<NonNullable<TermSubTab["spawnedTask"]>> = {},
+  ) =>
+    tab(id, ptyId, {
+      spawnedTask: {
+        runId: `run-${id}`,
+        attemptId: `att-${id}`,
+        parentPtyId,
+        depth,
+        hidden: true,
+        title: `Task ${id}`,
+        subtitle: "Claude Code · haiku",
+        startedAt: 1000,
+        ...extra,
+      },
+    });
+
+  it("hides delegated children from the top bar while their parent is open, and promotes orphans", () => {
+    const parent = tab("parent", 10);
+    const c1 = hiddenChild("c1", 11, 10, 1);
+    const c2 = hiddenChild("c2", 12, 11, 2);
+    const tabs = [parent, c1, c2];
+
+    expect(isHiddenLineageTab(tabs, parent)).toBe(false);
+    expect(isHiddenLineageTab(tabs, c1)).toBe(true);
+    expect(isHiddenLineageTab(tabs, c2)).toBe(true);
+    expect(hiddenChildRootTabId(tabs, "c1")).toBe("parent");
+    expect(hiddenChildRootTabId(tabs, "c2")).toBe("parent");
+
+    // If the parent closes, c1 becomes a visible top-level tab while c2 stays under c1.
+    const orphaned = [c1, c2];
+    expect(isHiddenLineageTab(orphaned, c1)).toBe(false);
+    expect(hiddenChildRootTabId(orphaned, "c1")).toBeNull();
+    expect(isHiddenLineageTab(orphaned, c2)).toBe(true);
+    expect(hiddenChildRootTabId(orphaned, "c2")).toBe("c1");
+  });
+
+  it("builds clickable Lineage threads for parent and child views, and stays empty for standalone agents", () => {
+    const parent = tab("parent", 10);
+    const c1 = hiddenChild("c1", 11, 10, 1);
+    const solo = tab("solo", 20);
+    const tabs = [parent, c1, solo];
+
+    expect(buildLineageThreads(tabs, "solo", () => "idle")).toEqual([]);
+
+    const fromParent = buildLineageThreads(tabs, "parent", (t) =>
+      t.id === "c1" ? "running" : "idle",
+    );
+    expect(fromParent).toEqual([
+      expect.objectContaining({ tabId: "parent", isRoot: true, active: true, depth: 0, status: "idle" }),
+      expect.objectContaining({
+        tabId: "c1",
+        isRoot: false,
+        active: false,
+        depth: 1,
+        title: "Task c1",
+        subtitle: "Claude Code · haiku",
+        status: "running",
+      }),
+    ]);
+
+    const fromChild = buildLineageThreads(tabs, "c1", (t) =>
+      t.id === "c1" ? "running" : "idle",
+    );
+    expect(fromChild.map((t) => ({ tabId: t.tabId, active: t.active }))).toEqual([
+      { tabId: "parent", active: false },
+      { tabId: "c1", active: true },
+    ]);
   });
 });

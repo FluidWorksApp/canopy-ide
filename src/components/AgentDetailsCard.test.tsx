@@ -345,6 +345,71 @@ describe("AgentDetailsCard", () => {
     expect(screen.getByText("1 failed")).toBeInTheDocument();
   });
 
+  it("shows spawned child threads in Lineage and switches threads on click", () => {
+    const onSelectLineageThread = vi.fn();
+    render(
+      <AgentDetailsCard
+        agent="antigravity"
+        repo="/r"
+        cwd="/r"
+        digest={{ session_id: "s-parent" }}
+        life={idle}
+        onOpenWorkspace={() => {}}
+        onSendToAgent={() => {}}
+        lineageThreads={[
+          {
+            tabId: "tab-parent",
+            ptyId: 10,
+            title: "Drift 3",
+            depth: 0,
+            isRoot: true,
+            active: true,
+            status: "idle",
+          },
+          {
+            tabId: "tab-haiku",
+            ptyId: 132,
+            title: "Prepare v0.5.28 release cut",
+            subtitle: "Claude Code · haiku",
+            depth: 1,
+            isRoot: false,
+            active: false,
+            status: "running",
+            startedAt: Math.floor(Date.now() / 1000) - 45,
+          },
+          {
+            tabId: "tab-done",
+            ptyId: 133,
+            title: "Finished lint helper",
+            subtitle: "Codex",
+            depth: 1,
+            isRoot: false,
+            active: false,
+            status: "done",
+          },
+        ]}
+        onSelectLineageThread={onSelectLineageThread}
+      />,
+    );
+    // 1 running spawned child thread + 1 running CLI subagent from the test fixture.
+    expect(screen.getByText("Lineage · 2 running")).toBeInTheDocument();
+    const parentBtn = screen.getByRole("button", { name: /Drift 3/ });
+    expect(parentBtn).toHaveAttribute("aria-current", "true");
+    const childBtn = screen.getByRole("button", { name: /Prepare v0\.5\.28 release cut/ });
+    expect(childBtn).not.toHaveAttribute("aria-current");
+    expect(screen.queryByText("Finished lint helper")).toBeNull();
+
+    fireEvent.click(childBtn);
+    expect(onSelectLineageThread).toHaveBeenCalledWith("tab-haiku");
+
+    fireEvent.click(parentBtn);
+    expect(onSelectLineageThread).toHaveBeenCalledWith("tab-parent");
+
+    fireEvent.click(screen.getByRole("button", { name: /Previous agents/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Finished lint helper/ }));
+    expect(onSelectLineageThread).toHaveBeenCalledWith("tab-done");
+  });
+
   it("lists the assets the agent made, shows a preview on hover, and opens one in a tab on click", async () => {
     const onOpenAsset = vi.fn();
     setup({ onOpenAsset });

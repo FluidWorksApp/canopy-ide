@@ -3555,9 +3555,9 @@ struct Action {
     icon: Option<String>,
     tags: Option<Vec<String>>,
     /// spawn_agent: the complete delegation brief plus launch presentation.
-    /// The child always opens as a pane beside its parent; `placement` and
-    /// `relativeToPtyId` from older sidecars arrive as unknown fields and are
-    /// ignored.
+    /// The child starts hidden under its parent's Lineage panel (no forced split);
+    /// `placement`, `relativeToPtyId`, and `direction` from older sidecars are
+    /// accepted for compatibility.
     agent: Option<String>,
     model: Option<String>,
     effort: Option<String>,
@@ -3993,20 +3993,18 @@ async fn action(
                     format!("spawn_agent brief is capped at {} KB", MAX_MESH_TEXT / 1024),
                 );
             }
-            // The child always lands beside its parent, in the parent's own
-            // tab — a delegation is part of the work in front of the user, not
-            // a new place to look. The tool no longer offers "tab", and the
-            // relative terminal is the caller itself, never a chosen one.
-            let direction = match act.direction.as_deref() {
-                None => "right",
-                Some(dir @ ("left" | "right" | "top" | "bottom")) => dir,
-                Some(_) => {
+            // The child starts hidden under its parent's Lineage panel rather
+            // than splitting the parent's terminal or adding a top-level tab.
+            // The user opens and switches between parent/child threads from
+            // the right-hand Lineage section whenever they want to inspect one.
+            if let Some(dir) = act.direction.as_deref() {
+                if !matches!(dir, "left" | "right" | "top" | "bottom") {
                     return (
                         StatusCode::BAD_REQUEST,
                         "direction must be left, right, top or bottom".into(),
                     );
                 }
-            };
+            }
             let live_children = snaps
                 .agents
                 .lock()
@@ -4061,9 +4059,8 @@ async fn action(
                     "model": act.model,
                     "effort": act.effort,
                     "provider": act.provider,
-                    "placement": "split",
+                    "placement": "hidden",
                     "relativeToPtyId": parent.pty_id,
-                    "direction": direction,
                     "autoClose": act.auto_close.unwrap_or(false),
                 }),
             );
