@@ -21,8 +21,8 @@ export async function packageFiles(dir = HERE) {
 export function manifest({ version, dependencies }) {
   return {
     name: 'canopy-host', version,
-    description: 'Run a Canopy workspace on any Linux machine and connect to it from the Canopy app.',
-    license: 'MIT', type: 'module', os: ['linux'], engines: { node: '>=22' },
+    description: 'Run a Canopy workspace on any Linux or macOS machine and connect to it from the Canopy app.',
+    license: 'MIT', type: 'module', os: ['linux', 'darwin'], engines: { node: '>=22' },
     bin: { 'canopy-host': 'canopy-host.mjs' },
     homepage: 'https://github.com/FluidWorksApp/canopy-ide/tree/main/packages/remote-host',
     repository: { type: 'git', url: 'git+https://github.com/FluidWorksApp/canopy-ide.git', directory: 'packages/remote-host' },
@@ -32,19 +32,19 @@ export function manifest({ version, dependencies }) {
 
 const README = `# canopy-host
 
-Run a Canopy workspace on any Linux machine, then connect to it from the Canopy app.
+Run a Canopy workspace on any Linux or macOS machine, then connect to it from the Canopy app.
 
     npx canopy-host up
 
 \`up\` checks the machine, sets up one workspace in \`~/work\`, installs a user service
-(systemd, no root) and prints a link. In Canopy, open **Add a workspace › Your own machine**
-and paste the link.
+(systemd on Linux, launchd on macOS, no root) and prints a link. In Canopy, open
+**Add a workspace › Your own machine** and paste the link.
 
 - On a Tailscale network the link uses this machine's tailnet name.
 - Otherwise it prints an \`ssh -L\` command to run on your computer first.
 - \`npx canopy-host link\` prints the link again. \`npx canopy-host status\` shows whether it runs.
 
-Needs Linux with Node.js 22 or newer, git and systemd. Workspaces run as your user, without containers.
+Needs Linux (with systemd) or macOS (with launchd), Node.js 22 or newer, and git. Workspaces run as your user, without containers.
 `;
 
 async function main([out, version]) {

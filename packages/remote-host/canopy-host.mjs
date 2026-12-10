@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// canopy-host: run a Canopy host on any Linux machine as the current user.
+// canopy-host: run a Canopy host on any Linux or macOS machine as the current user.
 //   up      check the machine, create a single-user config, install the user service
 //   serve   run the gateway with process workspaces (what the service runs)
 //   link    print the link to paste into the app (Add a workspace › Your own machine)
@@ -9,14 +9,16 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile, access, rm } from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { digest, validateConfig } from './policy.mjs';
 import { cgroupEnv, delegateHostCgroup } from './host-cgroup.mjs';
-import { readUpdateStatus, selfUpdate } from './host-self-update.mjs';
+import { LAUNCHD_LABEL, parseLaunchctlRunning, readUpdateStatus, selfUpdate } from './host-self-update.mjs';
+
+export { LAUNCHD_LABEL };
 
 const CODE_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PORT = 8787;
@@ -91,6 +93,65 @@ WantedBy=default.target
 `;
 }
 
+const xmlEscape = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** macOS LaunchAgent plist (`~/Library/LaunchAgents/dev.canopyide.canopy-host.plist`).
+ *  Carries a standard Homebrew + local PATH because launchd starts with only /usr/bin:/bin. */
+export function servicePlist({ node = process.execPath, script = path.join(CODE_DIR, 'canopy-host.mjs'), port = DEFAULT_PORT, home = os.homedir() } = {}) {
+  const logFile = path.join(hostPaths(home).dir, 'host.log');
+  const servicePath = [...new Set([
+    path.dirname(node),
+    path.join(home, '.local/bin'),
+    '/opt/homebrew/bin',
+    '/opt/homebrew/sbin',
+    '/usr/local/bin',
+    '/usr/bin',
+    '/bin',
+    '/usr/sbin',
+    '/sbin',
+  ].filter(Boolean))].join(':');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${LAUNCHD_LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${xmlEscape(node)}</string>
+    <string>${xmlEscape(script)}</string>
+    <string>serve</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PORT</key>
+    <string>${xmlEscape(port)}</string>
+    <key>CANOPY_SERVICE_ADMIN_SOCKET</key>
+    <string>off</string>
+    <key>PATH</key>
+    <string>${xmlEscape(servicePath)}</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>3</integer>
+  <key>StandardOutPath</key>
+  <string>${xmlEscape(logFile)}</string>
+  <key>StandardErrorPath</key>
+  <string>${xmlEscape(logFile)}</string>
+</dict>
+</plist>
+`;
+}
+
+export function servicePath(home = os.homedir(), platform = process.platform) {
+  return platform === 'darwin'
+    ? path.join(home, 'Library/LaunchAgents', `${LAUNCHD_LABEL}.plist`)
+    : path.join(home, '.config/systemd/user/canopy-host.service');
+}
+
 /** Where the service runs from. An npx copy sits in a cache npm may clear, so `up` installs the same version under ~/.canopy-host/app. */
 export function installPlan({ codeDir = CODE_DIR, home = os.homedir(), name, version } = {}) {
   const prefix = path.join(hostPaths(home).dir, 'app');
@@ -108,29 +169,67 @@ export async function listening(port, { host = '127.0.0.1', timeoutMs = 15000 } 
 
 const run = (command, args) => { try { return execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); } catch { return null; } };
 
-export function checks() {
+/** Find `tailscale`, including the macOS app bundle binary when it isn't on PATH. */
+export function runTailscale(args, { platform = process.platform, exec = run, exists = existsSync } = {}) {
+  const candidates = platform === 'darwin'
+    ? ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale']
+    : ['tailscale'];
+  for (const bin of candidates) {
+    if (bin.startsWith('/') && !exists(bin)) continue;
+    const out = exec(bin, args);
+    if (out !== null) return out;
+  }
+  return null;
+}
+
+export function checks(platform = process.platform, exec = run) {
   const major = Number(process.versions.node.split('.')[0]);
-  const claude = run('claude', ['--version']);
+  const claude = exec('claude', ['--version']);
+  const serviceCheck = platform === 'darwin'
+    ? { ok: exec('launchctl', ['help']) !== null, label: 'launchd (user)', fix: 'This needs launchctl.' }
+    : { ok: !!exec('systemctl', ['--user', '--version']), label: 'systemd (user)', fix: 'This needs systemd.' };
   return [
     { ok: major >= 22, label: `Node ${process.versions.node}`, fix: 'Install Node.js 22 or newer.' },
-    { ok: !!run('git', ['--version']), label: 'git', fix: 'Install git.' },
-    { ok: !!run('systemctl', ['--user', '--version']), label: 'systemd (user)', fix: 'This needs systemd.' },
-    { ok: !!run('gh', ['--version']), optional: true, label: 'GitHub CLI (gh)', fix: 'Install gh so Canopy can clone your private repositories here.' },
+    { ok: !!exec('git', ['--version']), label: 'git', fix: 'Install git.' },
+    serviceCheck,
+    { ok: !!exec('gh', ['--version']), optional: true, label: 'GitHub CLI (gh)', fix: 'Install gh so Canopy can clone your private repositories here.' },
     { ok: !!claude, optional: true, label: claude ? `claude ${claude.split(' ')[0]}` : 'claude not found', fix: 'Install Claude Code to run agents here.' },
-    { ok: true, optional: true, label: run('docker', ['--version']) ? 'Docker found, but workspaces run as you (no containers)' : 'No Docker needed: workspaces run as you' },
+    { ok: true, optional: true, label: exec('docker', ['--version']) ? 'Docker found, but workspaces run as you (no containers)' : 'No Docker needed: workspaces run as you' },
   ];
 }
 
 /** The tailnet IPv4 address, read only; canopy-host never runs `tailscale up` or `serve`. */
-export function tailnetAddress(read = () => run('tailscale', ['ip', '-4'])) {
+export function tailnetAddress(read = () => runTailscale(['ip', '-4'])) {
   const ip = (read() ?? '').split('\n')[0].trim();
   return /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(ip) ? ip : null;
 }
 
 /** This machine's MagicDNS name (box.tailnet.ts.net), which the app accepts over plain http. */
-export function tailnetName(read = () => run('tailscale', ['status', '--json', '--self=true', '--peers=false'])) {
+export function tailnetName(read = () => runTailscale(['status', '--json', '--self=true', '--peers=false'])) {
   try { const name = String(JSON.parse(read() ?? '').Self?.DNSName ?? '').replace(/\.$/, ''); return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$/i.test(name) ? name : null; }
   catch { return null; }
+}
+
+function launchdStatus(home = os.homedir(), exec = run, exists = existsSync) {
+  const plist = servicePath(home, 'darwin');
+  if (!exists(plist)) return 'not installed';
+  const uid = process.getuid?.() ?? 0;
+  const printed = exec('launchctl', ['print', `gui/${uid}/${LAUNCHD_LABEL}`]);
+  if (printed !== null) return parseLaunchctlRunning(printed) ? 'active' : 'inactive';
+  const listed = exec('launchctl', ['list', LAUNCHD_LABEL]);
+  return listed !== null && parseLaunchctlRunning(listed) ? 'active' : 'inactive';
+}
+
+function startLaunchd(plist, exec = run) {
+  const uid = process.getuid?.() ?? 0;
+  const domain = `gui/${uid}`;
+  const target = `${domain}/${LAUNCHD_LABEL}`;
+  if (exec('launchctl', ['bootout', target]) === null) exec('launchctl', ['unload', plist]);
+  if (exec('launchctl', ['bootstrap', domain, plist]) !== null) {
+    exec('launchctl', ['kickstart', '-k', target]);
+  } else {
+    exec('launchctl', ['load', '-w', plist]);
+  }
 }
 
 /** What the app's link field takes. The token stays in the #fragment. */
@@ -155,8 +254,9 @@ async function up(argv) {
   const setup = await initHost({ projects });
   const root = JSON.parse(await readFile(setup.config, 'utf8')).workspaces[0]?.root ?? projects;
   console.log(`\nProjects folder: ${root}${setup.created ? '' : ' (existing setup kept)'}`);
-  const unitDir = path.join(os.homedir(), '.config/systemd/user');
-  await mkdir(unitDir, { recursive: true });
+  const darwin = process.platform === 'darwin';
+  const unitFile = servicePath(os.homedir(), process.platform);
+  await mkdir(path.dirname(unitFile), { recursive: true });
   let own = {};
   try { own = JSON.parse(await readFile(path.join(CODE_DIR, 'package.json'), 'utf8')); } catch {}
   const plan = installPlan({ name: own.name, version: own.version });
@@ -165,14 +265,21 @@ async function up(argv) {
     try { execFileSync('npm', ['install', '--prefix', plan.prefix, '--no-audit', '--no-fund', '--omit=dev', plan.install], { stdio: 'inherit' }); }
     catch { console.log('✗ Could not install canopy-host for the service. Check npm can reach the registry, then run up again.'); process.exit(1); }
   }
-  await writeFile(path.join(unitDir, 'canopy-host.service'), serviceUnit({ script: plan.script }));
-  run('systemctl', ['--user', 'daemon-reload']);
-  run('systemctl', ['--user', 'enable', 'canopy-host']);
-  run('systemctl', ['--user', 'restart', 'canopy-host']);
-  if (!(await listening(DEFAULT_PORT))) { console.log('✗ The canopy-host service did not start. See: journalctl --user -u canopy-host'); process.exit(1); }
+  await writeFile(unitFile, darwin ? servicePlist({ script: plan.script }) : serviceUnit({ script: plan.script }));
+  if (darwin) {
+    startLaunchd(unitFile);
+  } else {
+    run('systemctl', ['--user', 'daemon-reload']);
+    run('systemctl', ['--user', 'enable', 'canopy-host']);
+    run('systemctl', ['--user', 'restart', 'canopy-host']);
+  }
+  if (!(await listening(DEFAULT_PORT))) {
+    console.log(darwin ? `✗ The canopy-host service did not start. See: ${path.join(hostPaths().dir, 'host.log')}` : '✗ The canopy-host service did not start. See: journalctl --user -u canopy-host');
+    process.exit(1);
+  }
   const ip = tailnetAddress();
-  console.log(`✓ Running, starts on boot · listening on 127.0.0.1${ip ? ` and your tailnet (${ip})` : ''}, never on public addresses`);
-  if (run('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger', '--value']) !== 'yes') console.log(`· To keep it running after you log out: sudo loginctl enable-linger ${os.userInfo().username}`);
+  console.log(`✓ Running, starts on login · listening on 127.0.0.1${ip ? ` and your tailnet (${ip})` : ''}, never on public addresses`);
+  if (!darwin && run('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger', '--value']) !== 'yes') console.log(`· To keep it running after you log out: sudo loginctl enable-linger ${os.userInfo().username}`);
   printLink((await readFile(setup.token, 'utf8')).trim());
 }
 
@@ -198,10 +305,14 @@ async function serve() {
   const config = validateConfig(JSON.parse(await readFile(process.env.CANOPY_HOST_CONFIG ?? paths.config, 'utf8')));
   const secret = (await readFile(paths.key, 'utf8')).trim();
   // Before any runner starts, so runners and terminals are born in host/.
-  const statusFile = path.join(paths.state, 'cgroup.json');
-  const cgroup = await delegateHostCgroup({ statusFile });
-  console.log(cgroup.ok ? 'Per-terminal memory limits on' : `Per-terminal memory limits off: ${cgroup.detail ?? `${cgroup.step}: ${cgroup.error}`}`);
-  Object.assign(process.env, cgroupEnv(cgroup, statusFile));
+  if (process.platform === 'linux') {
+    const statusFile = path.join(paths.state, 'cgroup.json');
+    const cgroup = await delegateHostCgroup({ statusFile });
+    console.log(cgroup.ok ? 'Per-terminal memory limits on' : `Per-terminal memory limits off: ${cgroup.detail ?? `${cgroup.step}: ${cgroup.error}`}`);
+    Object.assign(process.env, cgroupEnv(cgroup, statusFile));
+  } else {
+    console.log(`Per-terminal memory limits off (${process.platform})`);
+  }
   const [{ createGateway }, { ProcessWorkspaces }, { SessionResume }] = await Promise.all([import('./gateway.mjs'), import('./process-workspaces.mjs'), import('./session-resume.mjs')]);
   const workspaces = new ProcessWorkspaces({ secret });
   const server = createGateway({ config, workspaces, hostName: os.hostname(), hostVersion: await ownVersion(), hostUpdateStatus: () => readUpdateStatus() });
@@ -226,7 +337,7 @@ export function processResume({ config, workspaces, directory, SessionResume, ho
     directory, host: workspaces, config, home,
     root: workspace => workspaces.root(workspace),
     inspect: workspace => workspaces.runnerState(workspace),
-    listProcesses: async () => workspaces.listProcesses((await import('./session-resume.mjs')).PROCESS_SCRIPT),
+    listProcesses: async () => workspaces.listProcesses((await import('./session-resume.mjs')).processScriptFor(process.platform)),
   });
   resume.start();
   return resume;
@@ -257,7 +368,7 @@ async function update(argv) {
   const from = flag >= 0 ? argv[flag + 1] : null;
   const version = await ownVersion();
   if (!from || !version) { console.error('Usage: canopy-host update --from <package.tgz> (run from the unpacked package)'); process.exit(2); }
-  const result = await selfUpdate({ from: path.resolve(from), version, serviceUnit, listening, defaultPort: DEFAULT_PORT });
+  const result = await selfUpdate({ from: path.resolve(from), version, serviceUnit, servicePlist, listening, defaultPort: DEFAULT_PORT });
   // The app unpacks the package to a temporary folder named for this; nothing else is removed.
   const unpacked = path.dirname(CODE_DIR);
   if (/^canopy-host-update\.[A-Za-z0-9]+$/.test(path.basename(unpacked))) await rm(unpacked, { recursive: true, force: true });
@@ -277,6 +388,6 @@ if (isMain()) {
   else if (command === 'token') console.log((await readFile(hostPaths().token, 'utf8')).trim());
   else if (command === 'link') printLink((await readFile(hostPaths().token, 'utf8')).trim());
   else if (command === 'update') await update(argv);
-  else if (command === 'status') console.log(run('systemctl', ['--user', 'is-active', 'canopy-host']) ?? 'not installed');
+  else if (command === 'status') console.log(process.platform === 'darwin' ? launchdStatus() : (run('systemctl', ['--user', 'is-active', 'canopy-host']) ?? 'not installed'));
   else { console.error('Usage: canopy-host [up [--projects <dir>] | link | serve | token | status | update --from <package.tgz>]'); process.exit(2); }
 }

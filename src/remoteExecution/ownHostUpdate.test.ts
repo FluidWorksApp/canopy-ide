@@ -43,9 +43,11 @@ describe("ownHostStep", () => {
 });
 
 describe("installCommand", () => {
-  it("hands the package to systemd outside the host's service, and cleans up when it cannot", () => {
+  it("hands the package to systemd on Linux and launchctl on macOS, and cleans up when it cannot", () => {
     const line = installCommand(".canopy-host-update-0.5.24-ab12.tgz");
     expect(line).toContain("systemd-run --user --collect --unit=canopy-host-update");
+    expect(line).toContain("dev.canopyide.canopy-host-update");
+    expect(line).toContain("launchctl bootstrap");
     expect(line).toContain('update --from "$PWD/"\'.canopy-host-update-0.5.24-ab12.tgz\'');
     expect(line).toContain("canopy-host-update.XXXXXXXX");
     expect(line.endsWith("|| { rm -f '.canopy-host-update-0.5.24-ab12.tgz'; exit 1; }")).toBe(true);

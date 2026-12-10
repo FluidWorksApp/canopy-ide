@@ -36,7 +36,7 @@ test('the manifest runs the CLI, installs node-pty prebuilt, and leaves out unus
   const m = manifest({ version: '0.1.0', dependencies: own });
   assert.deepEqual(m.bin, { 'canopy-host': 'canopy-host.mjs' });
   assert.equal(m.name, 'canopy-host');
-  assert.deepEqual(m.os, ['linux']);
+  assert.deepEqual(m.os, ['linux', 'darwin']);
   assert.equal(m.dependencies['node-pty'], 'npm:@lydell/node-pty@1.1.0');
   assert.equal('@novnc/novnc' in m.dependencies, false);
   assert.equal(m.dependencies.ws, '8.22.0');
