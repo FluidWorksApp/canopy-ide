@@ -18,10 +18,42 @@
 // (its executablePath and args, see agent-browser.mjs) instead of T3's
 // launchOptions(); the profile directory is created with mode 0o700 as
 // Canopy did before.
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, readlink, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const constVoid = () => undefined;
+
+/**
+ * Removes orphaned Chromium Singleton* files left behind when a previous
+ * Chromium crashed or the macOS hostname changed between runs. Only removes
+ * the lock when `SingletonLock` is a symlink pointing to a PID that no longer
+ * exists (`ESRCH`), so a live Chromium (e.g. another copy of Canopy) is never
+ * disturbed.
+ */
+export async function clearStaleProfileLock(directory) {
+  let target;
+  try {
+    target = await readlink(join(directory, 'SingletonLock'));
+  } catch {
+    return false;
+  }
+  const match = /-(\d+)$/.exec(target);
+  if (!match) return false;
+  const pid = Number(match[1]);
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    if (error?.code !== 'ESRCH') return false;
+  }
+  await Promise.all(
+    ['SingletonLock', 'SingletonSocket', 'SingletonCookie'].map(name =>
+      rm(join(directory, name), { force: true }).catch(constVoid),
+    ),
+  );
+  return true;
+}
 
 export class BrowserContexts {
   /**
@@ -69,6 +101,7 @@ export class BrowserContexts {
   async createContext(profileId) {
     const directory = this.profileDirectory(profileId);
     await mkdir(directory, { recursive: true, mode: 0o700 });
+    await clearStaleProfileLock(directory);
     return this.options.launch(directory);
   }
 

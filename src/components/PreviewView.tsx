@@ -98,7 +98,7 @@ import {
   type CaptureMode,
   type CaptureRect,
 } from "../pageCapture";
-import { getSettings, updateSettings } from "../settings";
+import { getSettings, subscribeSettings, updateSettings } from "../settings";
 import { registerBrowserTarget } from "../previewAgent";
 import {
   publishVibePreviewContext,
@@ -245,9 +245,13 @@ export function PreviewView({
   // cookies were host-shared and its port ephemeral; that is what preview.rs
   // now provides.
   const remoteWorkspace = activeWorkspace();
+  const previewChrome = useSyncExternalStore(
+    subscribeSettings,
+    () => getSettings().previewChrome,
+  );
   // The Chrome engine runs on this computer only. A workspace keeps the proxy
   // until its forwarded ports are mapped for Chrome (workspace_forward.rs).
-  const wantChrome = !remoteWorkspace && getSettings().previewChrome;
+  const wantChrome = !remoteWorkspace && previewChrome;
   const hostState = useSyncExternalStore(subscribePreviewHost, previewHostState);
   // Started on demand, and again if the host went away (forget() publishes "starting").
   useEffect(() => {
