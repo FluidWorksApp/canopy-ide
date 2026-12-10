@@ -20,19 +20,35 @@ const execFileP = promisify(execFile);
 
 export { compareVersions };
 
-/** The port an installed unit serves on, so an update keeps it. */
-export function unitPort(text) {
-  const match = /\bPORT=(\d{2,5})\b/.exec(text ?? '');
-  return match ? Number(match[1]) : null;
+export const LAUNCHD_LABEL = 'dev.canopyide.canopy-host';
+
+/** True when `launchctl print` or `launchctl list` output shows the job running. */
+export function parseLaunchctlRunning(output) {
+  const text = String(output ?? '');
+  if (/\bstate\s*=\s*running\b/i.test(text)) return true;
+  if (/\bpid\s*=\s*[1-9]\d*\b/i.test(text)) return true;
+  if (/"PID"\s*=\s*[1-9]\d*/.test(text)) return true;
+  return /^[1-9]\d*\s+\S+\s+/m.test(text.trim());
 }
 
-export function updatePaths(home = os.homedir()) {
+/** The port an installed unit or LaunchAgent plist serves on, so an update keeps it. */
+export function unitPort(text) {
+  const systemd = /\bPORT=(\d{2,5})\b/.exec(text ?? '');
+  if (systemd) return Number(systemd[1]);
+  const plist = /<key>PORT<\/key>\s*<string>(\d{2,5})<\/string>/.exec(text ?? '');
+  return plist ? Number(plist[1]) : null;
+}
+
+export function updatePaths(home = os.homedir(), platform = process.platform) {
   const dir = path.join(home, '.canopy-host');
   const app = path.join(dir, 'app');
+  const unit = platform === 'darwin'
+    ? path.join(home, 'Library/LaunchAgents', `${LAUNCHD_LABEL}.plist`)
+    : path.join(home, '.config/systemd/user/canopy-host.service');
   return {
     dir, app, next: path.join(dir, 'app.next'), previous: path.join(dir, 'app.previous'),
     status: path.join(dir, 'update.json'),
-    unit: path.join(home, '.config/systemd/user/canopy-host.service'),
+    unit,
     script: root => path.join(root, 'node_modules', 'canopy-host', 'canopy-host.mjs'),
   };
 }
@@ -54,11 +70,13 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
  * previous host and unit come back and the service is restarted onto them.
  */
 export async function selfUpdate({
-  from, version, home = os.homedir(), node = process.execPath, serviceUnit, listening, defaultPort,
+  from, version, home = os.homedir(), node = process.execPath, platform = process.platform,
+  uid = process.getuid?.(), serviceUnit, servicePlist, listening, defaultPort,
   run = (command, args, options) => execFileP(command, args, { maxBuffer: 16 * 1024 * 1024, ...options }),
   log = console.log, settleMs = 5000, now = Date.now,
 }) {
-  const p = updatePaths(home);
+  const darwin = platform === 'darwin';
+  const p = updatePaths(home, platform);
   await mkdir(p.dir, { recursive: true, mode: 0o700 });
   const status = async value => { await writeFile(p.status, JSON.stringify({ ...value, at: now() }) + '\n', { mode: 0o600 }); return value; };
   let installed = null;
@@ -69,8 +87,35 @@ export async function selfUpdate({
     return status({ version: installed, ok: true, skipped: true });
   }
   // npm sits beside the node that runs the service; the caller's PATH may be empty.
-  const env = { ...process.env, PATH: [path.dirname(node), '/usr/local/bin', '/usr/bin', '/bin', process.env.PATH].filter(Boolean).join(':') };
+  const env = { ...process.env, PATH: [path.dirname(node), ...(darwin ? ['/opt/homebrew/bin', '/opt/homebrew/sbin'] : []), '/usr/local/bin', '/usr/bin', '/bin', process.env.PATH].filter(Boolean).join(':') };
   const systemctl = (...args) => run('systemctl', ['--user', ...args], { env });
+  const launchctl = (...args) => run('launchctl', args, { env });
+  const domain = `gui/${uid ?? 0}`;
+  const target = `${domain}/${LAUNCHD_LABEL}`;
+  const restartService = async () => {
+    if (!darwin) {
+      await systemctl('daemon-reload');
+      await systemctl('restart', 'canopy-host');
+      return;
+    }
+    await launchctl('bootout', target).catch(() => launchctl('unload', p.unit).catch(() => {}));
+    try {
+      await launchctl('bootstrap', domain, p.unit);
+      await launchctl('kickstart', '-k', target).catch(() => {});
+    } catch {
+      await launchctl('load', '-w', p.unit);
+    }
+  };
+  const serviceActive = async () => {
+    if (!darwin) {
+      const active = await systemctl('is-active', 'canopy-host').then(r => String(r.stdout).trim(), () => 'failed');
+      return active === 'active';
+    }
+    const printed = await launchctl('print', target).then(r => String(r.stdout ?? ''), () => null);
+    if (printed !== null) return parseLaunchctlRunning(printed);
+    const listed = await launchctl('list', LAUNCHD_LABEL).then(r => String(r.stdout ?? ''), () => '');
+    return parseLaunchctlRunning(listed);
+  };
   let previousUnit = null;
   try { previousUnit = await readFile(p.unit, 'utf8'); } catch {}
   const port = unitPort(previousUnit) ?? defaultPort;
@@ -96,14 +141,15 @@ export async function selfUpdate({
     await rename(p.next, p.app);
     swapped = true;
     await mkdir(path.dirname(p.unit), { recursive: true });
-    await writeFile(p.unit, serviceUnit({ node, script: p.script(p.app), port }));
-    await systemctl('daemon-reload');
-    await systemctl('restart', 'canopy-host');
+    const config = darwin
+      ? servicePlist({ node, script: p.script(p.app), port, home })
+      : serviceUnit({ node, script: p.script(p.app), port });
+    await writeFile(p.unit, config);
+    await restartService();
     if (!(await listening(port, { timeoutMs: 30000 }))) return false;
-    // A host that listens and then crashes is restarted by systemd in a loop: look again.
+    // A host that listens and then crashes is restarted in a loop: look again.
     await pause(settleMs);
-    const active = await systemctl('is-active', 'canopy-host').then(r => String(r.stdout).trim(), () => 'failed');
-    return active === 'active' && listening(port, { timeoutMs: 10000 });
+    return (await serviceActive()) && listening(port, { timeoutMs: 10000 });
   };
   let ok = false, error = null;
   try { ok = await up(); } catch (e) { error = e; }
@@ -122,8 +168,7 @@ export async function selfUpdate({
     }
     await rm(p.next, { recursive: true, force: true });
     if (previousUnit !== null) await writeFile(p.unit, previousUnit);
-    await systemctl('daemon-reload');
-    await systemctl('restart', 'canopy-host');
+    await restartService();
   } catch (e) {
     return status({ version, ok: false, error: `${reason}; restoring the previous host failed too: ${e?.message ?? e}` });
   }

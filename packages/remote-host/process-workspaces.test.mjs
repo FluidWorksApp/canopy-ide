@@ -5,7 +5,7 @@ import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ProcessWorkspaces } from './process-workspaces.mjs';
-import { initHost, serviceUnit, hostPaths } from './canopy-host.mjs';
+import { initHost, serviceUnit, servicePlist, servicePath, checks, runTailscale, hostPaths, LAUNCHD_LABEL } from './canopy-host.mjs';
 import { validateConfig, digest } from './policy.mjs';
 
 const SECRET = 'x'.repeat(64);
@@ -78,6 +78,36 @@ test('the user service runs serve without the harness daemon', () => {
   assert.match(unit, /^ExecStart=\/usr\/bin\/node \/opt\/ch\/canopy-host\.mjs serve$/m);
   assert.match(unit, /CANOPY_SERVICE_ADMIN_SOCKET=off/);
   assert.match(unit, /WantedBy=default\.target/);
+});
+
+test('the macOS LaunchAgent plist runs serve with Homebrew on PATH and XML-escaped paths', () => {
+  const plist = servicePlist({ node: '/opt/homebrew/bin/node', script: '/Users/me & co/.canopy-host/app/canopy-host.mjs', port: 8799, home: '/Users/me & co' });
+  assert.match(plist, new RegExp(`<string>${LAUNCHD_LABEL}</string>`));
+  assert.match(plist, /<string>\/opt\/homebrew\/bin\/node<\/string>/);
+  assert.match(plist, /<string>\/Users\/me &amp; co\/\.canopy-host\/app\/canopy-host\.mjs<\/string>/);
+  assert.match(plist, /<key>PORT<\/key>\s*<string>8799<\/string>/);
+  assert.match(plist, /<key>CANOPY_SERVICE_ADMIN_SOCKET<\/key>\s*<string>off<\/string>/);
+  assert.match(plist, /\/opt\/homebrew\/bin/);
+  assert.equal(servicePath('/Users/me', 'darwin'), `/Users/me/Library/LaunchAgents/${LAUNCHD_LABEL}.plist`);
+  assert.equal(servicePath('/home/me', 'linux'), '/home/me/.config/systemd/user/canopy-host.service');
+});
+
+test('checks require launchctl on macOS and systemd on Linux, and Tailscale falls back to macOS app bundle', () => {
+  const darwinChecks = checks('darwin', (cmd) => (cmd === 'git' || cmd === 'launchctl' ? 'ok' : null));
+  assert.equal(darwinChecks.find(c => c.label === 'launchd (user)')?.ok, true);
+  assert.equal(darwinChecks.some(c => c.label === 'systemd (user)'), false);
+
+  const linuxChecks = checks('linux', (cmd) => (cmd === 'git' || cmd === 'systemctl' ? 'ok' : null));
+  assert.equal(linuxChecks.find(c => c.label === 'systemd (user)')?.ok, true);
+
+  const tried = [];
+  const out = runTailscale(['ip', '-4'], {
+    platform: 'darwin',
+    exists: (p) => p === '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
+    exec: (bin) => { tried.push(bin); return bin.includes('Tailscale.app') ? '100.64.1.2' : null; },
+  });
+  assert.equal(out, '100.64.1.2');
+  assert.deepEqual(tried, ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']);
 });
 
 test('the connect link carries the address, and the token only in the fragment', async () => {

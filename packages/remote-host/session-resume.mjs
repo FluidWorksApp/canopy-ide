@@ -160,6 +160,9 @@ export function foldEvents(agents,lines,now=Date.now()){
 
 /** /proc listing inside the container, one process per line: pid, ppid, argv. */
 export const PROCESS_SCRIPT='for d in /proc/[0-9]*; do p=${d#/proc/}; s=$(cat $d/stat 2>/dev/null) || continue; s=${s##*) }; set -- $s; printf "%s\\t%s\\t" "$p" "$2"; tr "\\000" "\\037" < $d/cmdline 2>/dev/null; echo; done';
+/** Process listing on macOS (no /proc), matching parseProcesses's pid\tppid\targv format. */
+export const MACOS_PROCESS_SCRIPT=`ps -axo pid=,ppid=,command= | awk '{p=$1; q=$2; $1=$2=""; sub(/^  */, ""); gsub(/ /, "\\037"); printf "%s\\t%s\\t%s\\n", p, q, $0}'`;
+export const processScriptFor=(platform=process.platform)=>platform==='darwin'?MACOS_PROCESS_SCRIPT:PROCESS_SCRIPT;
 export function parseProcesses(text){
  const processes=[];
  for(const line of String(text).split('\n')){

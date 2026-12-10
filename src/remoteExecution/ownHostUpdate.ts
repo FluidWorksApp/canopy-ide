@@ -45,23 +45,46 @@ export function ownHostStep(list: HostListing, appVersion: string, pkg: HostPack
 
 const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
-/** The shell line that hands the uploaded package to the machine's systemd,
+/** The shell line that hands the uploaded package to the machine's service
+ *  manager (`systemd-run --user` on Linux, a one-shot LaunchAgent on macOS),
  *  outside the host's own service, which the install restarts. Runs in the
  *  workspace folder, where the package was uploaded. */
 export function installCommand(file: string): string {
   if (!/^\.canopy-host-update-[\w.-]+\.tgz$/.test(file)) throw Error('Invalid host package name');
   const f = quote(file);
-  return [
-    // A service's PATH can be bare; the tools below live in the standard places.
-    `export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"`,
-    `d=$(mktemp -d "\${TMPDIR:-/tmp}/canopy-host-update.XXXXXXXX")`,
-    `tar -xzf ${f} -C "$d"`,
-    `u=$(id -u)`,
+  const darwinWritePlist =
+    `"$n" -e 'const fs=require("fs"),e=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");` +
+    `const[node,script,from,home,out]=process.argv.slice(1);` +
+    `fs.writeFileSync(out,\`<?xml version="1.0" encoding="UTF-8"?>` +
+    `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` +
+    `<plist version="1.0"><dict><key>Label</key><string>dev.canopyide.canopy-host-update</string>` +
+    `<key>ProgramArguments</key><array><string>\${e(node)}</string><string>\${e(script)}</string>` +
+    `<string>update</string><string>--from</string><string>\${e(from)}</string></array>` +
+    `<key>WorkingDirectory</key><string>\${e(home)}</string><key>RunAtLoad</key><true/>` +
+    `<key>StandardOutPath</key><string>\${e(home)}/.canopy-host/update.log</string>` +
+    `<key>StandardErrorPath</key><string>\${e(home)}/.canopy-host/update.log</string></dict></plist>\\n\`);' ` +
+    `"$n" "$d/package/canopy-host.mjs" "$PWD/"${f} "$HOME" "$d/update.plist"`;
+  const darwinBranch = [
+    `n=$(sed -n '/<key>ProgramArguments<\\/key>/,/<\\/array>/s/.*<string>\\([^<]*node\\)<\\/string>.*/\\1/p' "$HOME/Library/LaunchAgents/dev.canopyide.canopy-host.plist" 2>/dev/null | head -n 1)`,
+    `{ [ -x "$n" ] || n=$(command -v node || echo /opt/homebrew/bin/node); }`,
+    darwinWritePlist,
+    `{ launchctl bootout "gui/$u/dev.canopyide.canopy-host-update" 2>/dev/null || true; }`,
+    `{ launchctl bootstrap "gui/$u" "$d/update.plist" || launchctl load "$d/update.plist"; }`,
+  ].join(' && ');
+  const linuxBranch = [
     `export XDG_RUNTIME_DIR="/run/user/$u" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$u/bus"`,
     // The node the service runs already, else the one on PATH.
     `n=$(sed -n 's/^ExecStart=\\([^ ]*node\\) .*/\\1/p' "$HOME/.config/systemd/user/canopy-host.service" 2>/dev/null | head -n 1)`,
     `{ [ -x "$n" ] || n=$(command -v node || echo /usr/bin/node); }`,
     `systemd-run --user --collect --unit=canopy-host-update --working-directory="$HOME" "$n" "$d/package/canopy-host.mjs" update --from "$PWD/"${f}`,
+  ].join(' && ');
+  return [
+    // A service's PATH can be bare; the tools below live in the standard places.
+    `export PATH="/opt/homebrew/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"`,
+    `d=$(mktemp -d "\${TMPDIR:-/tmp}/canopy-host-update.XXXXXXXX")`,
+    `tar -xzf ${f} -C "$d"`,
+    `u=$(id -u)`,
+    `if [ "$(uname -s)" = Darwin ]; then ${darwinBranch}; else ${linuxBranch}; fi`,
   ].join(' && ') + ` || { rm -f ${f}; exit 1; }`;
 }
 
@@ -91,7 +114,7 @@ export async function pushHostPackage({ pkg, read, native, run, suffix = Math.ra
     throw error;
   }
   const code = await run(installCommand(file));
-  if (code !== 0) throw Error(code === null ? 'The machine did not start the update' : 'The machine could not start the update (systemd-run failed)');
+  if (code !== 0) throw Error(code === null ? 'The machine did not start the update' : 'The machine could not start the update');
 }
 
 /** One try per machine and version, kept across launches: a host too old to
