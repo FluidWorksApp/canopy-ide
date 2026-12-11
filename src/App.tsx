@@ -237,6 +237,11 @@ import {
 } from "./governorPrompt";
 import { identifyAgent } from "./agentIdentity";
 import { terminalDisplayName } from "./agentDisplayName";
+import {
+  subscribeTerminalLabels,
+  terminalLabel,
+  terminalLabelsVersion,
+} from "./agentLifeRegistry";
 import { shouldOnboard, markOnboarded } from "./onboarding";
 import { isSelftest, setSelftestMode } from "./selftest/mode";
 import { startBrowserWatchdog } from "./browserWatchdog";
@@ -528,6 +533,9 @@ export default function App() {
   const pendingGovernorTargetSession = pendingGovernorSessions.find(
     (session) => session.id === pendingGovernorId,
   );
+  useSyncExternalStore(subscribeTerminalLabels, terminalLabelsVersion);
+  const pendingGovernorTargetTitle =
+    pendingGovernorId != null ? terminalLabel(pendingGovernorId) : undefined;
   const pendingGovernorMemberIds = pendingGovernorMembers
     .map((member) => member.id)
     .join(",");
@@ -535,6 +543,7 @@ export default function App() {
     if (pendingGovernorId == null || !pendingGovernorRequestId) return;
     const terminalName = terminalDisplayName({
       id: pendingGovernorId,
+      title: pendingGovernorTargetTitle,
       name: pendingGovernorTargetSession?.name,
       agent: identifyAgent(pendingGovernorTargetSession?.agent_hint) != null,
     });
@@ -567,6 +576,7 @@ export default function App() {
     pendingGovernorTargetSession?.agent_hint,
     pendingGovernorTargetSession?.cwd,
     pendingGovernorTargetSession?.name,
+    pendingGovernorTargetTitle,
   ]);
   useEffect(() => {
     if (showTerminalMemoryPrompts) return;
@@ -3372,11 +3382,12 @@ export default function App() {
           // reaches the OS, and it survives as history.
           const ask = (question: string, options: string[]) =>
             new Promise<string>((resolve) => {
-              const attentionId = postAttention({
+            const label = op.ptyId != null ? terminalLabel(op.ptyId) : undefined;
+            const attentionId = postAttention({
                 kind: "question",
                 tone: "info",
                 title: question,
-                body: "An agent is asking",
+                body: label ? `${label} is asking` : "An agent is asking",
                 source: "agent",
                 ...projectIdentity(op.route),
                 where:
@@ -4503,14 +4514,17 @@ export default function App() {
             const session = pendingGovernorSessions.find(
               (candidate) => candidate.id === status.id,
             );
+            const title = terminalLabel(status.id);
             return {
               status,
-              session: session
-                ? {
-                    name: session.name,
-                    agent: identifyAgent(session.agent_hint) != null,
-                  }
-                : undefined,
+              session:
+                session || title
+                  ? {
+                      title,
+                      name: session?.name,
+                      agent: identifyAgent(session?.agent_hint) != null,
+                    }
+                  : undefined,
             };
           })}
           capability={terminalGovernor.capability}
