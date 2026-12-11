@@ -99,6 +99,25 @@ describe("terminalDisplayName", () => {
       "Terminal 7",
     );
   });
+
+  it("always prefers the human tab title over an internal codename", () => {
+    expect(
+      terminalDisplayName({
+        id: 11,
+        title: "Relay onboarding",
+        name: "Broomstick 11",
+        agent: true,
+      }),
+    ).toBe("Relay onboarding");
+    expect(
+      terminalDisplayName({
+        id: 12,
+        title: "API server",
+        name: "Broomstick 12",
+        agent: false,
+      }),
+    ).toBe("API server");
+  });
 });
 
 describe("tabNamesByPty", () => {

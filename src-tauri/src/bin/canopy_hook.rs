@@ -4768,9 +4768,10 @@ fn mesh_tool_defs() -> Vec<serde_json::Value> {
         }),
         serde_json::json!({
             "name": "canopy_mesh_send",
-            "description": "Send another agent a first-class mesh message: the full body is recorded under a stable id — multi-line is fine, it is fetched, not typed — and the target's terminal gets a one-line notice carrying that id so it knows to look. Prefer this over canopy_message_agent whenever the message is more than one line, shares files, answers an earlier message, or should be findable later; use canopy_message_agent for a quick one-liner. `items` shares files by absolute path (a screenshot, a log, a diff) which the receiver opens with its own tools. `replyTo` threads it under the message it answers. `ref` ({kind, id}) tags it to a task, PR or attempt so canopy_mesh can list the whole conversation about that thing in one query. The notice still interrupts the target exactly like canopy_message_agent — check canopy_agents first, and only agent sessions can be messaged. Sends are recorded whether or not the notice landed; the record's `submitted` says which.",
+            "description": "Send another agent a first-class mesh message: the full body is recorded under a stable id — multi-line is fine, it is fetched, not typed — and the target's terminal gets a one-line notice carrying that id so it knows to look. Prefer this over canopy_message_agent whenever the message is more than one line, shares files, answers an earlier message, or should be findable later; use canopy_message_agent for a quick one-liner. Address the target by `ptyId` or `name` (its human tab title, descriptive keywords, or codename from canopy_agents). `items` shares files by absolute path (a screenshot, a log, a diff) which the receiver opens with its own tools. `replyTo` threads it under the message it answers. `ref` ({kind, id}) tags it to a task, PR or attempt so canopy_mesh can list the whole conversation about that thing in one query. The notice still interrupts the target exactly like canopy_message_agent — check canopy_agents first, and only agent sessions can be messaged. Sends are recorded whether or not the notice landed; the record's `submitted` says which.",
             "inputSchema": { "type": "object", "properties": {
                 "ptyId": { "type": "integer", "description": "Terminal id of the agent to message (from canopy_agents). Must be an agent session, not a shell or a run" },
+                "name": { "type": "string", "description": "Human tab title, descriptive keywords, or codename of the agent to message in this project (from canopy_agents), instead of ptyId" },
                 "workspace": { "type": "string", "description": "A cloud workspace by name (from canopy_mesh_targets, which lists its agents): the message goes to its Canopy service, which delivers it even while this machine is offline. Name the agent there with `agent` or `ptyId`. Its reply arrives in this terminal as a mesh notice tagged ref {kind: \"relay\", id}" },
                 "agent": { "type": "string", "description": "With `workspace`: the agent's name in that cloud workspace" },
                 "text": { "type": "string", "description": "The message, in full — multi-line markdown is fine. The target reads it from the mesh; only a one-line preview is typed" },
@@ -5424,10 +5425,10 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_agents",
-            "description": "What the other agent sessions in this project are doing — often where the context behind a request already is. Each live row has a stable Canopy-assigned name plus its terminal id, and `tasks` when the agent keeps a task list ({done, total, current}: how far along it is); pass name, ptyId, or session for that agent's full conversation and every task step. Also includes held file claims for the shared checkout.",
+            "description": "What the other agent sessions in this project are doing — often where the context behind a request already is. Each live row has `title` (the human tab title the user sees — always refer to terminals by `title` when speaking to the user, not the internal codename `name`), `workingOn`, `ptyId`, and `tasks` when the agent keeps a task list ({done, total, current}: how far along it is); pass name (human title, descriptive keywords, or codename), ptyId, or session for that agent's full conversation and every task step. Also includes held file claims for the shared checkout.",
             "inputSchema": { "type": "object", "properties": {
                 "ptyId": { "type": "integer", "description": "One agent, by terminal — adds its conversation" },
-                "name": { "type": "string", "description": "One agent, by its stable Canopy-assigned name — adds its conversation" },
+                "name": { "type": "string", "description": "One agent, by its human tab title, descriptive keywords, or codename — adds its conversation" },
                 "session": { "type": "string", "description": "One agent, by session id (prefix is enough)" },
                 "transcript": { "type": "integer", "description": "Turns to include (default 12, max 100)" }
             }, "additionalProperties": false }
@@ -5443,10 +5444,10 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_message_agent",
-            "description": "Send a one-line message to another agent session by its stable Canopy name or terminal id from canopy_agents. The name is only a label: Canopy resolves it inside this project and still delivers through the authenticated PTY. This genuinely interrupts the target. Pass `pr` instead to reach whoever raised a pull request.",
+            "description": "Send a one-line message to another agent session by its human tab title / descriptive name (or codename) or terminal id from canopy_agents. Canopy resolves the name inside this project and still delivers through the authenticated PTY. This genuinely interrupts the target. Pass `pr` instead to reach whoever raised a pull request.",
             "inputSchema": { "type": "object", "properties": {
                 "ptyId": { "type": "integer", "description": "Terminal id of the agent to message (from canopy_agents). Must be an agent session, not a shell or a run" },
-                "name": { "type": "string", "description": "Stable Canopy-assigned agent name from canopy_agents, instead of ptyId" },
+                "name": { "type": "string", "description": "Human tab title, descriptive keywords, or codename from canopy_agents, instead of ptyId" },
                 "pr": { "type": "string", "description": "A pull request number (\"323\") or url, instead of ptyId — Canopy finds the session that raised it" },
                 "text": { "type": "string", "description": "What to say — one line, sent as if typed. Line breaks and control characters are stripped before it is delivered" }
             }, "required": ["text"], "additionalProperties": false }
@@ -6325,10 +6326,18 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
             ))
         }
         "canopy_mesh_send" => {
-            let pty = args
-                .get("ptyId")
-                .and_then(|v| v.as_u64())
-                .ok_or("missing required argument: ptyId (a terminal id from canopy_agents)")?;
+            let pty = args.get("ptyId").and_then(|v| v.as_u64());
+            let name = args
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|v| !v.is_empty());
+            if pty.is_none() && name.is_none() {
+                return Err(
+                    "missing required argument: ptyId or name (a terminal title, description, or id from canopy_agents)"
+                        .into(),
+                );
+            }
             let body = args
                 .get("text")
                 .and_then(|v| v.as_str())
@@ -6337,6 +6346,7 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
                 "kind": "mesh_send",
                 "cwd": cwd(),
                 "ptyId": pty,
+                "name": name,
                 "text": body,
                 "items": args.get("items"),
                 "replyTo": args.get("replyTo"),
@@ -7218,10 +7228,15 @@ fn agents_json(args: &serde_json::Value) -> Result<String, String> {
             }
         }
         if let Some(want) = want_name {
-            if !live
-                .and_then(|agent| agent["name"].as_str())
-                .is_some_and(|name| name.eq_ignore_ascii_case(want))
-            {
+            if !agent_matches_query(
+                want,
+                live.and_then(|agent| agent["title"].as_str()),
+                live.and_then(|agent| agent["name"].as_str()),
+                d["working_on"]
+                    .as_str()
+                    .or_else(|| live.and_then(|agent| agent["description"].as_str())),
+                live.and_then(|agent| agent["dir"].as_str()),
+            ) {
                 continue;
             }
         }
@@ -7313,10 +7328,13 @@ fn agents_json(args: &serde_json::Value) -> Result<String, String> {
             continue;
         }
         if let Some(want) = want_name {
-            if !a["name"]
-                .as_str()
-                .is_some_and(|name| name.eq_ignore_ascii_case(want))
-            {
+            if !agent_matches_query(
+                want,
+                a["title"].as_str(),
+                a["name"].as_str(),
+                a["description"].as_str(),
+                a["dir"].as_str(),
+            ) {
                 continue;
             }
         }
@@ -7397,12 +7415,70 @@ fn agents_json(args: &serde_json::Value) -> Result<String, String> {
              state is as of their last hook event, not this instant: \"stale\" means the tab is \
              still open but has published nothing for half an hour, \"unknown\" that Canopy \
              shows an agent there which has published nothing at all. Both are running and both \
-             can be messaged. Pass name, ptyId, or session for one agent's conversation; \
-             canopy_message_agent(name) resolves it to the authenticated terminal. A row with a null ptyId belongs to \
-             another Canopy window and can be read but not messaged."
+             can be messaged. Always refer to terminals to the user by `title` (what they see on \
+             the tab), not the internal codename `name`. Pass name (human title, descriptive \
+             keywords, or codename), ptyId, or session for one agent's conversation; \
+             canopy_message_agent(name) and canopy_mesh_send(name) resolve it to the authenticated \
+             terminal. A row with a null ptyId belongs to another Canopy window and can be read \
+             but not messaged."
         },
     })
     .to_string())
+}
+
+fn normalize_agent_lookup(raw: &str) -> String {
+    raw.chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Match a `canopy_agents(name=...)` query against an agent's human tab title,
+/// internal codename, current focus/description, or folder basename.
+fn agent_matches_query(
+    want: &str,
+    title: Option<&str>,
+    codename: Option<&str>,
+    working_on: Option<&str>,
+    dir: Option<&str>,
+) -> bool {
+    let want = want.trim();
+    if want.is_empty() {
+        return false;
+    }
+    if title.is_some_and(|t| t.trim().eq_ignore_ascii_case(want))
+        || codename.is_some_and(|n| n.trim().eq_ignore_ascii_case(want))
+    {
+        return true;
+    }
+    let query_norm = normalize_agent_lookup(want);
+    if query_norm.is_empty() {
+        return false;
+    }
+    if title
+        .map(normalize_agent_lookup)
+        .is_some_and(|t| !t.is_empty() && t.contains(&query_norm))
+    {
+        return true;
+    }
+    let haystack = normalize_agent_lookup(&format!(
+        "{} {} {} {}",
+        title.unwrap_or(""),
+        working_on.unwrap_or(""),
+        dir.unwrap_or(""),
+        codename.unwrap_or(""),
+    ));
+    query_norm
+        .split_whitespace()
+        .all(|tok| haystack.contains(tok))
 }
 
 /// How much of a transcript's tail to read first. Transcripts run to megabytes
@@ -10745,5 +10821,44 @@ mod screenshot_tests {
         let other = serde_json::json!({ "tool_name": "Bash", "tool_response": [{ "source": { "data": "aGk=" } }] });
         assert!(save_screenshot(&dir_s, "sid", &other).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn agent_query_matches_human_title_description_and_codename() {
+        assert!(agent_matches_query(
+            "Relay onboarding",
+            Some("Relay onboarding"),
+            Some("Broomstick 11"),
+            Some("Shortening paywall layout"),
+            Some("relay"),
+        ));
+        assert!(agent_matches_query(
+            "onboarding",
+            Some("Relay onboarding"),
+            Some("Broomstick 11"),
+            Some("Shortening paywall layout"),
+            Some("relay"),
+        ));
+        assert!(agent_matches_query(
+            "relay paywall",
+            Some("Relay onboarding"),
+            Some("Broomstick 11"),
+            Some("Shortening paywall layout"),
+            Some("relay"),
+        ));
+        assert!(agent_matches_query(
+            "broomstick 11",
+            Some("Relay onboarding"),
+            Some("Broomstick 11"),
+            None,
+            None,
+        ));
+        assert!(!agent_matches_query(
+            "billing migrations",
+            Some("Relay onboarding"),
+            Some("Broomstick 11"),
+            Some("Shortening paywall layout"),
+            Some("relay"),
+        ));
     }
 }

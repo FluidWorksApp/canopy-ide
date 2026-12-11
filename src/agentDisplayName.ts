@@ -55,18 +55,26 @@ export function agentDisplayName({
 
 export interface TerminalNameSource {
   id: number;
+  /** Human-visible tab title (userName > agentName > brainName > promptName > …).
+   *  When present, always preferred over an internal generated codename. */
+  title?: string;
+  /** Fallback generated codename from the native PTY session. */
   name?: string;
   agent: boolean;
 }
 
-/** One terminal label for system-owned surfaces. Agent sessions use the live
- *  naming substrate; ordinary shells deliberately keep the neutral numbered
- *  fallback instead of borrowing an OSC title that may name a cwd or process. */
+/** One terminal label for system-owned surfaces (memory decisions, flyouts,
+ *  notifications). Prefers the human-visible tab title the user actually sees
+ *  in the tab strip over internal generated codenames; ordinary unnamed shells
+ *  keep the neutral numbered fallback. */
 export function terminalDisplayName({
   id,
+  title,
   name,
   agent,
 }: TerminalNameSource): string {
+  const human = clean(title);
+  if (human) return human;
   if (!agent) return `Terminal ${id}`;
   return clean(name) || `Terminal ${id}`;
 }
