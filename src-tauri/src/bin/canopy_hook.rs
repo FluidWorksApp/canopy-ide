@@ -7476,7 +7476,9 @@ fn agent_matches_query(
         dir.unwrap_or(""),
         codename.unwrap_or(""),
     ));
-    query_norm.split_whitespace().all(|tok| haystack.contains(tok))
+    query_norm
+        .split_whitespace()
+        .all(|tok| haystack.contains(tok))
 }
 
 /// How much of a transcript's tail to read first. Transcripts run to megabytes

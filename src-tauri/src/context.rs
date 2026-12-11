@@ -3200,9 +3200,7 @@ fn sender_tag(app: &tauri::AppHandle, who: &Caller, request: Option<&str>) -> St
     match who.agent() {
         Some(a) => {
             let (name, _agent, title) = agent_meta(app, a.pty_id);
-            let label = title
-                .filter(|t| !t.trim().is_empty())
-                .or(name);
+            let label = title.filter(|t| !t.trim().is_empty()).or(name);
             match label {
                 Some(label) => format!(
                     "[canopy: message from {label}, the agent in {} (terminal {})]",
@@ -3247,9 +3245,7 @@ fn mint_companion_request(
         return None;
     }
     let (fallback_name, _agent, title) = agent_meta(app, target_id);
-    let name = title
-        .filter(|t| !t.trim().is_empty())
-        .or(fallback_name);
+    let name = title.filter(|t| !t.trim().is_empty()).or(fallback_name);
     let bridge = app.state::<ContextBridge>();
     let (request, evicted) = bridge.companion_requests.mint(
         target_id,
@@ -8147,12 +8143,21 @@ mod tests {
         ];
 
         // Exact human title
-        assert_eq!(resolve_terminal_name(&candidates, "Relay onboarding"), Ok(11));
+        assert_eq!(
+            resolve_terminal_name(&candidates, "Relay onboarding"),
+            Ok(11)
+        );
         // Partial title
         assert_eq!(resolve_terminal_name(&candidates, "onboarding"), Ok(11));
         // Descriptive keywords spanning title + description
-        assert_eq!(resolve_terminal_name(&candidates, "android paywall"), Ok(11));
-        assert_eq!(resolve_terminal_name(&candidates, "invoice rounding"), Ok(14));
+        assert_eq!(
+            resolve_terminal_name(&candidates, "android paywall"),
+            Ok(11)
+        );
+        assert_eq!(
+            resolve_terminal_name(&candidates, "invoice rounding"),
+            Ok(14)
+        );
         // Legacy codename still works
         assert_eq!(resolve_terminal_name(&candidates, "Broomstick 11"), Ok(11));
 
