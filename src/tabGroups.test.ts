@@ -288,7 +288,6 @@ describe("run order", () => {
       "tasks",
       "reviews",
       "history",
-      "team",
     ]);
   });
 });

@@ -1,5 +1,5 @@
 // SpotSearch (Cmd/Ctrl+K): the omnibox. One input over every kind of thing
-// Canopy knows — open tabs, files, file contents, symbols, terminal output,
+// ztide knows — open tabs, files, file contents, symbols, terminal output,
 // agent conversations, tickets, PRs, servers, task history — plus the launcher
 // actions, and always the option to run what you typed as a one-shot agent
 // task with the page behind the palette as context.

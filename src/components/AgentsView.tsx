@@ -34,7 +34,6 @@ import {
 import { claimOwnerName } from "../claims";
 import { IntegrationsList, useIntegrations } from "./AgentIntegrations";
 import { AgentControlPanel, type ControlPanelMode } from "./AgentControlPanel";
-import { TeamBoard } from "./TeamBoard";
 import { PendingCard } from "./PendingCard";
 import { ReceiptBadge } from "./ReceiptBadge";
 import { Mascot } from "./Mascot";
@@ -277,7 +276,7 @@ export function AgentsView({
 
   // Cards is this page as it has always been; graph and table are the control
   // panel — two views of one app-wide dataset (see AgentControlPanel).
-  const [mode, setMode] = useState<"cards" | ControlPanelMode | "board">("cards");
+  const [mode, setMode] = useState<"cards" | ControlPanelMode>("cards");
 
   // The archive is the one list here long enough to need finding things in.
   const [query, setQuery] = useState("");
@@ -404,7 +403,7 @@ export function AgentsView({
             <button
               key={p}
               className="agv-chip agv-chip-port"
-              title={`Open http://localhost:${p} in Canopy`}
+              title={`Open http://localhost:${p} in ztide`}
               onClick={() => onPreviewUrl?.(`http://localhost:${p}`)}
             >
               :{p}
@@ -512,7 +511,7 @@ export function AgentsView({
             role="group"
             aria-label="How to show the agents"
           >
-            {(["cards", "graph", "table", "board"] as const).map((m) => (
+            {(["cards", "graph", "table"] as const).map((m) => (
               <button
                 key={m}
                 className={`agv-mode ${mode === m ? "agv-mode-on" : ""}`}
@@ -520,10 +519,8 @@ export function AgentsView({
                   m === "cards"
                     ? "This project's agents, as cards"
                     : m === "graph"
-                      ? "Every agent in Canopy as a live graph — who talks to whom"
-                      : m === "board"
-                        ? "The team board: what every agent is doing, what it holds, and what it was told about the others' changes"
-                        : "Every agent in Canopy as a table"
+                      ? "Every agent in ztide as a live graph — who talks to whom"
+                      : "Every agent in ztide as a table"
                 }
                 onClick={() => setMode(m)}
               >
@@ -581,16 +578,7 @@ export function AgentsView({
         )}
       </header>
 
-      {mode === "board" ? (
-        <div className="agv-body">
-          <TeamBoard
-            active={active}
-            allProjects={allProjects ?? [{ name: projectName, roots }]}
-            onJumpToPty={onJumpToPty}
-            tabNames={tabNames}
-          />
-        </div>
-      ) : mode !== "cards" ? (
+      {mode !== "cards" ? (
         <div className="agv-body acp-body">
           <AgentControlPanel
             active={active}
@@ -915,7 +903,7 @@ export function AgentsView({
 
         <Section
           title="Integrations"
-          note="what each CLI streams into Canopy, and the one click that wires it"
+          note="what each CLI streams into ztide, and the one click that wires it"
         >
           <IntegrationsList health={integrations.health} onSetUp={(a) => void integrations.setUp(a)} spacious />
           {integrations.result && <pre className="agv-setup-result">{integrations.result}</pre>}

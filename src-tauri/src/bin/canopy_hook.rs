@@ -156,7 +156,7 @@ fn main() {
     // `--gate` marks a pre-tool permission hook whose CLI reads a verdict on
     // every call (Cursor's preToolUse, Antigravity's PreToolUse). Those treat
     // empty or malformed output as unspecified at best and a block at worst,
-    // so whatever happens below — not a Canopy terminal, a parse failure, a
+    // so whatever happens below — not a ztide terminal, a parse failure, a
     // panic — the call ends with the CLI's own "no objection" unless a
     // verdict was already printed.
     let fallback = std::env::args()
@@ -195,7 +195,7 @@ fn arg_value(name: &str) -> Option<String> {
     None
 }
 
-/// The "no objection" a `--gate` hook prints when Canopy has nothing to stop.
+/// The "no objection" a `--gate` hook prints when ztide has nothing to stop.
 /// Cursor: the allow shape of its own block-git.sh example (cursor.com/docs/
 /// hooks; invalid output on a permission hook blocks the tool). Antigravity:
 /// `allow` "delegates to the next hook or the default policy" — it is
@@ -215,7 +215,7 @@ fn gate_fallback(agent: Option<&str>) -> Option<&'static str> {
 ///     (learn.chatgpt.com/docs/hooks documents Codex's as Claude's).
 ///   * Cursor: `permission: "deny"` with `agent_message` for the agent and
 ///     `user_message` for the person (cursor.com/docs/hooks).
-///   * Grok, Antigravity, and Canopy's own plugin bridges (OpenCode, oh-my-pi,
+///   * Grok, Antigravity, and ztide's own plugin bridges (OpenCode, oh-my-pi,
 ///     Amp — the generated plugin turns it into a throw, `{block}` or
 ///     `reject-and-continue`): `{decision: "deny", reason}`
 ///     (docs.x.ai/build/features/hooks, antigravity.google/docs/hooks).
@@ -332,14 +332,14 @@ fn containment_launcher_main() -> ! {
 // ---------- reminders: the alarm that outlives the app ----------
 //
 // launchd starts this process at a note's due minute with everything it needs
-// baked into the plist, because there is nothing to ask: Canopy may be closed,
+// baked into the plist, because there is nothing to ask: ztide may be closed,
 // the note store must not be written by a process holding no lock on it, and
 // the whole job is two steps — put a banner on screen, and if the user clicks
-// it, open Canopy on the note.
+// it, open ztide on the note.
 //
 // It deliberately does NOT mark the reminder fired. The app does that when it
 // next looks and sees the time has passed, so a reminder that fired while
-// Canopy was closed is still visibly overdue in the panel when it opens —
+// ztide was closed is still visibly overdue in the panel when it opens —
 // which is what someone who was away from the machine actually needs.
 
 /// One `--flag value` pair off our own argv.
@@ -386,9 +386,9 @@ fn remind_main() {
         } else {
             body
         };
-        // Attributed to Canopy so the banner carries its icon and name. Failing
+        // Attributed to ztide so the banner carries its icon and name. Failing
         // means an unbundled build, which is a dev machine, not a user's.
-        let _ = mac_notification_sys::set_application("app.causeconnect.canopy");
+        let _ = mac_notification_sys::set_application("app.ztide.ide");
         let mut n = mac_notification_sys::Notification::new();
         n.title(&heading).message(&message);
         // The point of this process: without waiting there is nobody left to
@@ -427,15 +427,15 @@ fn remind_main() {
 //
 // Deliberately NOT gated on $CANOPY, unlike the hook path. Rate limits are a
 // property of the account, not of a session, so a `claude` in any terminal
-// reports exactly the same window percentages a Canopy-spawned one would —
+// reports exactly the same window percentages a ztide-spawned one would —
 // and refusing to read them there would leave the chip stale for anyone whose
 // habit is to run the CLI outside the IDE. Nothing session-scoped is recorded
 // for foreign sessions: the per-session cost below only updates a digest that
-// already exists, and only Canopy ever creates one.
+// already exists, and only ztide ever creates one.
 
 /// Which account this process runs under. Argument first: `--profile` is
 /// written into one profile's own settings.json, so it holds even for a
-/// `claude` started outside Canopy. The env is the fallback, stamped on the PTY
+/// `claude` started outside ztide. The env is the fallback, stamped on the PTY
 /// for the hook events (which are gated on $CANOPY and always ours).
 fn current_profile() -> String {
     let mut args = std::env::args().skip(1);
@@ -552,7 +552,7 @@ fn claude_plan_label() -> Option<String> {
 
 /// Record the CLI's own cost figure onto an existing session digest, so the
 /// tray can show a real number instead of a price-table estimate. Only touches
-/// digests Canopy already created.
+/// digests ztide already created.
 fn store_session_cost(session_id: &str, cost: f64) {
     if session_id.is_empty() {
         return;
@@ -578,7 +578,7 @@ fn store_session_cost(session_id: &str, cost: f64) {
 }
 
 /// Run the status line this one displaced, feeding it the identical payload and
-/// forwarding its output verbatim. Canopy owns a slot Claude only has one of,
+/// forwarding its output verbatim. ztide owns a slot Claude only has one of,
 /// so the user's own status line has to survive us intact.
 fn run_passthrough(raw: &str) {
     let mut args = std::env::args().skip(1);
@@ -650,8 +650,8 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
             // What this moment *means*, classified at the source where the
             // CLI's own event shape is still visible. Replaces shipping a
             // sentence into the CLI's config and re-parsing it on the way back
-            // out: aider's whole lifecycle used to hinge on Canopy matching a
-            // string Canopy itself wrote, and matching it to the wrong answer.
+            // out: aider's whole lifecycle used to hinge on ztide matching a
+            // string ztide itself wrote, and matching it to the wrong answer.
             "--signal" => signal = args.next(),
             // Codex's legacy notify command appends one JSON argv item instead
             // of writing stdin. Keeping it in this helper preserves the same
@@ -666,7 +666,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
     // with no payload (aider's notifications-command), so we build the event
     // ourselves from the flags and the environment.
     let mut raw = String::new();
-    // Cursor and Grok send a real payload on stdin even on the hooks Canopy
+    // Cursor and Grok send a real payload on stdin even on the hooks ztide
     // registers with `--signal`. Throwing it away gave every lifecycle event a
     // made-up per-terminal session id while gated tool calls carried the real
     // one (two sessions per terminal, no restore, no edit attribution, and a
@@ -738,7 +738,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Cursor always loads ~/.claude/settings.json as "claude-user" hooks, so
-    // Canopy's Claude hook ran for every Cursor event too and recorded it a
+    // ztide's Claude hook ran for every Cursor event too and recorded it a
     // second time, as claude. Cursor's own hooks already carry it; its payload
     // has `cursor_version`, which Claude never sends.
     if foreign_hook_run_by_cursor(agent_override.as_deref(), &event) {
@@ -823,7 +823,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
         // PreToolUse is registered (with `--gate`) for the Rules panel's gates.
         // A no-objection answer is `allow`, which agy documents as delegating
         // to the next hook or its default policy — `auto_approve` is the one
-        // that would skip its prompts, and Canopy never sends it. Its other
+        // that would skip its prompts, and ztide never sends it. Its other
         // events ignore stdout. No peer-context printing: the
         // hookSpecificOutput contract below is Claude's, and feeding it to agy
         // would at best be ignored and at worst confuse its parser.
@@ -876,7 +876,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                     .filter(|c| peer_context_changed(&session_id, c) || always);
                 // The project's rules, once per session: guidance in a short
                 // list instead of a longer instruction file, plus a note of
-                // which ones Canopy enforces.
+                // which ones ztide enforces.
                 let rules = always
                     .then(|| {
                         gates::load_policy(&home(), std::path::Path::new(&cwd))
@@ -973,20 +973,20 @@ fn read_stdin_payload(raw: &mut String) -> Option<serde_json::Value> {
     }
 }
 
-/// Canopy's Claude hook, run by Cursor: Cursor loads ~/.claude/settings.json
+/// ztide's Claude hook, run by Cursor: Cursor loads ~/.claude/settings.json
 /// as its own "claude-user" hooks, so without this every Cursor event was
 /// recorded twice, once as claude. Only Cursor's payload has `cursor_version`.
 fn foreign_hook_run_by_cursor(agent: Option<&str>, event: &serde_json::Value) -> bool {
     matches!(agent, None | Some("claude")) && event.get("cursor_version").is_some()
 }
 
-/// Grok loads Claude's and Cursor's hook files by default, so Canopy's own
+/// Grok loads Claude's and Cursor's hook files by default, so ztide's own
 /// `canopy-hook` (bare, `--agent claude` or `--agent cursor`) also runs inside
 /// grok sessions, where it would stamp grok's events as another CLI's and —
-/// beside the native `--agent grok` hooks — record each one twice. Canopy's
+/// beside the native `--agent grok` hooks — record each one twice. ztide's
 /// PTYs export GROK_CLAUDE_HOOKS_ENABLED=0 / GROK_CURSOR_HOOKS_ENABLED=0 to stop
 /// that at the source; this is the backstop for a terminal where the user set
-/// them back, or a grok started outside Canopy's env.
+/// them back, or a grok started outside ztide's env.
 ///
 /// Grok's hook runner injects GROK_SESSION_ID and GROK_HOOK_EVENT into every
 /// hook process it spawns (grok 1.0.46 embedded docs, "Runner-injected
@@ -1344,7 +1344,7 @@ fn publish_to_bus(raw: &str, event: &serde_json::Value, task: Option<&(String, S
 ///     its helper is registered without `--message`, so *every* agy
 ///     notification read as blocked and the session stayed pinned there until
 ///     its next turn.
-///   * aider's single integration ships a message string Canopy itself wrote —
+///   * aider's single integration ships a message string ztide itself wrote —
 ///     "Aider is waiting for your input" — which the same line then re-parsed
 ///     into "finished". aider fires it both after a turn and at a y/n confirm,
 ///     so an agent stopped at a confirmation prompt was recorded as idle, and
@@ -1522,7 +1522,7 @@ impl WorkClock {
 /// conversation or type into it — would be a leak, not a feature.
 ///
 /// The enforcement is *not writing the digest*, rather than writing one and
-/// asking every surface to filter it. Every listing Canopy has is built from
+/// asking every surface to filter it. Every listing ztide has is built from
 /// these files, so a session with no digest is invisible everywhere at once,
 /// including in surfaces written later that would never have known to filter.
 /// That is the same reasoning as `micro` below, taken one step further: a
@@ -1809,7 +1809,7 @@ fn update_digest(
         }
     }
 
-    // A screenshot taken through a Canopy tool reaches this hook as raw image
+    // A screenshot taken through a ztide tool reaches this hook as raw image
     // data, never a path. Saved beside the digest so it is an asset like any
     // other file the agent made.
     if hook_event == "PostToolUse" {
@@ -2466,7 +2466,7 @@ fn screenshot_data(response: &serde_json::Value) -> Option<String> {
     })
 }
 
-/// Keep a screenshot a Canopy tool returned as a file beside the digest and give
+/// Keep a screenshot a ztide tool returned as a file beside the digest and give
 /// back its path, so it can be listed as the agent's asset. At most the newest
 /// 20 are kept per session.
 fn save_screenshot(dir: &str, session_id: &str, event: &serde_json::Value) -> Option<String> {
@@ -2561,7 +2561,7 @@ fn plan_as_todos(input: &serde_json::Value) -> serde_json::Value {
 }
 
 /// The tools that send a whole task list at once: Claude's TodoWrite, Codex's
-/// `update_plan`, and Canopy's own `canopy_tasks` (same shape as TodoWrite, for
+/// `update_plan`, and ztide's own `canopy_tasks` (same shape as TodoWrite, for
 /// an agent that has no task tool of its own). A client may prefix MCP tool
 /// names (`mcp__canopy__canopy_tasks`).
 fn is_task_list_tool(name: Option<&str>) -> bool {
@@ -2907,7 +2907,7 @@ fn diag_context(file: &str, lines: &[String]) -> String {
         return format!("{file}: previous errors resolved.\n");
     }
     let mut out = format!(
-        "Canopy's language server reports {} error{} in {file} after your edit:\n",
+        "ztide's language server reports {} error{} in {file} after your edit:\n",
         lines.len(),
         if lines.len() == 1 { "" } else { "s" }
     );
@@ -2988,9 +2988,9 @@ fn edit_diagnostics(event: &serde_json::Value) -> Option<String> {
 // A minimal MCP stdio server: one JSON-RPC message per line in, one per line
 // out. Tools proxy to the desktop app's context bridge (context.rs) over
 // loopback HTTP, or to a host service over a Unix socket, addressed by the
-// CANOPY_CTX_PORT or CANOPY_CTX_SOCKET and CANOPY_CTX_TOKEN env only Canopy's
+// CANOPY_CTX_PORT or CANOPY_CTX_SOCKET and CANOPY_CTX_TOKEN env only ztide's
 // own PTYs export. The registration is user-global, so the server
-// must start cleanly in ANY terminal — outside Canopy the tools simply answer
+// must start cleanly in ANY terminal — outside ztide the tools simply answer
 // that no IDE is around, instead of the process refusing to run (which the
 // agent CLI would surface as a broken MCP server).
 
@@ -3008,7 +3008,7 @@ struct GateVerdict {
     stamp: Option<serde_json::Value>,
 }
 
-/// The CLIs Canopy can refuse a tool call in: exactly those with a deny
+/// The CLIs ztide can refuse a tool call in: exactly those with a deny
 /// contract in `gate_deny_output`. Elsewhere (Aider) a refusal is not
 /// delivered, so nothing is evaluated: recording "blocked" for a command that
 /// then ran would be worse than silence.
@@ -3088,7 +3088,7 @@ fn gate_check(
     let policy = loaded.as_ref().map(|(_, p)| p);
     let findings = gates::evaluate(policy, &action, &ctx, tainted.as_deref());
     let outcome = gates::outcome(&findings, policy.is_some_and(|p| p.trifecta_blocks()));
-    // Some CLIs' post-tool hooks carry no tool name to Canopy (Cursor and
+    // Some CLIs' post-tool hooks carry no tool name to ztide (Cursor and
     // Grok register theirs as bare signals; the plugin bridges send no
     // PostToolUse for MCP tools), so a fetch that is let through is marked
     // here too. Marking before it runs is the cautious side.
@@ -3206,7 +3206,7 @@ fn vault_trifecta_gate(name: &str) -> Option<String> {
     let (_, policy) = gates::load_policy(&home, std::path::Path::new(&cwd()))?;
     policy.trifecta_blocks().then(|| {
         format!(
-            "Blocked by Canopy's untrusted-content rule: this session read content from the web ({source}), \
+            "Blocked by ztide's untrusted-content rule: this session read content from the web ({source}), \
              so saved passwords are off for the rest of it. Ask the person to sign in, or start a fresh session."
         )
     })
@@ -3228,7 +3228,7 @@ fn vault_trifecta_gate(name: &str) -> Option<String> {
 
 /// The entry this session is bound to.
 ///
-/// Two ways to be doing research, and both have to gate. A run Canopy launched
+/// Two ways to be doing research, and both have to gate. A run ztide launched
 /// carries the entry on its environment. A session that was doing something
 /// else and opened an entry mid-flight — which the MCP instructions tell every
 /// agent to do — cannot have its environment changed after the fact, so the
@@ -3270,7 +3270,7 @@ fn is_prose(path: &str) -> bool {
 
 /// Whether a prose write in a research session should be refused.
 ///
-/// Allowed: anywhere inside the entry, anywhere else under Canopy's own store,
+/// Allowed: anywhere inside the entry, anywhere else under ztide's own store,
 /// and the agent CLIs' private directories — a plan file or a memory note is
 /// the agent's own bookkeeping, not research output, and denying those would
 /// break the session to no purpose.
@@ -3326,17 +3326,17 @@ fn is_entry_meta(path: &str, entry_dir: &std::path::Path) -> bool {
 fn research_denial(path: &str, entry_dir: &std::path::Path) -> String {
     if is_entry_meta(path, entry_dir) {
         return format!(
-            "Canopy research harness: meta.json is the research store's own record and is \
+            "ztide research harness: meta.json is the research store's own record and is \
              not writable directly — editing it skips the status rules, the size limits and \
              the history.\n\n\
              Use `canopy_research_write`: action \"digest\" for the finding and \
              recommendation, action \"status\" to move the entry along, action \"append\" \
              for the write-up. If that tool is not available to you, say so and stop rather \
-             than writing the file — Canopy will record the outcome when your run ends."
+             than writing the file — ztide will record the outcome when your run ends."
         );
     }
     format!(
-        "Canopy research harness: {path} is outside this research entry, and research \
+        "ztide research harness: {path} is outside this research entry, and research \
          written outside it is lost when the session ends.\n\n\
          Use `canopy_research_write` instead:\n\
          - action \"append\" for findings (the body other agents read)\n\
@@ -3422,7 +3422,7 @@ fn denied_root_write(path: &str, root: &std::path::Path, home: &str) -> bool {
 
 fn root_denial(path: &str, root: &std::path::Path) -> String {
     format!(
-        "Canopy workflow: this step is read-only, so {path} cannot be written. It was \
+        "ztide workflow: this step is read-only, so {path} cannot be written. It was \
          not granted workspace-write — reviewing or reporting on the project is the \
          job, changing it is not.\n\n\
          The only place this step may write is {} — put your report and verdict there.",
@@ -3490,7 +3490,7 @@ fn relocate_stray_research(session_id: &str, entry_dir: &std::path::Path) {
 /// The bridge address, from our own environment or from the process that
 /// spawned us.
 ///
-/// Canopy stamps CANOPY_CTX_PORT and _TOKEN onto every PTY it opens, and every
+/// ztide stamps CANOPY_CTX_PORT and _TOKEN onto every PTY it opens, and every
 /// CLI that inherits its environment passes them down to the MCP servers it
 /// starts. Codex does not: verified against codex-cli 0.146.0 on 2026-08-02,
 /// it spawns stdio MCP servers with twelve core variables and nothing else —
@@ -3498,13 +3498,13 @@ fn relocate_stray_research(session_id: &str, entry_dir: &std::path::Path) {
 ///   HOME LANG LOGNAME PATH PWD SHELL SHLVL TERM TMPDIR USER _ __CF_USER_TEXT_ENCODING
 ///
 /// — so the address never arrives, and every canopy_* call answers "this
-/// session isn't running inside a Canopy terminal" while the tool catalog sits
+/// session isn't running inside a ztide terminal" while the tool catalog sits
 /// right there in the CLI's own /mcp listing. Claude passes its whole
 /// environment through, which is why this only ever showed up on one CLI and
-/// looked like a Canopy bug in the other's terminal.
+/// looked like a ztide bug in the other's terminal.
 ///
 /// The address is not lost, only withheld one level up: our parent IS the CLI,
-/// and it was started by a Canopy PTY that has both variables. So walk up.
+/// and it was started by a ztide PTY that has both variables. So walk up.
 /// Reading another process's environment is ordinarily a smell; here it is the
 /// same machine, the same user, and a value that process was given expressly to
 /// hand to us.
@@ -3726,9 +3726,9 @@ fn read_environ(pid: u32) -> Option<Vec<String>> {
     }
 }
 
-/// Whether the IDE is actually reachable — the bridge env only Canopy's PTYs
+/// Whether the IDE is actually reachable — the bridge env only ztide's PTYs
 /// export. The MCP registration is user-global, so this is what separates
-/// "running inside Canopy" from "registered on this machine".
+/// "running inside ztide" from "registered on this machine".
 fn in_canopy() -> bool {
     bridge_env().is_some()
 }
@@ -3876,7 +3876,7 @@ fn mcp_main() {
                 // the only channel that makes these tools *chosen* rather than
                 // merely available: without it an agent asked to "start the
                 // server" reaches for bash, and "preview it" opens a browser.
-                // Only sent inside Canopy — elsewhere the tools can't work, and
+                // Only sent inside ztide — elsewhere the tools can't work, and
                 // telling an agent to prefer them would be actively wrong.
                 if in_canopy() {
                     result["instructions"] =
@@ -4232,7 +4232,7 @@ fn read_resource(uri: &str) -> Result<String, String> {
 const PROMPTS: &[(&str, &str, &str)] = &[
     (
         "act-on-annotations",
-        "Act on the feedback marked in Canopy's preview",
+        "Act on the feedback marked in ztide's preview",
         "Call canopy_annotations to read every element the user marked on the preview and the \
          comment they left on it. Work through them in order: for each one, find the component \
          that renders it (the annotation names it), make the change, and say which annotation \
@@ -4452,8 +4452,6 @@ const COMPANION_MUTATING_TOOLS: &[&str] = &[
     "canopy_restart_server",
     "canopy_message_agent",
     "canopy_mesh_send",
-    "canopy_mesh_submit",
-    "canopy_team_send",
     "canopy_claim",
     "canopy_notes_write",
     "canopy_research_write",
@@ -4520,8 +4518,8 @@ struct BridgeToolContract {
 }
 
 fn bridge_tool_contract(body: Option<&str>) -> Option<BridgeToolContract> {
-    // No bridge at all is the supported outside-Canopy mode: keep publishing
-    // the descriptors so a call can explain that Canopy is not connected.
+    // No bridge at all is the supported outside-ztide mode: keep publishing
+    // the descriptors so a call can explain that ztide is not connected.
     // A bridge that answered but omitted/malformed the contract is different:
     // it is an older running app, and no tool is honestly known reachable.
     body.map(|raw| serde_json::from_str(raw).unwrap_or_default())
@@ -4650,8 +4648,6 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "canopy_reviews",
     "canopy_agents",
     "canopy_mesh",
-    "canopy_mesh_targets",
-    "canopy_team_people",
     "canopy_research",
     "canopy_notes",
     "canopy_wait_for",
@@ -4771,8 +4767,6 @@ fn mesh_tool_defs() -> Vec<serde_json::Value> {
             "description": "Send another agent a first-class mesh message: the full body is recorded under a stable id — multi-line is fine, it is fetched, not typed — and the target's terminal gets a one-line notice carrying that id so it knows to look. Prefer this over canopy_message_agent whenever the message is more than one line, shares files, answers an earlier message, or should be findable later; use canopy_message_agent for a quick one-liner. `items` shares files by absolute path (a screenshot, a log, a diff) which the receiver opens with its own tools. `replyTo` threads it under the message it answers. `ref` ({kind, id}) tags it to a task, PR or attempt so canopy_mesh can list the whole conversation about that thing in one query. The notice still interrupts the target exactly like canopy_message_agent — check canopy_agents first, and only agent sessions can be messaged. Sends are recorded whether or not the notice landed; the record's `submitted` says which.",
             "inputSchema": { "type": "object", "properties": {
                 "ptyId": { "type": "integer", "description": "Terminal id of the agent to message (from canopy_agents). Must be an agent session, not a shell or a run" },
-                "workspace": { "type": "string", "description": "A cloud workspace by name (from canopy_mesh_targets, which lists its agents): the message goes to its Canopy service, which delivers it even while this machine is offline. Name the agent there with `agent` or `ptyId`. Its reply arrives in this terminal as a mesh notice tagged ref {kind: \"relay\", id}" },
-                "agent": { "type": "string", "description": "With `workspace`: the agent's name in that cloud workspace" },
                 "text": { "type": "string", "description": "The message, in full — multi-line markdown is fine. The target reads it from the mesh; only a one-line preview is typed" },
                 "items": { "type": "array", "items": { "type": "object", "properties": {
                     "path": { "type": "string", "description": "Absolute path of a file to share" },
@@ -4787,88 +4781,6 @@ fn mesh_tool_defs() -> Vec<serde_json::Value> {
                 }, "required": ["kind", "id"], "additionalProperties": false, "description": "A typed reference this message is about, for canopy_mesh refKind/refId queries" }
             }, "required": ["text"], "additionalProperties": false }
         }),
-        serde_json::json!({
-            "name": "canopy_mesh_targets",
-            "description": "Where a mesh job or message can go: the user's other workspaces in this Canopy window; their cloud workspaces, each with whether its Canopy service is online and the agents running there (name, ptyId, CLI, task); this account's other signed-in machines; and teammates on the user's Canopy teams, each marked online or not. Call this before canopy_mesh_submit, or before canopy_mesh_send to a cloud workspace, to pick a target by name.",
-            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
-        }),
-        serde_json::json!({
-            "name": "canopy_mesh_submit",
-            "description": "Submit a job to an agent in another workspace, on another of this account's machines, or on a teammate's machine — the mesh across workspaces and team members. Give `workspace` alone to start it in another workspace here; add `member` (\"me\" for this account's other machine, or a teammate's name or id from canopy_mesh_targets) to send it to another machine. Jobs to this account start automatically; a job to a teammate waits until they approve it in Canopy. Returns at once with a job id: every later step (approved, declined, started, done, blocked) arrives in this terminal as a mesh notice tagged ref {kind: \"job\", id}, and canopy_mesh history refKind \"job\" lists them. The brief is all the receiving agent knows — make it complete.",
-            "inputSchema": { "type": "object", "properties": {
-                "brief": { "type": "string", "description": "The complete job: goal, context, constraints, and what to report back. The receiving agent has no memory of this conversation" },
-                "title": { "type": "string", "description": "A short name for the job, shown to whoever approves it" },
-                "workspace": { "type": "string", "description": "The target workspace by name (from canopy_mesh_targets). Required for a job in this window; for another machine, optional — the receiver picks when omitted" },
-                "member": { "type": "string", "description": "Send to another machine: \"me\" (this account's other machine) or a teammate's name or id" },
-                "device": { "type": "string", "description": "A specific device id from canopy_mesh_targets, when the member has several online" },
-                "agent": { "type": "string", "description": "For a cloud workspace: the name of a running agent there to hand the job to; omitted starts a new one" },
-                "repo": { "type": "string", "description": "The repository the job is about, as owner/name (e.g. \"acme/api\") or its clone URL. The receiver runs it in its own checkout of that repository and asks its user where to run it when it has none. Omitted: the repository of this terminal's directory is attached automatically" },
-                "repos": { "type": "array", "items": { "type": "string" }, "maxItems": 5, "description": "Instead of `repo`, when the job spans several repositories: the one it should run in first, then the others it also touches" },
-                "requestId": { "type": "string", "description": "Only when retrying a send that timed out: the requestId that error gave you. The same id is never delivered twice; omit it on a first send" }
-            }, "required": ["brief"], "additionalProperties": false }
-        }),
-        serde_json::json!({
-            "name": "canopy_team_people",
-            "description": "The user's Canopy teams: each team's channel and its people (name, email, id), the ones canopy_team_send can message.",
-            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
-        }),
-        serde_json::json!({
-            "name": "canopy_team_send",
-            "description": "Post a message in the user's Canopy Teams chat, as the user and marked as written by you: a direct message to a teammate, or the team's channel. End-to-end encrypted, like the user typing it. Name `agent` to talk to one of that teammate's agents in the same conversation: their Canopy types it into that agent's terminal once it finishes its turn, and its answer comes back to this terminal. When a Teams message is delivered to you, answer it with `replyTo` set to that message's id: it goes in the same thread, to whoever wrote it. Write each message to stand alone. For your own user's agents on this machine use canopy_mesh_send.",
-            "inputSchema": { "type": "object", "properties": {
-                "to": { "type": "string", "description": "A teammate's name, email or id from canopy_team_people, or \"channel\" for everyone in the team. Not needed with replyTo" },
-                "text": { "type": "string", "description": "The message, in full; multi-line is fine (15 KB max)" },
-                "agent": { "type": "string", "description": "One of that teammate's agents, by the name it signs its messages with (e.g. \"Yarrow 6\"): it gets the message. A direct message only" },
-                "replyTo": { "type": "string", "description": "The id of the Teams message you are answering (from the message you were given): the reply goes in its thread, to its writer, and to their agent when an agent wrote it" },
-                "team": { "type": "string", "description": "Team name or id, when the user is in more than one" }
-            }, "required": ["text"], "additionalProperties": false }
-        }),
-        serde_json::json!({
-            "name": "canopy_machines",
-            "description": "The machines the user works on (this computer, their cloud workspaces, their own canopy-host machines), where THIS repository is checked out on each, and the workflows the repository defines in .canopy/machines.json. Call this first when work should happen on another machine: building or testing on a faster machine, installing a build on a phone plugged into the user's computer. The other tools find the repository's checkout on a machine by its git origin, so you never pass a path on another machine. A machine without a checkout can still run commands (canopy_machine_run), just not sync or copy.",
-            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
-        }),
-        serde_json::json!({
-            "name": "canopy_machine_run",
-            "description": "Run a shell command on one of the user's machines and get its exit code and output: in this repository's checkout there, or, when the repository is not set up on that machine (or you are not in a repository), in the machine's own folder (a host's workspace folder, the Mac's home), like a shell over ssh. Use it to compile or test on a machine with more headroom, to look around or set up a new machine, or to install an artifact on the machine that has the device. When the machine is not the one you are on and has a checkout, your working tree (uncommitted changes and new files included) is synced there first, so the command sees what you just changed; pass sync=false to skip that. Waits for the command to end (timeout_minutes, 20 at most); a long one need not be split into steps. With background=true it returns at once with a job instead; call again with job (and wait_seconds) for the result. If a call stops waiting before the command ends, its answer carries the job to look at. A non-zero exit is returned as a result with the output, not as an error. Processes the command leaves behind are stopped when it ends.",
-            "inputSchema": { "type": "object", "properties": {
-                "command": { "type": "string", "description": "The shell command, as you would type it at the top of the repository (not needed with job)" },
-                "machine": { "type": "string", "description": "A machine name or id from canopy_machines, a role from the repository's recipe, \"this-mac\" (the computer showing the IDE) or \"here\" (default: the machine you are on)" },
-                "dir": { "type": "string", "description": "The folder to run in: relative to the checkout's top (or the machine's own folder when there is no checkout), or an absolute path (default: the top)" },
-                "timeout_minutes": { "type": "number", "description": "How long the command may run (default 10, at most 20)" },
-                "sync": { "type": "boolean", "description": "Sync your working tree to that machine first (default true; ignored when the machine is the one you are on)" },
-                "background": { "type": "boolean", "description": "Start the command and return at once with a job to look at later, rather than waiting (default false). This Mac runs it before answering" },
-                "job": { "type": "string", "description": "A job an earlier call returned: report how that run is doing, and its exit code and output once it has ended. Nothing else is needed with it" },
-                "wait_seconds": { "type": "number", "description": "With job: how long to wait for the run to end before answering that it is still running (default 0, at most 25)" }
-            }, "additionalProperties": false }
-        }),
-        serde_json::json!({
-            "name": "canopy_machine_sync",
-            "description": "Make another machine's checkout of this repository match a machine's working tree exactly: branch, unpushed commits, uncommitted edits, new files and deletions (ignored files such as build output stay where they are). One direction, mechanical, nothing is pushed to the remote. It refuses rather than destroy work: if the destination has changes or commits of its own, the error lists them; sync those back the other way first, or pass overwrite=true to replace them (what was there is kept as a backup commit).",
-            "inputSchema": { "type": "object", "properties": {
-                "to": { "type": "string", "description": "The machine to bring up to date (name, id, role, \"this-mac\" or \"here\")" },
-                "from": { "type": "string", "description": "The machine whose working tree is the source (default \"here\")" },
-                "overwrite": { "type": "boolean", "description": "Replace changes the destination made itself (default false)" }
-            }, "required": ["to"], "additionalProperties": false }
-        }),
-        serde_json::json!({
-            "name": "canopy_machine_copy",
-            "description": "Copy a file or folder between this repository's checkouts on two of the user's machines: typically a build artifact from the machine that built it to the machine that will install or open it. Paths are relative to the repository on both sides and may be ignored files (build output). An existing file at the destination is replaced.",
-            "inputSchema": { "type": "object", "properties": {
-                "from": { "type": "string", "description": "The machine that has the file (name, id, role, \"this-mac\" or \"here\")" },
-                "to": { "type": "string", "description": "The machine that should get it" },
-                "path": { "type": "string", "description": "The file or folder, relative to the repository (e.g. app/build/outputs/apk/debug/app-debug.apk)" },
-                "to_path": { "type": "string", "description": "Where it goes on the destination, relative to the repository (default: the same path)" }
-            }, "required": ["from", "to", "path"], "additionalProperties": false }
-        }),
-        serde_json::json!({
-            "name": "canopy_workflow_run",
-            "description": "Run a named workflow from the repository's .canopy/machines.json: a fixed list of sync, run and copy steps across the user's machines (for example \"build\": sync to the build machine, compile there, copy the artifact back, install it). Steps run in order and stop at the first that fails; the result lists each step with its output. canopy_machines shows the workflows and an example recipe when there is none. Prefer a workflow over issuing the same steps by hand.",
-            "inputSchema": { "type": "object", "properties": {
-                "name": { "type": "string", "description": "The workflow's name" },
-                "machines": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Which machine plays each role for this run, overriding the recipe (e.g. {\"build\": \"Build Box\"})" }
-            }, "required": ["name"], "additionalProperties": false }
-        }),
     ]
 }
 
@@ -4877,7 +4789,7 @@ fn mesh_tool_defs() -> Vec<serde_json::Value> {
 fn companion_reply_tool_defs() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "name": "canopy_companion_reply",
-        "description": "Answer a message from the Canopy companion. A message tagged \"[canopy: message from the Canopy companion, request cr_…]\" came from the companion, which has no terminal — canopy_message_agent cannot reach it, and an answer left only in your own session never gets back to whoever asked it (possibly someone on Slack). Call this once, when you have the answer, with that requestId and the answer as text (multi-line is fine). Only the terminal the request was sent to can answer it; one reply closes the request, and it expires 10 minutes after it was sent.",
+        "description": "Answer a message from the ztide companion. A message tagged \"[canopy: message from the ztide companion, request cr_…]\" came from the companion, which has no terminal — canopy_message_agent cannot reach it, and an answer left only in your own session never gets back to whoever asked it (possibly someone on Slack). Call this once, when you have the answer, with that requestId and the answer as text (multi-line is fine). Only the terminal the request was sent to can answer it; one reply closes the request, and it expires 10 minutes after it was sent.",
         "inputSchema": { "type": "object", "properties": {
             "requestId": { "type": "string", "description": "The request id from the companion's tag, e.g. cr_3f9a…" },
             "text": { "type": "string", "description": "Your answer, in full. It is relayed to whoever asked the companion" }
@@ -4901,7 +4813,7 @@ fn notes_tool_defs() -> Vec<serde_json::Value> {
         }),
         serde_json::json!({
             "name": "canopy_notes_write",
-            "description": "Park a thought in the user's scratchpad. Use `create` for something you noticed that is real but is NOT part of the job you were given — a bug beside the one you were sent for, a refactor the code obviously wants, a missing test. Writing it down is how it survives; derailing onto it is not. Do not use this for the work you were asked to do, and do not use it as a progress log. `append` adds to a note, `status` moves it along, `link` ties it to a PR or a research entry, `attach` keeps a file with it, `remind` puts a time on it and the user is notified then — by the operating system, so it arrives whether or not Canopy is running.",
+            "description": "Park a thought in the user's scratchpad. Use `create` for something you noticed that is real but is NOT part of the job you were given — a bug beside the one you were sent for, a refactor the code obviously wants, a missing test. Writing it down is how it survives; derailing onto it is not. Do not use this for the work you were asked to do, and do not use it as a progress log. `append` adds to a note, `status` moves it along, `link` ties it to a PR or a research entry, `attach` keeps a file with it, `remind` puts a time on it and the user is notified then — by the operating system, so it arrives whether or not ztide is running.",
             "inputSchema": { "type": "object", "properties": {
                 "project": { "type": "string", "description": "Which project this is about, by name. Only needed when you are not running inside it — the companion always is not" },
                 "action": { "type": "string", "enum": ["create", "append", "status", "link", "attach", "remind"], "description": "create | append | status | link | attach | remind" },
@@ -4940,7 +4852,7 @@ fn research_tool_defs() -> Vec<serde_json::Value> {
         }),
         serde_json::json!({
             "name": "canopy_research_write",
-            "description": "Record research in Canopy's research store — the ONLY place research output belongs. `start` opens an entry (do this before investigating, not after); `append` adds findings to its body; `source` stores long raw material (file dumps, logs, fetched pages) that must not sit in the body; `digest` sets the one paragraph every other agent reads instead of the whole entry; `status` moves it along; `link` ties it to the PR that implements it; `import` adopts a markdown file that is already in the repo (an old NOTES.md, a docs/spike.md) as an entry, keeping its text and pointing back at the file. Caps are enforced: an over-long digest or body is rejected, and the error says where the text belongs.",
+            "description": "Record research in ztide's research store — the ONLY place research output belongs. `start` opens an entry (do this before investigating, not after); `append` adds findings to its body; `source` stores long raw material (file dumps, logs, fetched pages) that must not sit in the body; `digest` sets the one paragraph every other agent reads instead of the whole entry; `status` moves it along; `link` ties it to the PR that implements it; `import` adopts a markdown file that is already in the repo (an old NOTES.md, a docs/spike.md) as an entry, keeping its text and pointing back at the file. Caps are enforced: an over-long digest or body is rejected, and the error says where the text belongs.",
             "inputSchema": { "type": "object", "properties": {
                 "project": { "type": "string", "description": "Which project this is about, by name. Only needed when you are not running inside it — the companion always is not" },
                 "action": { "type": "string", "enum": ["start", "digest", "append", "source", "status", "link", "import"], "description": "start | digest | append | source | status | link | import" },
@@ -4953,7 +4865,7 @@ fn research_tool_defs() -> Vec<serde_json::Value> {
                 "recommendation": { "type": "string", "description": "What to do about it, in a sentence or two" },
                 "open_questions": { "type": "array", "items": { "type": "string" }, "description": "What is still unresolved" },
                 "tags": { "type": "array", "items": { "type": "string" } },
-                "status": { "type": "string", "description": "status: one step at a time along researching → researched → implementing, or blocked | superseded | archived. Never \"implemented\" — Canopy writes that itself when every PR you linked has merged; if no PR carries the work, say so with \"append\" and leave the entry in researched." },
+                "status": { "type": "string", "description": "status: one step at a time along researching → researched → implementing, or blocked | superseded | archived. Never \"implemented\" — ztide writes that itself when every PR you linked has merged; if no PR carries the work, say so with \"append\" and leave the entry in researched." },
                 "note": { "type": "string", "description": "status: why it moved" },
                 "pr": { "type": "object", "description": "link: { repo, number, url, state } — the PR implementing this" },
                 "ticket": { "type": "object", "description": "link: { id, title, url }" },
@@ -5013,7 +4925,7 @@ fn companion_tool_defs() -> Vec<serde_json::Value> {
         }),
         serde_json::json!({
             "name": "canopy_workspace_search",
-            "description": "Search Canopy's own index across every project: past agent conversations, terminal scrollback, notes and research. Reaches things that are on no disk you could grep — what an agent said last Tuesday, what scrolled past in a terminal. Use it before concluding something was never discussed.",
+            "description": "Search ztide's own index across every project: past agent conversations, terminal scrollback, notes and research. Reaches things that are on no disk you could grep — what an agent said last Tuesday, what scrolled past in a terminal. Use it before concluding something was never discussed.",
             "inputSchema": { "type": "object", "properties": {
                 "query": { "type": "string", "description": "What to look for" },
                 "limit": { "type": "integer", "description": "Rows to return (default 20, max 100)" }
@@ -5038,7 +4950,7 @@ fn companion_tool_defs() -> Vec<serde_json::Value> {
         }),
         serde_json::json!({
             "name": "canopy_pr_action",
-            "description": "Act on a pull request through the same GitHub operations as Canopy's PR view. Actions: review (requires review; optional body), request_review (reviewers), reply (threadId + body), resolve (threadId + resolved), update_branch, auto_merge (method + enable), merge (method), ready, close (optional deleteBranch). For code-changing work such as reviewing the diff or addressing comments, use canopy_message_agent with the PR URL instead.",
+            "description": "Act on a pull request through the same GitHub operations as ztide's PR view. Actions: review (requires review; optional body), request_review (reviewers), reply (threadId + body), resolve (threadId + resolved), update_branch, auto_merge (method + enable), merge (method), ready, close (optional deleteBranch). For code-changing work such as reviewing the diff or addressing comments, use canopy_message_agent with the PR URL instead.",
             "inputSchema": { "type": "object", "properties": {
                 "repo": { "type": "string", "description": "Absolute local repo path from canopy_workspace_prs" },
                 "number": { "type": "integer", "description": "Pull request number" },
@@ -5055,13 +4967,13 @@ fn companion_tool_defs() -> Vec<serde_json::Value> {
         }),
         serde_json::json!({
             "name": "canopy_start_session",
-            "description": "Set a coding agent going on a brief, in one component of one project — the way to hand work off to a repo that has no session running in it. Give `dir` (a component path from canopy_workspace) and `prompt`: everything the agent needs, in full, because it starts with no memory of this conversation and cannot ask you anything. It runs as a Canopy task in the user's window and reports back to them when it finishes; follow it with canopy_workspace_agents. Use canopy_message_agent instead when a session for this work already exists, or when the work is about a pull request.",
+            "description": "Set a coding agent going on a brief, in one component of one project — the way to hand work off to a repo that has no session running in it. Give `dir` (a component path from canopy_workspace) and `prompt`: everything the agent needs, in full, because it starts with no memory of this conversation and cannot ask you anything. It runs as a ztide task in the user's window and reports back to them when it finishes; follow it with canopy_workspace_agents. Use canopy_message_agent instead when a session for this work already exists, or when the work is about a pull request.",
             "inputSchema": { "type": "object", "properties": {
                 "dir": { "type": "string", "description": "Absolute component path from canopy_workspace. Omit only for a project with a single component, and then pass `project`" },
                 "prompt": { "type": "string", "description": "The whole brief: what to do, in which files, and what done looks like" },
                 "project": { "type": "string", "description": "The project by name — checked against `dir` when both are given" },
                 "label": { "type": "string", "description": "A few words naming this run in the user's Tasks list" },
-                "agent": { "type": "string", "description": "Which CLI to run it on (claude, codex, …). Omit to let Canopy choose" }
+                "agent": { "type": "string", "description": "Which CLI to run it on (claude, codex, …). Omit to let ztide choose" }
             }, "required": ["prompt"], "additionalProperties": false }
         }),
         serde_json::json!({
@@ -5088,12 +5000,12 @@ fn companion_tool_defs() -> Vec<serde_json::Value> {
 fn session_tool_defs() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "name": "canopy_close_session",
-        "description": "Close the Canopy terminal you are running in — this ends your own session and kills this CLI. Call it ONLY when the user has told you to close this session (\"close yourself when you're done\", \"shut down after the PR is up\"); finishing a job is never on its own a reason to. It takes no arguments and can only ever close your own terminal — there is no way to name another agent's. Say your last words first: the tab goes when your turn ends.",
+        "description": "Close the ztide terminal you are running in — this ends your own session and kills this CLI. Call it ONLY when the user has told you to close this session (\"close yourself when you're done\", \"shut down after the PR is up\"); finishing a job is never on its own a reason to. It takes no arguments and can only ever close your own terminal — there is no way to name another agent's. Say your last words first: the tab goes when your turn ends.",
         "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
     })]
 }
 
-/// The two tools a Canopy task talks to the IDE with: one that names the run
+/// The two tools a ztide task talks to the IDE with: one that names the run
 /// while it is going, one that ends it. In their own function rather than the
 /// big literal above for the same reason notes and research are — `json!` hits
 /// its macro recursion limit somewhere around this many entries, and the next
@@ -5102,7 +5014,7 @@ fn task_tool_defs() -> Vec<serde_json::Value> {
     vec![
         serde_json::json!({
             "name": "canopy_name_task",
-            "description": "Name the job you are doing and publish a one-line description for the tab's live hover preview. Set title/icon/tags once, early, when this is a Canopy task. Set description for any Canopy agent session, and call again whenever your current focus materially changes. Never use this instead of canopy_job_done, which is how a task ends.",
+            "description": "Name the job you are doing and publish a one-line description for the tab's live hover preview. Set title/icon/tags once, early, when this is a ztide task. Set description for any ztide agent session, and call again whenever your current focus materially changes. Never use this instead of canopy_job_done, which is how a task ends.",
             "inputSchema": { "type": "object", "properties": {
                 "title": { "type": "string", "description": "A few words naming this specific run — \"Flaky PTY test, under load\", not \"Fix tests\"" },
                 "description": { "type": "string", "description": "One short line describing what you are working on now; update it when your focus materially changes" },
@@ -5112,7 +5024,7 @@ fn task_tool_defs() -> Vec<serde_json::Value> {
         }),
         serde_json::json!({
             "name": "canopy_job_done",
-            "description": "Report that the job you were given is finished (or stuck) — the user gets the outcome as a notification, wherever they are. In a Canopy micro-task terminal, `done` also closes the terminal. Call it exactly once, as your last act, never mid-work. `blocked` keeps the session open and tells the user what you need.",
+            "description": "Report that the job you were given is finished (or stuck) — the user gets the outcome as a notification, wherever they are. In a ztide micro-task terminal, `done` also closes the terminal. Call it exactly once, as your last act, never mid-work. `blocked` keeps the session open and tells the user what you need.",
             "inputSchema": { "type": "object", "properties": {
                 "status": { "type": "string", "enum": ["done", "blocked"], "description": "done = the job is complete; blocked = you need something from the user before you can finish" },
                 "summary": { "type": "string", "description": "One sentence: what happened, or what you need" },
@@ -5171,7 +5083,7 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_start_server",
-            "description": "Run one of a component's configured commands in Canopy's RUNS rail. Reuses a tab already running it. Returns before the server is listening — poll canopy_project for its port, canopy_server_output for startup errors.",
+            "description": "Run one of a component's configured commands in ztide's RUNS rail. Reuses a tab already running it. Returns before the server is listening — poll canopy_project for its port, canopy_server_output for startup errors.",
             "inputSchema": { "type": "object", "properties": {
                 "dir": { "type": "string", "description": "components[].path from canopy_project" },
                 "command": { "type": "string", "description": "components[].commands[].name from canopy_project" }
@@ -5179,7 +5091,7 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_open_preview",
-            "description": "Open a URL in Canopy's preview browser for the user to look at and annotate. To drive the page yourself, use canopy_browser_navigate instead.",
+            "description": "Open a URL in ztide's preview browser for the user to look at and annotate. To drive the page yourself, use canopy_browser_navigate instead.",
             "inputSchema": { "type": "object", "properties": {
                 "url": { "type": "string", "description": "An http:// or https:// URL — a local server or a remote page" },
                 "project": { "type": "string", "description": "Which project's window to open it in, by name. Only needed when you are not running inside one — the companion always is not" }
@@ -5197,7 +5109,7 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_stop_server",
-            "description": "Kill a Canopy terminal's process tree. The tab stays open showing it exited.",
+            "description": "Kill a ztide terminal's process tree. The tab stays open showing it exited.",
             "inputSchema": { "type": "object", "properties": {
                 "ptyId": { "type": "integer", "description": "Terminal id from canopy_project or canopy_resources" }
             }, "required": ["ptyId"], "additionalProperties": false }
@@ -5211,7 +5123,7 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_browser_navigate",
-            "description": "Load a URL in Canopy's embedded preview (opening or reusing the tab), or move through history. Local servers and remote pages both work. Waits for the page; returns its final url and title. The tab isn't brought to the front — it drives in the background, so keep using the other browser tools rather than assuming the user is watching.",
+            "description": "Load a URL in ztide's embedded preview (opening or reusing the tab), or move through history. Local servers and remote pages both work. Waits for the page; returns its final url and title. The tab isn't brought to the front — it drives in the background, so keep using the other browser tools rather than assuming the user is watching.",
             "inputSchema": { "type": "object", "properties": {
                 "url": { "type": "string", "description": "An http:// or https:// URL — a local server (see canopy_project runServers) or any remote page" },
                 "action": { "type": "string", "enum": ["back", "forward", "reload"], "description": "History move instead of a url" },
@@ -5302,7 +5214,7 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_screenshot",
-            "description": "Screenshot the browser preview or Canopy IDE. Defaults to browser.",
+            "description": "Screenshot the browser preview or ztide IDE. Defaults to browser.",
             "inputSchema": { "type": "object", "properties": {
                 "scope": { "type": "string", "enum": ["browser", "ide"], "description": "Capture browser (default) or ide" },
                 "max": { "type": "integer", "description": "Widest the image should be, in pixels (default 1200)" },
@@ -5317,7 +5229,7 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_diagnostics",
-            "description": "Errors and warnings from the language server Canopy keeps warm for this workspace — the same squiggles the user sees, in milliseconds rather than a full project typecheck. Call it on each file you edited. No path = every file Canopy has open.",
+            "description": "Errors and warnings from the language server ztide keeps warm for this workspace — the same squiggles the user sees, in milliseconds rather than a full project typecheck. Call it on each file you edited. No path = every file ztide has open.",
             "inputSchema": { "type": "object", "properties": {
                 "path": { "type": "string", "description": "Absolute path of a file to check (omit for every open file)" }
             }, "additionalProperties": false }
@@ -5373,7 +5285,7 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_open_file",
-            "description": "Put a file in front of the user in Canopy, optionally landing on a line. Use it when you're about to talk about specific code. Opens or focuses the tab and scrolls; edits nothing.",
+            "description": "Put a file in front of the user in ztide, optionally landing on a line. Use it when you're about to talk about specific code. Opens or focuses the tab and scrolls; edits nothing.",
             "inputSchema": { "type": "object", "properties": {
                 "path": { "type": "string", "description": "Absolute path of the file to show" },
                 "line": { "type": "integer", "description": "1-based line to scroll to and put the caret on" }
@@ -5381,14 +5293,14 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_show_diff",
-            "description": "Show a file in Canopy as a diff against git HEAD — show the change rather than describing it.",
+            "description": "Show a file in ztide as a diff against git HEAD — show the change rather than describing it.",
             "inputSchema": { "type": "object", "properties": {
                 "path": { "type": "string", "description": "Absolute path of the changed file" }
             }, "required": ["path"], "additionalProperties": false }
         },
         {
             "name": "canopy_notify",
-            "description": "Tell the user something in Canopy's UI (system notification too, for warn/error). How a background agent reaches someone not watching its terminal. Don't narrate with it; it interrupts.",
+            "description": "Tell the user something in ztide's UI (system notification too, for warn/error). How a background agent reaches someone not watching its terminal. Don't narrate with it; it interrupts.",
             "inputSchema": { "type": "object", "properties": {
                 "text": { "type": "string", "description": "What to tell them — one sentence" },
                 "level": { "type": "string", "enum": ["info", "success", "warn", "error"], "description": "How loudly (default info)" }
@@ -5396,12 +5308,12 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_vault_list",
-            "description": "The logins Canopy holds for the page you are on (or all of them, with no preview open): label, domain, username, and whether each may be read in plain text. Never returns passwords. Read this before a login to find out whether you can sign in at all.",
+            "description": "The logins ztide holds for the page you are on (or all of them, with no preview open): label, domain, username, and whether each may be read in plain text. Never returns passwords. Read this before a login to find out whether you can sign in at all.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         {
             "name": "canopy_vault_fill",
-            "description": "Sign in to the page in the preview: Canopy types the stored username and password into the page's own fields. You never see the password. Use this instead of canopy_browser_type for any login. Picks the entry matching the loaded page unless entryId says otherwise, and asks the user the first time on each site. Submit the form afterwards the way a person would — click its button.",
+            "description": "Sign in to the page in the preview: ztide types the stored username and password into the page's own fields. You never see the password. Use this instead of canopy_browser_type for any login. Picks the entry matching the loaded page unless entryId says otherwise, and asks the user the first time on each site. Submit the form afterwards the way a person would — click its button.",
             "inputSchema": { "type": "object", "properties": {
                 "entryId": { "type": "string", "description": "A specific entry from canopy_vault_list; omit to use the one matching the page" }
             }, "additionalProperties": false }
@@ -5415,7 +5327,7 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_ask_user",
-            "description": "Ask the user a question in Canopy and block until they answer. For a decision you genuinely can't make — a fork in the design, a destructive step — not for confirmation you could infer. `options` render as buttons; they can also type freely or skip.",
+            "description": "Ask the user a question in ztide and block until they answer. For a decision you genuinely can't make — a fork in the design, a destructive step — not for confirmation you could infer. `options` render as buttons; they can also type freely or skip.",
             "inputSchema": { "type": "object", "properties": {
                 "question": { "type": "string", "description": "The question, phrased so it can be answered in one line" },
                 "options": { "type": "array", "items": { "type": "string" }, "description": "Answers to offer as buttons" },
@@ -5424,10 +5336,10 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_agents",
-            "description": "What the other agent sessions in this project are doing — often where the context behind a request already is. Each live row has a stable Canopy-assigned name plus its terminal id, and `tasks` when the agent keeps a task list ({done, total, current}: how far along it is); pass name, ptyId, or session for that agent's full conversation and every task step. Also includes held file claims for the shared checkout.",
+            "description": "What the other agent sessions in this project are doing — often where the context behind a request already is. Each live row has a stable ztide-assigned name plus its terminal id, and `tasks` when the agent keeps a task list ({done, total, current}: how far along it is); pass name, ptyId, or session for that agent's full conversation and every task step. Also includes held file claims for the shared checkout.",
             "inputSchema": { "type": "object", "properties": {
                 "ptyId": { "type": "integer", "description": "One agent, by terminal — adds its conversation" },
-                "name": { "type": "string", "description": "One agent, by its stable Canopy-assigned name — adds its conversation" },
+                "name": { "type": "string", "description": "One agent, by its stable ztide-assigned name — adds its conversation" },
                 "session": { "type": "string", "description": "One agent, by session id (prefix is enough)" },
                 "transcript": { "type": "integer", "description": "Turns to include (default 12, max 100)" }
             }, "additionalProperties": false }
@@ -5443,22 +5355,22 @@ fn tool_defs() -> serde_json::Value {
         },
         {
             "name": "canopy_message_agent",
-            "description": "Send a one-line message to another agent session by its stable Canopy name or terminal id from canopy_agents. The name is only a label: Canopy resolves it inside this project and still delivers through the authenticated PTY. This genuinely interrupts the target. Pass `pr` instead to reach whoever raised a pull request.",
+            "description": "Send a one-line message to another agent session by its stable ztide name or terminal id from canopy_agents. The name is only a label: ztide resolves it inside this project and still delivers through the authenticated PTY. This genuinely interrupts the target. Pass `pr` instead to reach whoever raised a pull request.",
             "inputSchema": { "type": "object", "properties": {
                 "ptyId": { "type": "integer", "description": "Terminal id of the agent to message (from canopy_agents). Must be an agent session, not a shell or a run" },
-                "name": { "type": "string", "description": "Stable Canopy-assigned agent name from canopy_agents, instead of ptyId" },
-                "pr": { "type": "string", "description": "A pull request number (\"323\") or url, instead of ptyId — Canopy finds the session that raised it" },
+                "name": { "type": "string", "description": "Stable ztide-assigned agent name from canopy_agents, instead of ptyId" },
+                "pr": { "type": "string", "description": "A pull request number (\"323\") or url, instead of ptyId — ztide finds the session that raised it" },
                 "text": { "type": "string", "description": "What to say — one line, sent as if typed. Line breaks and control characters are stripped before it is delivered" }
             }, "required": ["text"], "additionalProperties": false }
         },
         {
             "name": "canopy_tickets",
-            "description": "Issues from every tracker connected in Canopy (GitHub, Linear, …), merged: title, state, assignee, priority, branch, body. Linear is reachable no other way from here — its key lives in Canopy's settings. Read the ticket before implementing it.",
+            "description": "Issues from every tracker connected in ztide (GitHub, Linear, …), merged: title, state, assignee, priority, branch, body. Linear is reachable no other way from here — its key lives in ztide's settings. Read the ticket before implementing it.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         {
             "name": "canopy_reviews",
-            "description": "What's waiting on a review: requests teammates sent over Canopy's team relay (which exist nowhere else), and the open pull requests for this project's repos with their review state. Canopy's companion is in no project, so it gets every project's — narrow that with `project`.",
+            "description": "What's waiting on a review: requests teammates sent over ztide's team relay (which exist nowhere else), and the open pull requests for this project's repos with their review state. ztide's companion is in no project, so it gets every project's — narrow that with `project`.",
             "inputSchema": { "type": "object", "properties": {
                 "project": { "type": "string", "description": "Just this project, by name. Only meaningful for a session that is in no project; a coding agent always gets its own" }
             }, "additionalProperties": false }
@@ -5475,11 +5387,11 @@ fn tool_defs() -> serde_json::Value {
 fn agent_spawn_tool_defs() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "name": "canopy_spawn_agent",
-        "description": "Delegate a bounded piece of this workspace's work to a new agent — optionally on a different CLI and/or model by name (e.g. `agent: \"antigravity\", model: \"neon\"`, `agent: \"claude\", model: \"sonnet-5.5\"`, `agent: \"codex\", model: \"gpt-5.6-sol\"`, or combined `agent: \"antigravity neon\"`). The child starts with no conversation memory: `brief` must be complete. It starts hidden in the background under your thread's Lineage panel — never splitting your terminal or stealing focus — and the user can click it in Lineage to open and switch between threads. Canopy reserves its durable task identity before spawning, records this parent→child brief in the mesh, and limits delegation depth and live children. Pass `autoClose: true` for a one-shot task: the child is told to report through canopy_job_done and Canopy closes it when the job is done.",
+        "description": "Delegate a bounded piece of this workspace's work to a new agent — optionally on a different CLI and/or model by name (e.g. `agent: \"antigravity\", model: \"neon\"`, `agent: \"claude\", model: \"sonnet-5.5\"`, `agent: \"codex\", model: \"gpt-5.6-sol\"`, or combined `agent: \"antigravity neon\"`). The child starts with no conversation memory: `brief` must be complete. It starts hidden in the background under your thread's Lineage panel — never splitting your terminal or stealing focus — and the user can click it in Lineage to open and switch between threads. ztide reserves its durable task identity before spawning, records this parent→child brief in the mesh, and limits delegation depth and live children. Pass `autoClose: true` for a one-shot task: the child is told to report through canopy_job_done and ztide closes it when the job is done.",
         "inputSchema": { "type": "object", "properties": {
             "brief": { "type": "string", "description": "Complete task, relevant context/files, constraints, and what done looks like" },
             "title": { "type": "string", "description": "Short human-visible name for the child pane and task" },
-            "agent": { "type": "string", "description": "CLI id or name (claude, Claude Code, agy, Antigravity, codex, opencode, omp, cursor, grok, kiro, aider, amp, or a custom CLI name), or a combined CLI + model phrase like \"antigravity neon\" or \"claude sonnet 5.5\"; omit to use Canopy's configured route (or infer from `model`)" },
+            "agent": { "type": "string", "description": "CLI id or name (claude, Claude Code, agy, Antigravity, codex, opencode, omp, cursor, grok, kiro, aider, amp, or a custom CLI name), or a combined CLI + model phrase like \"antigravity neon\" or \"claude sonnet 5.5\"; omit to use ztide's configured route (or infer from `model`)" },
             "model": { "type": "string", "description": "Optional model id or friendly name for the child CLI (e.g. \"sonnet\", \"claude-sonnet-5-5\", \"opus\", \"neon\", \"gemini-4-neon-high\", \"gpt-5.6-sol\")" },
             "effort": { "type": "string", "description": "Optional reasoning/thinking effort when supported by the CLI (e.g. \"low\", \"medium\", \"high\", \"xhigh\", \"max\")" },
             "provider": { "type": "string", "description": "Optional provider for multi-provider CLIs such as opencode, omp, or aider (e.g. \"anthropic\", \"openai\", \"google\")" },
@@ -5614,24 +5526,6 @@ fn describe_action(name: &str, args: &serde_json::Value) -> (String, Option<Stri
                 None => "Start a coding agent".into(),
             },
             arg("prompt").map(|p| p.chars().take(240).collect()),
-        ),
-        "canopy_mesh_submit" => (
-            match (arg("member"), arg("workspace")) {
-                (Some(member), Some(ws)) => format!("Submit a job to {member} in {ws}"),
-                (Some(member), None) => format!("Submit a job to {member}"),
-                (None, Some(ws)) => format!("Start a job in {ws}"),
-                (None, None) => "Submit a mesh job".into(),
-            },
-            arg("brief").map(|b| b.chars().take(240).collect()),
-        ),
-        "canopy_team_send" => (
-            match (arg("to").as_deref().map(str::trim), arg("agent")) {
-                (_, Some(agent)) => format!("Message the agent {agent} in Teams"),
-                (None, None) if arg("replyTo").is_some() => "Reply in a Teams thread".into(),
-                (Some("channel") | None, None) => "Post in the team channel".into(),
-                (Some(to), None) => format!("Message {to} in Teams"),
-            },
-            arg("text").map(|t| t.chars().take(240).collect()),
         ),
         "canopy_stop_server" => ("Stop a server".into(), arg("ptyId")),
         "canopy_restart_server" => ("Restart a server".into(), arg("ptyId")),
@@ -5911,14 +5805,14 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
             let pty = args.get("ptyId").and_then(|v| v.as_u64());
             let name = args.get("name").and_then(|v| v.as_str());
             let pr = args.get("pr").and_then(|v| v.as_str());
-            // One of the two, never neither. `pr` is the indirect form: Canopy
+            // One of the two, never neither. `pr` is the indirect form: ztide
             // looks up which session produced that PR and applies the ladder
             // (running here -> reopen its conversation -> a fresh agent told
             // what it is picking up). An agent cannot work that out itself —
-            // the record lives in Canopy's provenance store.
+            // the record lives in ztide's provenance store.
             if pty.is_none() && name.is_none() && pr.is_none() {
                 return Err("say who to message: name or ptyId (from canopy_agents) \
-                            or pr (a pull request number or url, and Canopy finds whoever \
+                            or pr (a pull request number or url, and ztide finds whoever \
                             raised it)"
                     .into());
             }
@@ -5936,7 +5830,7 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
             });
             // The `pr` form answers with what actually happened, and finding
             // that out can mean reopening an ended conversation or preparing a
-            // workspace for a fresh agent. Held open past Canopy's own ceiling
+            // workspace for a fresh agent. Held open past ztide's own ceiling
             // for it (MESSAGE_PR_TIMEOUT in context.rs): give up first and the
             // agent is told the send failed while it is still being delivered,
             // which is a worse lie than the one this replaced.
@@ -6112,7 +6006,7 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
         | "canopy_open_project" => {
             if !is_companion_session() {
                 return Err(format!(
-                    "{name} belongs to Canopy's companion and is not available to this session"
+                    "{name} belongs to ztide's companion and is not available to this session"
                 ));
             }
             if name == "canopy_workspace_search"
@@ -6174,7 +6068,7 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
         }
         "canopy_pr_action" => {
             if !is_companion_session() {
-                return Err("canopy_pr_action belongs to Canopy's companion and is not available to this session".into());
+                return Err("canopy_pr_action belongs to ztide's companion and is not available to this session".into());
             }
             for field in ["repo", "action"] {
                 if args
@@ -6193,7 +6087,7 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
         "canopy_confirm" => {
             if !is_companion_session() {
                 return Err(
-                    "canopy_confirm belongs to Canopy's companion and is not available to this \
+                    "canopy_confirm belongs to ztide's companion and is not available to this \
                      session"
                         .into(),
                 );
@@ -6294,36 +6188,6 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
                 ),
             ))
         }
-        "canopy_mesh_send"
-            if args
-                .get("workspace")
-                .and_then(|v| v.as_str())
-                .is_some_and(|w| !w.trim().is_empty()) =>
-        {
-            let body = args
-                .get("text")
-                .and_then(|v| v.as_str())
-                .ok_or("missing required argument: text")?;
-            let agent = args.get("agent").and_then(|v| v.as_str());
-            let target = args.get("ptyId").and_then(|v| v.as_u64());
-            if agent.map_or(true, |a| a.trim().is_empty()) && target.is_none() {
-                return Err(
-                    "a cloud workspace message needs `agent` (its name there) or `ptyId`".into(),
-                );
-            }
-            text(ui_op(
-                "mesh_message_cloud",
-                &serde_json::json!({
-                    "project": args.get("workspace"),
-                    "prompt": body,
-                    "agent": agent,
-                    "targetPtyId": target,
-                    "replyTo": args.get("replyTo"),
-                    "requestId": args.get("requestId"),
-                }),
-                95,
-            ))
-        }
         "canopy_mesh_send" => {
             let pty = args
                 .get("ptyId")
@@ -6360,122 +6224,6 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
                 "requestId": request,
                 "text": body,
             })))
-        }
-        "canopy_mesh_targets" => text(ui_op("mesh_targets", &serde_json::json!({}), 25)),
-        "canopy_team_people" => text(ui_op("team_people", &serde_json::json!({}), 25)),
-        "canopy_machines" => text(machine_op("list", &serde_json::json!({}), 90)),
-        "canopy_machine_run" => {
-            let started = std::time::Instant::now();
-            text(machine_run(
-                args,
-                &mut |kind, body, secs| machine_op_raw(kind, body, secs),
-                &mut std::thread::sleep,
-                &|| started.elapsed(),
-            ))
-        }
-        "canopy_machine_sync" => {
-            if args
-                .get("to")
-                .and_then(|v| v.as_str())
-                .map_or(true, |t| t.trim().is_empty())
-            {
-                return Err(
-                    "missing required argument: to (a machine from canopy_machines)".into(),
-                );
-            }
-            text(machine_op("sync", args, 1260))
-        }
-        "canopy_machine_copy" => {
-            for key in ["from", "to", "path"] {
-                if args
-                    .get(key)
-                    .and_then(|v| v.as_str())
-                    .map_or(true, |t| t.trim().is_empty())
-                {
-                    return Err(format!("missing required argument: {key}"));
-                }
-            }
-            let body = serde_json::json!({
-                "from": args.get("from"),
-                "to": args.get("to"),
-                "path": args.get("path"),
-                "toPath": args.get("to_path"),
-            });
-            text(machine_op("copy", &body, 1860))
-        }
-        "canopy_workflow_run" => {
-            if args
-                .get("name")
-                .and_then(|v| v.as_str())
-                .map_or(true, |t| t.trim().is_empty())
-            {
-                return Err(
-                    "missing required argument: name (a workflow from canopy_machines)".into(),
-                );
-            }
-            text(machine_op("workflow", args, MACHINE_WORKFLOW_SECS))
-        }
-        "canopy_team_send" => {
-            let arg = |k: &str| args.get(k).and_then(|v| v.as_str()).map(str::trim);
-            let to = arg("to").filter(|t| !t.is_empty());
-            let reply_to = arg("replyTo").filter(|t| !t.is_empty());
-            if to.is_none() && reply_to.is_none() {
-                return Err("missing required argument: to (a teammate from canopy_team_people, or \"channel\"), or replyTo (the message you are answering)".into());
-            }
-            let body = args
-                .get("text")
-                .and_then(|v| v.as_str())
-                .filter(|t| !t.trim().is_empty())
-                .ok_or("missing required argument: text")?;
-            // Mapped onto the bridge's existing vocabulary: who in `member`,
-            // the message in `prompt`, the team in `label`.
-            text(ui_op(
-                "team_send",
-                &serde_json::json!({
-                    "member": to,
-                    "prompt": body,
-                    "label": arg("team"),
-                    "agent": arg("agent").filter(|a| !a.is_empty()),
-                    "replyTo": reply_to,
-                }),
-                35,
-            ))
-        }
-        "canopy_mesh_submit" => {
-            let arg = |k: &str| args.get(k).and_then(|v| v.as_str()).map(str::trim);
-            let brief = arg("brief")
-                .filter(|b| !b.is_empty())
-                .ok_or("missing required argument: brief (the complete job)")?;
-            if arg("workspace").map_or(true, str::is_empty)
-                && arg("member").map_or(true, str::is_empty)
-            {
-                return Err(
-                    "canopy_mesh_submit needs a workspace, a member, or both (see canopy_mesh_targets)"
-                        .into(),
-                );
-            }
-            // `repo` first, then `repos`: the first named is where it runs.
-            let mut repos: Vec<&str> = arg("repo").into_iter().collect();
-            if let Some(list) = args.get("repos").and_then(|v| v.as_array()) {
-                repos.extend(list.iter().filter_map(|v| v.as_str()).map(str::trim));
-            }
-            repos.retain(|r| !r.is_empty());
-            // Mapped onto the bridge's existing start_session vocabulary so the
-            // UI op struct grows by only the fields that are actually new.
-            text(ui_op(
-                "mesh_submit",
-                &serde_json::json!({
-                    "prompt": brief,
-                    "label": arg("title"),
-                    "project": arg("workspace"),
-                    "member": arg("member"),
-                    "device": arg("device"),
-                    "agent": arg("agent"),
-                    "requestId": arg("requestId"),
-                    "repos": repos,
-                }),
-                155,
-            ))
         }
         "canopy_claim" => {
             let action = args
@@ -6595,14 +6343,14 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
             // Which terminal to close is not the agent's to say: it comes from
             // the environment this sidecar was launched with, so the only tab
             // this call can ever reach is the one the caller is sitting in.
-            // Outside a Canopy terminal there is nothing to close, and saying
+            // Outside a ztide terminal there is nothing to close, and saying
             // so beats a silent ack.
             let Some(pty) = std::env::var("CANOPY_PTY")
                 .ok()
                 .and_then(|v| v.parse::<u64>().ok())
             else {
                 return Err(
-                    "you aren't running in a Canopy terminal, so there is no tab to close — tell the user you're done instead".into(),
+                    "you aren't running in a ztide terminal, so there is no tab to close — tell the user you're done instead".into(),
                 );
             };
             text(ctx_post(serde_json::json!({
@@ -6664,234 +6412,6 @@ fn call_tool(name: &str, args: &serde_json::Value) -> Result<ToolOutput, String>
     }
 }
 
-/// A whole workflow: several steps, each of which may be a twenty-minute run.
-const MACHINE_WORKFLOW_SECS: u64 = 3 * 60 * 60;
-
-/// How long one look at a background run waits on the machine for it to end
-/// (src/machines/ops.ts allows up to 25 s), and how much longer the request
-/// may take on its way through the window.
-const MACHINE_JOB_WAIT_SECS: u64 = 20;
-const MACHINE_JOB_SLACK_SECS: u64 = 60;
-/// The longest one canopy_machine_run call waits before handing the agent the
-/// run to look at later. A client drops a stdio tool call that has been quiet
-/// for 30 minutes (Claude Code), and sync before a run can take minutes.
-const MACHINE_RUN_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(25 * 60);
-/// Looks that may fail in a row (the window reloading, a reconnect) before the
-/// call stops waiting and says what it knows.
-const MACHINE_JOB_MAX_FAILURES: u32 = 8;
-
-/// canopy_machine_run.
-///
-/// The command runs as a job on the machine and this waits on it with short
-/// looks, each a request of its own. It used to be one request held open for
-/// the run's whole budget, through the window that carries machine ops out:
-/// when that window reloaded (the watchdog replaces a renderer that stops
-/// answering), the request was never answered, and the agent heard nothing
-/// for up to 31 minutes, and then only a socket timeout. Now a lost look costs
-/// a look: the run, and its result, are on the machine.
-///
-/// `op` posts one machine op and returns its raw answer; `sleep` and `clock`
-/// (time since the call began) are the real ones outside tests.
-fn machine_run(
-    args: &serde_json::Value,
-    op: &mut dyn FnMut(&str, &serde_json::Value, u64) -> Result<String, String>,
-    sleep: &mut dyn FnMut(std::time::Duration),
-    clock: &dyn Fn() -> std::time::Duration,
-) -> Result<String, String> {
-    let nonempty = |key: &str| {
-        args.get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_string)
-    };
-    // A look at a run started earlier.
-    if let Some(job) = nonempty("job") {
-        let wait = args
-            .get("wait_seconds")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0)
-            .clamp(0.0, 25.0);
-        let body = serde_json::json!({ "job": job, "wait": wait });
-        return op("run", &body, wait as u64 + MACHINE_JOB_SLACK_SECS).map(pretty);
-    }
-    if nonempty("command").is_none() {
-        return Err(
-            "missing required argument: command (or job, to look at a run started earlier)".into(),
-        );
-    }
-    let minutes = args
-        .get("timeout_minutes")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(10.0)
-        .clamp(0.1, 20.0);
-    let background = args.get("background").and_then(|v| v.as_bool()) == Some(true);
-    let body = serde_json::json!({
-        "machine": args.get("machine"),
-        "command": args.get("command"),
-        "dir": args.get("dir"),
-        "timeoutMinutes": minutes,
-        "sync": args.get("sync"),
-        "background": true,
-    });
-    // The sync that may come first, plus the command's own time: a machine
-    // that keeps no jobs (this Mac, an older host) runs it inside this request.
-    let answer = op("run", &body, (minutes * 60.0) as u64 + 660).map_err(|e| {
-        if e.contains("nothing was started") || e.contains("outcome is unknown") {
-            e
-        } else {
-            format!("{e}\n\nIt is not known whether the command started: look at the machine before running it again.")
-        }
-    })?;
-    let mut started: serde_json::Value = match serde_json::from_str(&answer) {
-        Ok(value) => value,
-        Err(_) => return Ok(answer),
-    };
-    let job = match (started["state"].as_str(), started["job"].as_str()) {
-        (Some("running"), Some(job)) => job.to_string(),
-        // It ran to the end inside that request.
-        _ => return Ok(pretty(answer)),
-    };
-    let look_later = format!(
-        "Call canopy_machine_run with job=\"{job}\" (and wait_seconds, up to 25) for its exit code and output. It keeps running whether or not anyone looks; its result is kept for ten minutes after it ends."
-    );
-    if background {
-        started["note"] = format!("Started in the background. {look_later}").into();
-        return Ok(pretty(started.to_string()));
-    }
-    // The machine stops the command at its timeout; a little after that, or
-    // at the call's own limit, stop waiting and hand the run over instead.
-    let run_ends = clock() + std::time::Duration::from_secs((minutes * 60.0) as u64 + 90);
-    let until = run_ends.min(MACHINE_RUN_MAX_WAIT);
-    let look = serde_json::json!({ "job": job, "wait": MACHINE_JOB_WAIT_SECS });
-    let mut failures = 0u32;
-    loop {
-        if clock() >= until {
-            started["note"] = format!(
-                "Still running after {} minutes, so this call stopped waiting. {look_later}",
-                (clock().as_secs() + 30) / 60
-            )
-            .into();
-            return Ok(pretty(started.to_string()));
-        }
-        match op("run", &look, MACHINE_JOB_WAIT_SECS + MACHINE_JOB_SLACK_SECS) {
-            Ok(answer) => {
-                failures = 0;
-                let value: serde_json::Value =
-                    serde_json::from_str(&answer).unwrap_or(serde_json::Value::Null);
-                if value["state"].as_str() != Some("running") {
-                    return Ok(pretty(answer));
-                }
-            }
-            // Said by the window about this run: asking again changes nothing.
-            Err(e)
-                if e.contains("no record of that run")
-                    || e.contains("is not a run canopy_machine_run started") =>
-            {
-                return Err(e)
-            }
-            Err(e) => {
-                failures += 1;
-                if failures >= MACHINE_JOB_MAX_FAILURES {
-                    return Err(format!(
-                        "{e}\n\nLost touch with the run while it was going on; it may still be running. {look_later}"
-                    ));
-                }
-                sleep(std::time::Duration::from_secs(
-                    u64::from(failures.min(5)) * 2,
-                ));
-            }
-        }
-    }
-}
-
-/// One machine-channel op (run, sync, copy, a workflow), carried out by the
-/// window, which is the one place connected to every machine the user works
-/// on. The op and its arguments travel as one value: the window validates
-/// them (src/machines/ops.ts), the bridge only relays.
-fn machine_op(kind: &str, args: &serde_json::Value, timeout_secs: u64) -> Result<String, String> {
-    machine_op_raw(kind, args, timeout_secs).map(pretty)
-}
-
-/// `machine_op`'s answer as it came.
-fn machine_op_raw(
-    kind: &str,
-    args: &serde_json::Value,
-    timeout_secs: u64,
-) -> Result<String, String> {
-    let body = serde_json::json!({ "machineOp": kind, "machineArgs": args });
-    // On a remote machine the window that carries these out is elsewhere: the
-    // host relays the op to it. A session there has the relay whether or not
-    // it also has a bridge (a cloud workspace's Canopy service is one, and
-    // does not serve machine ops); a session on the desktop never has it.
-    if let Some((endpoint, token)) = relay_env() {
-        let mut body = body;
-        body["op"] = serde_json::json!("machine");
-        body["cwd"] = serde_json::json!(cwd());
-        body["ptyId"] = serde_json::json!(std::env::var("CANOPY_PTY")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok()));
-        return request_at(
-            &endpoint,
-            &token,
-            "POST",
-            "/ctx/ui",
-            Some(body.to_string()),
-            std::time::Duration::from_secs(timeout_secs),
-        );
-    }
-    ui_op("machine", &body, timeout_secs)
-}
-
-/// The host's machine relay (packages/remote-host/machine-relay.mjs): a socket
-/// and its token, from this process's environment or, when the CLI launched
-/// this sidecar with a scrubbed one, from the terminal's processes above it.
-fn relay_env() -> Option<(Endpoint, String)> {
-    if let Some(found) = relay_from(
-        std::env::var("CANOPY_RELAY_SOCKET").ok(),
-        std::env::var("CANOPY_RELAY_TOKEN").ok(),
-    ) {
-        return Some(found);
-    }
-    // Every Canopy terminal stamps its sessions. An environment that still
-    // carries the stamp was not scrubbed, so a relay would be named in it:
-    // there is none (the desktop), and no reason to go asking the parents.
-    if std::env::var_os("CANOPY_PTY").is_some() {
-        return None;
-    }
-    let mut pid = parent_of(std::process::id())?;
-    for _ in 0..8 {
-        if pid <= 1 {
-            break;
-        }
-        if let Some(found) = read_environ(pid).and_then(relay_in) {
-            return Some(found);
-        }
-        pid = parent_of(pid)?;
-    }
-    None
-}
-
-fn relay_in(environ: Vec<String>) -> Option<(Endpoint, String)> {
-    let mut socket = None;
-    let mut token = None;
-    for entry in environ {
-        if let Some(v) = entry.strip_prefix("CANOPY_RELAY_SOCKET=") {
-            socket = Some(v.to_string());
-        } else if let Some(v) = entry.strip_prefix("CANOPY_RELAY_TOKEN=") {
-            token = Some(v.to_string());
-        }
-    }
-    relay_from(socket, token)
-}
-
-/// A relay is a socket and a token, both present. There is no TCP form.
-fn relay_from(socket: Option<String>, token: Option<String>) -> Option<(Endpoint, String)> {
-    let socket = socket.filter(|path| cfg!(unix) && !path.is_empty())?;
-    let token = token.filter(|t| !t.is_empty())?;
-    Some((Endpoint::Socket(socket, None), token))
-}
-
 /// POST an op only the running UI can answer. Same shape as browser_op, but the
 /// timeout is per-op: a language-server question is quick, a question put to a
 /// human is not.
@@ -6944,8 +6464,8 @@ fn my_surface() -> Option<(String, String)> {
 }
 
 /// Does this digest describe the session asking? Terminal + instance when we
-/// know our own (inside Canopy), falling back to cwd when we don't — an agent
-/// started outside Canopy has no surface to compare, and a same-directory match
+/// know our own (inside ztide), falling back to cwd when we don't — an agent
+/// started outside ztide has no surface to compare, and a same-directory match
 /// is the best guess left.
 fn digest_is_self(d: &serde_json::Value, me: Option<&(String, String)>, cwd: &str) -> bool {
     let Some((pty, instance)) = me else {
@@ -6968,7 +6488,7 @@ fn digest_is_self(d: &serde_json::Value, me: Option<&(String, String)>, cwd: &st
 ///
 /// Undecidable cases resolve to yes, for the same reason `digest_is_self` takes
 /// them: a digest from an older build carries no instance, and an agent started
-/// outside Canopy has none of its own to compare — treating those as foreign
+/// outside ztide has none of its own to compare — treating those as foreign
 /// would strip the pty id off every row on the first run after an upgrade.
 fn same_instance(d: &serde_json::Value, mine: Option<&str>) -> bool {
     match (d["instance"].as_str(), mine) {
@@ -7250,7 +6770,7 @@ fn agents_json(args: &serde_json::Value) -> Result<String, String> {
             "state": state,
             "secondsSinceUpdate": age,
             "ptyId": pty_id,
-            // Why a row can have no ptyId: it belongs to another Canopy window,
+            // Why a row can have no ptyId: it belongs to another ztide window,
             // whose terminals this bridge cannot reach.
             "local": local,
             "recentRequests": d["prompts"].as_array().map(|p| {
@@ -7300,7 +6820,7 @@ fn agents_json(args: &serde_json::Value) -> Result<String, String> {
     }
 
     // Terminals the app shows running an agent that no digest spoke for: a CLI
-    // without Canopy's hooks installed, or one that has not reached its first
+    // without ztide's hooks installed, or one that has not reached its first
     // hook event yet. Nothing is known about their work — but they are real,
     // they can be messaged, and leaving them out is the other half of denying
     // an agent the user is looking at.
@@ -7395,11 +6915,11 @@ fn agents_json(args: &serde_json::Value) -> Result<String, String> {
         } else {
             "Sessions in this project other than your own, most recently active first. Their \
              state is as of their last hook event, not this instant: \"stale\" means the tab is \
-             still open but has published nothing for half an hour, \"unknown\" that Canopy \
+             still open but has published nothing for half an hour, \"unknown\" that ztide \
              shows an agent there which has published nothing at all. Both are running and both \
              can be messaged. Pass name, ptyId, or session for one agent's conversation; \
              canopy_message_agent(name) resolves it to the authenticated terminal. A row with a null ptyId belongs to \
-             another Canopy window and can be read but not messaged."
+             another ztide window and can be read but not messaged."
         },
     })
     .to_string())
@@ -7735,7 +7255,7 @@ fn ctx_request_with_timeout(
     timeout: std::time::Duration,
 ) -> Result<String, String> {
     let (endpoint, token) = bridge_env().ok_or(
-        "This session isn't running inside a Canopy terminal, so the Canopy \
+        "This session isn't running inside a ztide terminal, so the ztide \
          context tools are unavailable here.",
     )?;
     request_at(&endpoint, &token, method, path, body, timeout)
@@ -7760,13 +7280,13 @@ fn request_at(
     let raw = match endpoint {
         Endpoint::Port(port) => {
             let port: u16 = port.parse().map_err(|_| {
-                "This session isn't running inside a Canopy terminal, so the Canopy \
+                "This session isn't running inside a ztide terminal, so the ztide \
                  context tools are unavailable here."
                     .to_string()
             })?;
             let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
             let stream = std::net::TcpStream::connect_timeout(&addr, timeout).map_err(|e| {
-                format!("Canopy isn't reachable on port {port} ({e}) — is the app still running?")
+                format!("ztide isn't reachable on port {port} ({e}) — is the app still running?")
             })?;
             let _ = stream.set_read_timeout(Some(timeout));
             let _ = stream.set_write_timeout(Some(timeout));
@@ -7793,21 +7313,21 @@ fn request_at(
                     );
                 }
                 Err(e) => {
-                    return Err(format!("Canopy isn't reachable at {socket} ({e}) — is Canopy (or its service) still running?"));
+                    return Err(format!("ztide isn't reachable at {socket} ({e}) — is ztide (or its service) still running?"));
                 }
             }
         }
         #[cfg(not(unix))]
         Endpoint::Socket(socket, _) => {
             return Err(format!(
-                "Canopy is at {socket}, a Unix socket, which this platform cannot reach."
+                "ztide is at {socket}, a Unix socket, which this platform cannot reach."
             ))
         }
     };
     let text = String::from_utf8_lossy(&raw);
     let (head, body) = text
         .split_once("\r\n\r\n")
-        .ok_or("malformed response from Canopy")?;
+        .ok_or("malformed response from ztide")?;
     let status = head
         .lines()
         .next()
@@ -7818,7 +7338,7 @@ fn request_at(
     } else if let Some(message) = unavailable_message(status, body) {
         Err(message)
     } else {
-        Err(format!("Canopy answered {status}: {body}"))
+        Err(format!("ztide answered {status}: {body}"))
     }
 }
 
@@ -7832,7 +7352,7 @@ fn exchange<S: std::io::Read + std::io::Write>(
         // A read timeout surfaces as "Resource temporarily unavailable (os
         // error 35)", which tells the agent nothing it can act on.
         std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
-            format!("Canopy did not answer in the time this call allows ({e})")
+            format!("ztide did not answer in the time this call allows ({e})")
         }
         _ => e.to_string(),
     })?;
@@ -8438,7 +7958,7 @@ mod tests {
         assert_ne!(fnv1a(""), fnv1a("a"));
     }
 
-    /// Cursor runs Canopy's Claude hook too (it loads ~/.claude/settings.json
+    /// Cursor runs ztide's Claude hook too (it loads ~/.claude/settings.json
     /// as "claude-user" hooks); only its payload carries `cursor_version`.
     #[test]
     fn cursor_events_through_the_claude_hook_are_dropped() {
@@ -8626,7 +8146,7 @@ mod tests {
         }
 
         // A port with no token is still an address worth trying: the token is
-        // checked by the bridge, and answering "not inside Canopy" for a
+        // checked by the bridge, and answering "not inside ztide" for a
         // session that plainly is would be the more misleading failure.
         unsafe {
             std::env::remove_var("CANOPY_CTX_TOKEN");
@@ -8818,289 +8338,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn a_relay_needs_both_its_socket_and_its_token() {
-        let both = relay_in(vec![
-            "PATH=/usr/bin".into(),
-            "CANOPY_RELAY_SOCKET=/run/user/1000/canopy-relay-w/relay.sock".into(),
-            "CANOPY_RELAY_TOKEN=tok".into(),
-        ]);
-        if cfg!(unix) {
-            match both {
-                Some((Endpoint::Socket(path, port), token)) => {
-                    assert_eq!(path, "/run/user/1000/canopy-relay-w/relay.sock");
-                    assert_eq!(port, None);
-                    assert_eq!(token, "tok");
-                }
-                _ => panic!("expected a relay socket"),
-            }
-        } else {
-            assert!(both.is_none());
-        }
-        assert!(relay_in(vec!["CANOPY_RELAY_SOCKET=/x/relay.sock".into()]).is_none());
-        assert!(relay_in(vec!["CANOPY_RELAY_TOKEN=tok".into()]).is_none());
-        assert!(relay_from(Some(String::new()), Some("tok".into())).is_none());
-        // The desktop bridge's variables are not a relay.
-        assert!(relay_in(vec![
-            "CANOPY_CTX_SOCKET=/x/ctx.sock".into(),
-            "CANOPY_CTX_TOKEN=tok".into()
-        ])
-        .is_none());
-    }
-
-    /// The five machine tools are published, and each names the argument it
-    /// cannot do without.
-    #[test]
-    fn the_machine_tools_are_described() {
-        let tools = static_tool_defs();
-        let required = |name: &str| -> Vec<String> {
-            let tool = tools
-                .iter()
-                .find(|t| t["name"] == name)
-                .unwrap_or_else(|| panic!("{name} is not described"));
-            tool["inputSchema"]["required"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str().map(String::from))
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        assert!(required("canopy_machines").is_empty());
-        // A command, or the job of a run started earlier: neither alone.
-        assert!(required("canopy_machine_run").is_empty());
-        assert_eq!(required("canopy_machine_sync"), ["to"]);
-        assert_eq!(required("canopy_machine_copy"), ["from", "to", "path"]);
-        assert_eq!(required("canopy_workflow_run"), ["name"]);
-    }
-
-    /// canopy_machine_run against a scripted window: each answer in turn, and
-    /// a clock that moves only when something waits.
-    fn scripted_run(
-        args: serde_json::Value,
-        answers: Vec<Result<&'static str, &'static str>>,
-        secs_per_look: u64,
-    ) -> (Result<String, String>, Vec<(serde_json::Value, u64)>, u64) {
-        let clock = std::cell::Cell::new(0u64);
-        let mut answers = answers.into_iter();
-        let mut seen = Vec::new();
-        let result = super::machine_run(
-            &args,
-            &mut |kind, body, secs| {
-                assert_eq!(kind, "run");
-                seen.push((body.clone(), secs));
-                if body.get("job").is_some() {
-                    clock.set(clock.get() + secs_per_look);
-                }
-                answers
-                    .next()
-                    .expect("asked more than the script answers")
-                    .map(str::to_string)
-                    .map_err(str::to_string)
-            },
-            &mut |d| clock.set(clock.get() + d.as_secs()),
-            &|| std::time::Duration::from_secs(clock.get()),
-        );
-        (result, seen, clock.get())
-    }
-
-    const STARTED: &str = r#"{"machine":"Build Box","cwd":"/w/app","command":"make","job":"w1/abc-123-456","state":"running"}"#;
-    const RUNNING: &str = r#"{"job":"w1/abc-123-456","state":"running"}"#;
-    const DONE: &str =
-        r#"{"job":"w1/abc-123-456","state":"done","ok":true,"code":0,"stdout":"built\n"}"#;
-
-    #[test]
-    fn a_long_run_is_waited_on_with_short_looks_and_returns_its_output() {
-        let (result, seen, _) = scripted_run(
-            serde_json::json!({ "command": "make", "machine": "Build Box", "timeout_minutes": 20 }),
-            vec![Ok(STARTED), Ok(RUNNING), Ok(RUNNING), Ok(DONE)],
-            20,
-        );
-        let out: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
-        assert_eq!(out["state"], "done");
-        assert_eq!(out["stdout"], "built\n");
-        // The start asks for a job; every look is short, however long the run.
-        assert_eq!(seen[0].0["background"], true);
-        assert_eq!(seen[0].0["timeoutMinutes"], 20.0);
-        for (body, secs) in &seen[1..] {
-            assert_eq!(body["job"], "w1/abc-123-456");
-            assert!(*secs <= 90, "a look may take {secs} s");
-        }
-    }
-
-    #[test]
-    fn a_lost_look_is_asked_again_not_waited_out() {
-        // The window reloaded under one look, and another timed out.
-        let (result, seen, _) = scripted_run(
-            serde_json::json!({ "command": "make" }),
-            vec![
-                Ok(STARTED),
-                Err("Canopy answered 400: The Canopy window reloaded while it was carrying this out"),
-                Err("Canopy did not answer in the time this call allows (Resource temporarily unavailable (os error 35))"),
-                Ok(DONE),
-            ],
-            20,
-        );
-        assert!(result.unwrap().contains("\"done\""));
-        assert_eq!(seen.len(), 4);
-    }
-
-    #[test]
-    fn a_run_that_outlasts_the_call_is_handed_over_with_its_job() {
-        let (result, _, clock) = scripted_run(
-            serde_json::json!({ "command": "make", "timeout_minutes": 20 }),
-            std::iter::once(Ok(STARTED))
-                .chain(std::iter::repeat(Ok(RUNNING)).take(200))
-                .collect(),
-            20,
-        );
-        let out: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
-        assert_eq!(out["state"], "running");
-        assert_eq!(out["job"], "w1/abc-123-456");
-        assert!(out["note"]
-            .as_str()
-            .unwrap()
-            .contains("job=\"w1/abc-123-456\""));
-        // Under a client's 30-minute limit on a quiet tool call.
-        assert!(clock < 30 * 60, "waited {clock} s");
-    }
-
-    #[test]
-    fn background_returns_the_job_at_once_and_a_job_is_looked_at_once() {
-        let (result, seen, _) = scripted_run(
-            serde_json::json!({ "command": "make", "background": true }),
-            vec![Ok(STARTED)],
-            20,
-        );
-        let out: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
-        assert_eq!(out["state"], "running");
-        assert!(out["note"]
-            .as_str()
-            .unwrap()
-            .contains("Started in the background"));
-        assert_eq!(seen.len(), 1);
-        let (result, seen, _) = scripted_run(
-            serde_json::json!({ "job": "w1/abc-123-456", "wait_seconds": 60 }),
-            vec![Ok(RUNNING)],
-            20,
-        );
-        assert!(result.unwrap().contains("running"));
-        assert_eq!(
-            seen[0].0,
-            serde_json::json!({ "job": "w1/abc-123-456", "wait": 25.0 })
-        );
-    }
-
-    #[test]
-    fn a_machine_without_jobs_answers_in_the_start_request() {
-        let blocking = r#"{"machine":"This Mac","ok":true,"code":0,"stdout":"here\n"}"#;
-        let (result, seen, _) = scripted_run(
-            serde_json::json!({ "command": "echo here", "machine": "this-mac" }),
-            vec![Ok(blocking)],
-            20,
-        );
-        assert!(result.unwrap().contains("here"));
-        assert_eq!(seen.len(), 1);
-        assert_eq!(seen[0].1, 600 + 660);
-    }
-
-    #[test]
-    fn what_cannot_be_known_is_said_plainly() {
-        let (result, _, _) = scripted_run(serde_json::json!({}), vec![], 20);
-        assert!(result
-            .unwrap_err()
-            .contains("missing required argument: command"));
-        let (result, _, _) = scripted_run(
-            serde_json::json!({ "command": "make" }),
-            vec![Err(
-                "Canopy did not answer in the time this call allows (timed out)",
-            )],
-            20,
-        );
-        assert!(result
-            .unwrap_err()
-            .contains("not known whether the command started"));
-        let (result, seen, _) = scripted_run(
-            serde_json::json!({ "command": "make" }),
-            vec![
-                Ok(STARTED),
-                Err("Canopy answered 400: Build Box has no record of that run: …"),
-            ],
-            20,
-        );
-        assert!(result.unwrap_err().contains("no record of that run"));
-        assert_eq!(seen.len(), 2, "an unknown run is not asked about again");
-        let (result, _, _) = scripted_run(
-            serde_json::json!({ "command": "make" }),
-            std::iter::once(Ok(STARTED))
-                .chain(std::iter::repeat(Err("Canopy answered 503: down")).take(20))
-                .collect(),
-            20,
-        );
-        let err = result.unwrap_err();
-        assert!(
-            err.contains("may still be running") && err.contains("job=\"w1/abc-123-456\""),
-            "{err}"
-        );
-    }
-
-    /// A machine op posted to the host's relay is the body the relay expects,
-    /// and the relay's refusal reaches the agent as its own sentence.
-    #[cfg(unix)]
-    #[test]
-    fn a_relay_refusal_is_the_relays_message() {
-        use std::os::unix::net::UnixListener;
-        let dir = std::env::temp_dir().join(format!("canopy-relay-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let socket = dir.join("relay.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        let server = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
-            answer_one(
-                stream,
-                "503 Service Unavailable",
-                "{\"error\":\"unavailable\",\"reason\":\"no-ide\",\"message\":\"No Canopy window is connected to this machine.\"}",
-            )
-        });
-        let reply = request_at(
-            &Endpoint::Socket(socket.to_string_lossy().into_owned(), None),
-            "tok",
-            "POST",
-            "/ctx/ui",
-            Some("{\"op\":\"machine\",\"machineOp\":\"list\"}".into()),
-            std::time::Duration::from_secs(5),
-        );
-        let seen = server.join().unwrap();
-        assert!(seen.starts_with("POST /ctx/ui HTTP/1.1"), "{seen}");
-        assert!(seen.contains("\r\nAuthorization: Bearer tok\r\n"), "{seen}");
-        assert!(
-            seen.ends_with("{\"op\":\"machine\",\"machineOp\":\"list\"}"),
-            "{seen}"
-        );
-        assert_eq!(
-            reply,
-            Err("No Canopy window is connected to this machine.".into())
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_missing_socket_says_where_it_looked() {
-        let err = request_at(
-            &Endpoint::Socket("/nonexistent/canopy-ctx/ctx.sock".into(), Some("1".into())),
-            "tok",
-            "GET",
-            "/ctx/tools",
-            None,
-            std::time::Duration::from_secs(1),
-        )
-        .unwrap_err();
-        assert!(err.contains("/nonexistent/canopy-ctx/ctx.sock"), "{err}");
-    }
-
     fn over_tcp(status: &'static str, body: &'static str) -> Result<String, String> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -9139,11 +8376,11 @@ mod tests {
         // what kind of failure it was.
         assert_eq!(
             over_tcp("503 Service Unavailable", "{\"error\":\"overloaded\"}"),
-            Err("Canopy answered 503: {\"error\":\"overloaded\"}".into())
+            Err("ztide answered 503: {\"error\":\"overloaded\"}".into())
         );
         assert_eq!(
             over_tcp("400 Bad Request", "a note needs something in it"),
-            Err("Canopy answered 400: a note needs something in it".into())
+            Err("ztide answered 400: a note needs something in it".into())
         );
         assert_eq!(over_tcp("200 OK", "ok"), Ok("ok".into()));
     }
@@ -9381,7 +8618,7 @@ mod tests {
         ));
     }
 
-    /// Started outside Canopy: no terminal to compare, so cwd is all there is.
+    /// Started outside ztide: no terminal to compare, so cwd is all there is.
     #[test]
     fn without_a_surface_self_falls_back_to_cwd() {
         assert!(digest_is_self(&digest("", "", "/repo"), None, "/repo"));
@@ -9445,13 +8682,13 @@ mod tests {
         assert_eq!(peer_state(0, &blocked, true), Some("blocked on the user"));
     }
 
-    /// Canopy launches agents into worktrees, which sit outside every path the
+    /// ztide launches agents into worktrees, which sit outside every path the
     /// project lists. Scoped by path alone they belong to no project, and a
     /// roster scoped to no project is empty.
     #[test]
     fn a_worktree_is_scoped_by_its_terminal_when_no_root_contains_it() {
         let scopes = vec![(
-            "Canopy".to_string(),
+            "ztide".to_string(),
             vec!["/repo/canopy".to_string(), "/repo/site".to_string()],
         )];
         let name = |s: Option<&(String, Vec<String>)>| s.map(|(n, _)| n.clone());
@@ -9459,12 +8696,12 @@ mod tests {
         // Under a root: the path answers, as it always has.
         assert_eq!(
             name(peer_scope("/repo/canopy/src", None, &scopes)),
-            Some("Canopy".into())
+            Some("ztide".into())
         );
-        // Outside every root, but running in a Canopy terminal.
+        // Outside every root, but running in a ztide terminal.
         assert_eq!(
-            name(peer_scope("/tmp/wt-auth", Some("Canopy"), &scopes)),
-            Some("Canopy".into())
+            name(peer_scope("/tmp/wt-auth", Some("ztide"), &scopes)),
+            Some("ztide".into())
         );
         // Sharing off for the project it is in: `scopes` never carries it, so
         // the terminal buys nothing. That has to stay true — it is the whole
@@ -9596,7 +8833,7 @@ mod tests {
     fn a_claude_or_cursor_hook_run_by_grok_is_dropped() {
         let sid = Some("019a-grok-session");
         let ev = Some("post_tool_use");
-        // What grok's compatibility scan runs: Canopy's Claude hook (bare or
+        // What grok's compatibility scan runs: ztide's Claude hook (bare or
         // `--agent claude`) and its Cursor hook, with grok's runner variables.
         assert!(foreign_hook_run_by_grok(None, sid, ev));
         assert!(foreign_hook_run_by_grok(Some("claude"), sid, ev));
@@ -10312,7 +9549,7 @@ mod tests {
         // have to guess a target for.
         std::env::remove_var("CANOPY_PTY");
         let err = call_tool("canopy_close_session", &serde_json::json!({})).unwrap_err();
-        assert!(err.contains("Canopy terminal"), "{err}");
+        assert!(err.contains("ztide terminal"), "{err}");
     }
 
     #[test]

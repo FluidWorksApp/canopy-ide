@@ -14,7 +14,6 @@
 import * as ipc from "./ipc";
 import { refreshPrLinks } from "./prLinkState";
 import { registerStore } from "./stores";
-import { subscribeRemoteHarness, withRemote } from "./remoteExecution/harnessStores";
 
 export type NoteStatus = ipc.NoteStatus;
 
@@ -118,10 +117,7 @@ const cache = new Map<string, ipc.NoteSummary[]>();
 /** The last known notes for a project. Empty until something has loaded them;
  *  callers that need certainty call `refresh`. */
 export const cached = (projectId: string): ipc.NoteSummary[] =>
-  withRemote("notes", projectId, cache.get(projectId) ?? []);
-subscribeRemoteHarness((store) => {
-  if (store === "notes") announce();
-});
+  cache.get(projectId) ?? [];
 
 /** Re-read a project's notes and publish them. */
 export async function refresh(
@@ -186,7 +182,7 @@ export async function remind(
 }
 
 /** `by` defaults to the user because most moves are a button they pressed; the
- *  reconciler passes "Canopy" for the ones the app makes on its own, so the
+ *  reconciler passes "ztide" for the ones the app makes on its own, so the
  *  history never credits a person for something they did not do. */
 export async function setStatus(
   projectId: string,
@@ -270,7 +266,7 @@ export async function reconcileMerged(projectId: string): Promise<number> {
         projectId,
         row.id,
         "done",
-        "Canopy",
+        "ztide",
         "every linked pull request merged",
       )
       .catch(() => {});

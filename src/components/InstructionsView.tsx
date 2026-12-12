@@ -28,7 +28,7 @@ import { basename } from "../paths";
 import { RulesPanel } from "./RulesPanel";
 import { RULES_FOCUS } from "../gates/focus";
 
-/** Display names for agents Canopy doesn't ship a launcher for. Their files
+/** Display names for agents ztide doesn't ship a launcher for. Their files
  *  still turn up on disk — a `.cursor/rules` or a `.windsurfrules` is worth
  *  showing whether or not that tool is the one you're using today. */
 const OTHER_AGENT_NAMES: Record<string, string> = {
@@ -322,7 +322,7 @@ export function InstructionsView({
   }, [installed]);
 
   /** A row earns its place if its CLI is installed here, or if the file exists
-   *  regardless — Canopy only probes for the CLIs it launches, so for Cursor,
+   *  regardless — ztide only probes for the CLIs it launches, so for Cursor,
    *  Copilot and the rest, a file on disk is the evidence that they're in use. */
   const relevant = useMemo(() => {
     if (!files) return [];
@@ -563,7 +563,7 @@ export function InstructionsView({
             className={`instr-row ${selected?.startsWith(RULES_FOCUS) ? "is-sel" : ""}`}
             role="button"
             tabIndex={0}
-            title="Plain-language rules, compiled into checks Canopy enforces"
+            title="Plain-language rules, compiled into checks ztide enforces"
             onClick={() => select(RULES_FOCUS)}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") select(RULES_FOCUS);
@@ -616,7 +616,7 @@ export function InstructionsView({
                 {others.length > 0 && (
                   <div
                     className="instr-others"
-                    title="Formats Canopy knows how to create in this project, but that don't exist yet"
+                    title="Formats ztide knows how to create in this project, but that don't exist yet"
                     onClick={
                       searching
                         ? undefined

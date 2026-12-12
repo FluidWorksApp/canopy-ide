@@ -30,7 +30,7 @@ static WRITE: Mutex<()> = Mutex::new(());
 
 /// Where the log goes for a host on `socket`: `CANOPY_PTY_HOST_LOG` if set
 /// (empty turns logging off), else `host.log` beside a Unix socket, else
-/// `%LOCALAPPDATA%\Canopy\pty-host\host.log` on Windows (the socket there is
+/// `%LOCALAPPDATA%\ztide\pty-host\host.log` on Windows (the socket there is
 /// a pipe name, not a path).
 pub fn path_for(socket: &Path) -> Option<PathBuf> {
     path_from(socket, std::env::var_os("CANOPY_PTY_HOST_LOG"))
@@ -49,7 +49,7 @@ fn path_from(socket: &Path, overridden: Option<std::ffi::OsString>) -> Option<Pa
         let _ = socket;
         std::env::var_os("LOCALAPPDATA").map(|d| {
             PathBuf::from(d)
-                .join("Canopy")
+                .join("ztide")
                 .join("pty-host")
                 .join("host.log")
         })

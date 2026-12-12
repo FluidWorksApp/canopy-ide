@@ -1,4 +1,4 @@
-// The runtime half of Canopy's repair agents. `vibeRepair.ts` owns what a
+// The runtime half of ztide's repair agents. `vibeRepair.ts` owns what a
 // troubleshooter is — the problem envelope, the authority contract, the
 // prompt, the verdict. This module owns running one: reserving the task,
 // launching the agent with write-and-shell authority scoped to the broken
@@ -213,7 +213,7 @@ export async function runVibeRepairTask(
         else if (event.kind === "error") error = event.message;
         else if (event.kind === "blocked") {
           error =
-            `Canopy requested permissions to use ${event.tool} in a session it started itself, ` +
+            `ztide requested permissions to use ${event.tool} in a session it started itself, ` +
             "and the request had nobody to answer it.";
           void live?.stop().catch(() => {});
           finishEvent?.({ kind: "failed", text: error, timedOut: false });

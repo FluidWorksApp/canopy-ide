@@ -16,7 +16,7 @@ interface AshProps {
   state: AshState;
   /** Rendered box in px. Drives the whole ladder — see ashMetrics. */
   size?: number;
-  /** Overrides the state's own colour, for a lifecycle Canopy reads
+  /** Overrides the state's own colour, for a lifecycle ztide reads
    *  differently from the face (a lost agent wears `sleeping` in warn). */
   tone?: AshTone;
   /** The agent's own colour, when one is talking. Beats `tone`. */
@@ -144,18 +144,18 @@ export function Ash({ state, size = 24, tone, hue, title, className }: AshProps)
   } else {
     parts.push(
       plainArc,
-      <g key="eyes" className="ash-blink">
-        {plainEyes}
-      </g>,
+      <g key="eyes">{plainEyes}</g>,
     );
     if (m.mouth) parts.push(stroke("mouth", "M16.2 32.6h7.6", INK_DIM));
   }
 
+  // Idle holds still: an endless animation repaints the whole window, and it
+  // was most of what the app cost while nobody was using it.
   // "Never animates on a background tab" — and the smallest tier stays still
   // altogether, except for the one pulse that says a turn is still alive.
   const motion = !visible
     ? ""
-    : m.expressive
+    : m.expressive && state !== "idle"
       ? ` ash-anim ash-anim-${state}`
       : state === "thinking"
         ? " ash-alive"

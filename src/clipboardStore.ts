@@ -27,7 +27,7 @@ function reload() {
     .clipboardRecent()
     .then((rows) => board.set(rows))
     .catch(() => {
-      // A store that can't be opened (a newer Canopy wrote it, no home dir)
+      // A store that can't be opened (a newer ztide wrote it, no home dir)
       // costs rows and nothing else — the palette's other sources are fine.
       board.set([]);
     });

@@ -30,7 +30,7 @@ export function receiptMarkdown(r: ReceiptData & { ts?: number }): string {
   const out: string[] = [];
   out.push(`### Workspace verification receipt: ${statusLine(r)}`);
   out.push("");
-  out.push(`_Checks re-run by Canopy outside the agent's terminal${r.ts ? ` on ${new Date(r.ts).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}${r.branch ? ` on \`${r.branch}\`` : ""}._`);
+  out.push(`_Checks re-run by ztide outside the agent's terminal${r.ts ? ` on ${new Date(r.ts).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}${r.branch ? ` on \`${r.branch}\`` : ""}._`);
   out.push("");
   if (r.verdict) {
     out.push(`**Asked:** ${r.verdict.asked || r.asked}`);
@@ -103,7 +103,7 @@ export function tellAgentMessage(r: ReceiptData): string {
   for (const a of (r.verdict?.acceptance ?? []).filter((x) => x.met === false).slice(0, 3)) facts.push(`plan check not met: ${a.item}`);
   if (r.verdict?.gaps.length) facts.push(...r.verdict.gaps.slice(0, 3));
   const body = facts.length ? facts.join("; ") : `status ${STATUS_META[r.status].label.toLowerCase()}`;
-  return `Workspace verification (re-run by Canopy, not by you): ${body}. Please fix the cause and do not change tests to make them pass.`
+  return `Workspace verification (re-run by ztide, not by you): ${body}. Please fix the cause and do not change tests to make them pass.`
     .replace(/\s+/g, " ")
     .slice(0, 1200);
 }

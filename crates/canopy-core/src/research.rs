@@ -1,4 +1,4 @@
-// The research store: Canopy's first-class record of what was investigated,
+// The research store: ztide's first-class record of what was investigated,
 // what it concluded, and what shipped because of it.
 //
 // Agents research constantly and, until this module, wrote the results
@@ -28,7 +28,7 @@
 //      wrote it, and `implemented` is reached by linking a PR that merged
 //      rather than by an agent asserting it.
 //
-// Everything on disk is plain JSON and markdown: readable without Canopy,
+// Everything on disk is plain JSON and markdown: readable without ztide,
 // greppable, and recoverable by hand. `meta.json` is the source of truth;
 // the SpotSearch index over it (spot.rs, kind = "research") is derived and
 // rebuildable, and no code here reads from it.
@@ -212,7 +212,7 @@ fn route_str(from: Status, route: &[Status]) -> String {
 /// researched something and then implemented it tries `researching` →
 /// `implemented` and lands here. Listing the immediate neighbours told it the
 /// move was wrong without telling it the right one, so it guessed again. The
-/// route is therefore spelled out, and `implemented` — the one status Canopy
+/// route is therefore spelled out, and `implemented` — the one status ztide
 /// writes itself, off a merged pull request — says so rather than looking like
 /// a state the agent simply approached from the wrong side.
 fn transition_error(from: Status, to: Status) -> String {
@@ -238,7 +238,7 @@ fn transition_error(from: Status, to: Status) -> String {
             None => String::new(),
         };
         return format!(
-            "{} cannot become implemented — that status is Canopy's to write, and it \
+            "{} cannot become implemented — that status is ztide's to write, and it \
              writes it when every pull request linked to the entry has merged.{} If no \
              pull request carries the work, say so with action \"append\" and leave the \
              entry in researched rather than declaring it shipped. {onward}.",
@@ -1112,7 +1112,7 @@ impl ResearchStore {
         write_meta(&dir, &meta)?;
         write_atomic(&body_path(&dir), &document)?;
         // From here on this terminal is doing research, whoever launched it. A run
-        // Canopy started already had the env; this is what brings the harness to
+        // ztide started already had the env; this is what brings the harness to
         // one that opened an entry on its own initiative.
         self.bind_session(
             instance.as_deref(),
@@ -1667,7 +1667,7 @@ impl ResearchStore {
 
     // ---- self-binding ---------------------------------------------------------
     //
-    // Research does not only happen in runs Canopy launched. An agent asked "work
+    // Research does not only happen in runs ztide launched. An agent asked "work
     // out how our auth works" does research too, and the MCP instructions already
     // tell it to record that here — so it opens an entry mid-session, with no
     // CANOPY_RESEARCH_DIR on its environment because nothing knew at spawn time
@@ -2128,7 +2128,7 @@ mod tests {
         store
             .start_impl(
                 project.into(),
-                Some("Canopy".into()),
+                Some("ztide".into()),
                 Some(vec!["/repo".into()]),
                 title.into(),
                 Some("why?".into()),
@@ -2253,7 +2253,7 @@ mod tests {
         let summary = store
             .start_impl(
                 "p1".into(),
-                Some("Canopy".into()),
+                Some("ztide".into()),
                 Some(vec!["/repo".into()]),
                 "Cache policy".into(),
                 Some("Should the cache policy change?".into()),
@@ -2523,7 +2523,7 @@ mod tests {
         let s = store
             .import_impl(
                 "p1".into(),
-                Some("Canopy".into()),
+                Some("ztide".into()),
                 Some(roots.clone()),
                 path.clone(),
                 None,
@@ -2927,7 +2927,7 @@ mod tests {
         let roots = vec!["/repo".to_string()];
         let project = Project {
             id: "p1",
-            name: "Canopy",
+            name: "ztide",
             roots: &roots,
         };
         let req =
@@ -2971,7 +2971,7 @@ mod tests {
             &std::fs::read_to_string(store.0.join("p1").join("project.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(pref.name, "Canopy");
+        assert_eq!(pref.name, "ztide");
         assert_eq!(pref.roots, roots);
 
         assert!(op(

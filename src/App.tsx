@@ -1,23 +1,4 @@
 import { installModalFocusTrap } from "./modalFocusTrap";
-import { withLink } from "./teleport/sessionMove";
-import {hibernateWorkspaceProjects,type ConfirmOthers,type HibernateProgressListener} from './remoteExecution/hibernateWorkspace';
-import {activeWorkspace} from './remoteExecution/workspace';
-import {startBackgroundTeams} from "./teamMessaging/background";
-import {openReadableLink} from "./readableLinks";
-import {startTeamMessageNotifications} from "./teamMessaging/notifications";
-import {liveTeamSessions,subscribeTeamJobs} from "./teamMessaging/session";
-import type {MessageExtensions} from "./teamMessaging/messageSchema";
-import {createAgentChat} from "./teamMessaging/agentChat";
-import {setChatHandoff} from "./teamMessaging/chatHandoff";
-import {startAgentInbox} from "./teamMessaging/startAgentInbox";
-import {teamName} from "./teamMessaging/unread";
-import {createMeshJobs,localIncomingJobs,localRemoteJobs,localRemoteMessages,type MeshJobs} from "./meshJobs";
-import {peekWorkspaceList,refreshWorkspaceList,restoreWorkspaceList} from "./remoteExecution/workspaceListCache";
-import {MeshJobInbox} from "./components/MeshJobInbox";
-import {projectCheckouts} from "./jobScope";
-import {ensureProjectWorkspace,ProjectWorkspaceProgress} from "./remoteExecution/projectWorkspace";
-import {ShareTerminalHost} from "./components/ShareTerminalSheet";
-import {stopIdleProjectWorkspace} from "./remoteExecution/projectIdle";
 import {selectAllFocused} from './selectAll';
 // Shell: project tabs on top; each open project is a fully mounted (hidden
 // when inactive) ProjectView so its terminals keep running across switches.
@@ -26,7 +7,6 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useReducer,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -48,7 +28,7 @@ import {
   type Project,
   type WorkspaceState,
 } from "./projects";
-import type { AgentEventEntry, NoticeKind, Notify, RelayHandle } from "./types";
+import type { AgentEventEntry, NoticeKind, Notify, } from "./types";
 import type { CustomMicroTask } from "./microTasks";
 import { mergeIntegrationOperations, type ProjectIntegrationState } from "./projectIntegrations";
 import { shedRendererPressure } from "./rendererPressureRelief";
@@ -68,11 +48,6 @@ import { startSystemOneSync } from "./systemOne";
 import { startRequestTasks } from "./requestTasks";
 import { startWaitingOnYou } from "./waitingOnYou";
 import { startAwareness } from "./awareness/engine";
-import { setCloudNoteSender, setCloudRosterProvider } from "./awareness/roster";
-import { isRemoteHost, isWorkspaceHost } from "./host";
-import { reconnectDiagnostic } from "./reconnectDiagnostic";
-import { startCloudSync } from "./remoteExecution/cloudSync";
-import { WorkspaceHooksNotice } from "./remoteExecution/WorkspaceHooksNotice";
 import { installOutcomes } from "./outcomes";
 import { startReceiptEngine } from "./receipts/engine";
 import { observeGateEvents, openRules } from "./gates/events";
@@ -91,16 +66,11 @@ import {
 } from "./deepLinks";
 import {
   OPEN_GIT_LINK_EVENT,
-  OPEN_SHARE_ACTION_EVENT,
   ROUTE_GIT_LINK_EVENT,
-  ROUTE_SHARE_ACTION_EVENT,
   ipcGitLinkLookups,
   projectForGitLink,
-  projectForRepo,
   type OpenGitLinkDetail,
-  type OpenShareActionDetail,
   type RouteGitLinkDetail,
-  type RouteShareActionDetail,
 } from "./gitLinkRouting";
 import {
   badgeFor,
@@ -115,28 +85,14 @@ import {
   resolveAttention,
   resolveAttentionByKey,
   createOsBridge,
-  subscribeAttention,
   targetOf,
   toastMs,
   type AttentionItem,
 } from "./attention";
 import { fidelityFor, POLICY } from "../shared/agentLife";
-import { remoteAttentionSnapshot } from "./remoteAttention";
 import { useAttention } from "./useAttention";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { runUiOp, type CompanionOps, type WorkspaceProject } from "./agentOps";
-import { handleMachineOp, relaySources } from "./machines/directory";
-import { peekMachines, savedMachines } from "./machines/inventory";
-import { AgentRelays } from "./machines/agentRelay";
-import { liveEnvironments } from "./environments/live";
-import { isTauri } from "@tauri-apps/api/core";
-import { startRemoteAndroid } from "./devices/remoteAndroidLive";
-import { AllWorkspacesView } from "./components/AllWorkspacesView";
-import { useAllWorkspaces } from "./remoteExecution/allMode";
-import { useAllWorkspacesPlan } from "./environments/useAllWorkspacesPlan";
-import { isVisitingId, type ForeignSession } from "./environments/allProjects";
-import { openOnThisMac, takeOpenOnThisMac } from "./environments/openOnThisMac";
-import { THIS_MAC } from "./machines/ops";
 import { startClaudeIdeBridge } from "./claudeIdeBridge";
 import { workspaceAgents, workspaceGit, workspaceSearch } from "./companionWorkspace";
 import { companionName, summonCompanion } from "./companion";
@@ -146,12 +102,6 @@ import { getSettings, subscribeSettings, THEME_CHANGE_EVENT } from "./settings";
 import { builderRoot, defaultLens, initialLensConfig, projectLens } from "./projectLens";
 import { startLensSteps } from "./lensSteps";
 import { setBrainProjectResolver } from "./brainMeter";
-import { startLensApprovals } from "./lensApprovals";
-import { startLensClaimSync } from "./lensClaimSync";
-import { teamIdentity } from "./teamIdentity";
-import { RELAY_JOIN_EVENT, RELAY_ACCEPT_EVENT, RELAY_STOP_EVENT, type RelayJoinDetail, type RelayAcceptDetail } from "./relayJoin";
-import { ensureInternetLink } from "./internetLink";
-import { accountTeam, post as postTeamCard, setActiveOffer, stopSharing } from "./components/RelayConnect";
 import {
   dismissTerminalMemoryPromptsForWindow,
   subscribeTerminalMemoryPromptVisibility,
@@ -162,13 +112,12 @@ import {
   projectForTerminalCwd,
   terminalAttachmentQueue,
 } from "./terminalAttachmentQueue";
-import { readRemoteThemeTokens } from "./remoteTheme";
 import { useTabDrag } from "./tabDrag";
 import * as prWatch from "./prWatchStore";
 import { parsePrUrl } from "./provenance";
 import * as clipboardStore from "./clipboardStore";
-import { CollabManager, safeName } from "./collab";
 import { ProjectView } from "./components/ProjectView";
+import { ProjectListContext } from "./components/ProjectList";
 import { TitleBar } from "./components/TitleBar";
 import { useProjectIcons } from "./useProjectIcons";
 import {
@@ -187,35 +136,27 @@ import {
   HIBERNATION_CHANGE_EVENT,
   type ProjectSnapshot,
 } from "./hibernation";
-import { ReleaseNotesToast, UpdateToast, NoticeToast } from "./components/Toast";
+import { NoticeToast } from "./components/Toast";
 import { ProjectDialog } from "./components/ProjectDialog";
 import { ProjectManager } from "./components/ProjectManager";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { RemoteFileViewer } from "./components/RemoteFileViewer";
 import { HelpDialog } from "./components/HelpDialog";
 import { AskDialog } from "./components/AskDialog";
 import { PlanGateHost } from "./components/PlanGateHost";
 import { notePlanQuestionAnswered } from "./plans/planStore";
 import { AboutDialog } from "./components/AboutDialog";
 import { Dictation } from "./components/Dictation";
-import { ShareDialogHost } from "./components/ShareDialog";
 import { SessionDocHost } from "./sessionDoc/SessionDocView";
-import { LiveRoomsHost } from "./liveSession/LiveRoomControls";
-import { startLiveRooms } from "./liveSession/live";
 import { registerSessionLauncher } from "./sessionDoc/launcher";
 import { Companion } from "./components/Companion";
-import { startCompanion, stopCompanion, subscribeCompanion } from "./companionSession";
-import { slackConfirm, startCompanionReplies, startSlack } from "./slackLive";
-import { remoteCompanionSnapshot } from "./remoteCompanion";
+import { selectCompanionModel, startCompanion, stopCompanion, } from "./companionSession";
 import { companionToolNames } from "./companionTools";
 import {
   AGENT_CLIS_CHANGED_EVENT,
   CLI_INSTALLS_CHANGED_EVENT,
   checkDesktopClis,
-  checkInstalledClis,
   nativeUpdateOffEnv,
   orderWithPins,
-  remoteCliMetadata,
 } from "./projects";
 import { useCliAutoUpdater } from "./cliAutoUpdate";
 import { TooltipLayer } from "./components/TooltipLayer";
@@ -224,8 +165,6 @@ import { BrainConnectHost } from "./components/BrainConnect";
 import { openBrainConnect } from "./brainConnect";
 import { Welcome } from "./components/Welcome";
 import { Dialog } from "./components/Dialog";
-import { DeskOverlay, SharingBanner } from "./components/RemoteDesktopView";
-import { createDeskHydrationGate, createFrameBus, deskReducer, type DeskMode } from "./desk";
 import { TerminalGovernorCard } from "./components/TerminalGovernorDialog";
 import {
   terminalMemoryQuotaSummary,
@@ -238,7 +177,7 @@ import {
 import { identifyAgent } from "./agentIdentity";
 import { terminalDisplayName } from "./agentDisplayName";
 import { shouldOnboard, markOnboarded } from "./onboarding";
-import { isSelftest, setSelftestMode } from "./selftest/mode";
+import { setSelftestMode } from "./selftest/mode";
 import { startBrowserWatchdog } from "./browserWatchdog";
 import { activeView } from "./activeView";
 import { startSpotIndexJob } from "./spotIndexJob";
@@ -264,67 +203,15 @@ import {
   type QuitStopAllAsk,
 } from "./quitStopAll";
 import { QuitStopAllDialog } from "./components/QuitStopAllDialog";
-import { startCreditWatcher } from "./credits";
-import {
-  checkForUpdateAnyChannel,
-  installUpdate,
-  releaseInfoForVersion,
-  releaseUrlFor,
-  type UpdateAvailability,
-  type UpdateInfo,
-} from "./updater";
-import { HOST_NEWER_EVENT, OWN_HOST_UPDATE_EVENT, type OwnHostUpdateDetail } from "./remoteExecution/ownHostUpdate";
 
 /** Tell the hook helper which projects share context between their sessions.
  *  Every project is listed with its opt-in state, so turning sharing off
  *  actively revokes it rather than just omitting the entry. */
-// Relay chat is persisted per-relay, keyed by the host's stable identity key
-// (its Ed25519 pubkey) — not the ephemeral session id — so history survives
-// restarts and re-associates with the same relay on reconnect. Capped, and
-// scoped by relay so joining a different team never mixes transcripts.
-const RELAY_CHAT_PREFIX = "canopy.relayChat:";
 const governorAttentionKey = (id: number) => `governor-memory:${id}`;
 const NO_DISMISSED_GOVERNOR_REQUESTS = new Set<string>();
-/** One empty list, so a project with nothing joined keeps the same prop. */
-const NO_SESSIONS: ForeignSession[] = [];
-function loadRelayChat(label: string): ipc.RelayChatMsg[] {
-  try {
-    const raw = localStorage.getItem(RELAY_CHAT_PREFIX + label);
-    return raw ? (JSON.parse(raw) as ipc.RelayChatMsg[]) : [];
-  } catch {
-    return [];
-  }
-}
-function saveRelayChat(label: string, msgs: ipc.RelayChatMsg[]) {
-  try {
-    localStorage.setItem(
-      RELAY_CHAT_PREFIX + label,
-      JSON.stringify(msgs.slice(-500)),
-    );
-  } catch {
-    // Storage full/blocked — history is a convenience, never fail over it.
-  }
-}
-
-/** Agents posting in Teams chat (canopy_team_people / canopy_team_send).
- *  Window-wide like the team transports it sends through. */
-const agentChat = createAgentChat({
-  // The chat tab's sessions, seen through the slice agentChat uses.
-  sessions: () =>
-    liveTeamSessions().map((s) => ({
-      team: s.team,
-      user: s.user,
-      members: () => s.members(),
-      messages: () => s.getSnapshot().messages,
-      send: (text: string, peer: string | null, ext?: MessageExtensions) => s.send(text, peer, [], ext),
-    })),
-  teamName,
-  people: (teamId) => ipc.teamMembers(teamId),
-});
-
 /** Ops that answer without a project to answer about.
  *
- *  `ask` is a background agent's question, whose cwd may be a worktree Canopy
+ *  `ask` is a background agent's question, whose cwd may be a worktree ztide
  *  does not track. The rest are the companion's: it runs in no project by
  *  design, and its whole job is the view across all of them. */
 const PROJECTLESS_OPS = new Set([
@@ -346,18 +233,6 @@ const PROJECTLESS_OPS = new Set([
   "reviews",
   "start_session",
   "open_project",
-  // Mesh jobs address workspaces and teammates by name, so where the caller
-  // stands decides nothing.
-  "mesh_targets",
-  "mesh_submit",
-  "mesh_message_cloud",
-  // Teams chat names people and teams, never a place.
-  "team_people",
-  "team_send",
-  // The machine channel works on the repository the caller's folder is a
-  // checkout of, on whichever machine that is: a session on this computer
-  // while the window is on a workspace is in none of the window's projects.
-  "machine",
 ]);
 
 /** Ticket for one companion-requested session launch, so the ProjectView that
@@ -378,7 +253,6 @@ function publishScopes(state: WorkspaceState) {
 }
 
 export default function App() {
-  useEffect(() => startBackgroundTeams(), []);
   useEffect(() => startSystemOneSync(), []);
   useEffect(() => startRequestTasks(), []);
   useEffect(() => startWaitingOnYou(), []);
@@ -392,9 +266,6 @@ export default function App() {
     }, 15_000);
     return () => clearTimeout(timer);
   }, []);
-  // Unread teammates' messages reach the bell and the OS, including while
-  // working elsewhere in Canopy; the conversation being read stays quiet.
-  useEffect(() => startTeamMessageNotifications(), []);
   // Proof receipts: the workspace re-verifies agent turns (src/receipts/).
   useEffect(() => startReceiptEngine(), []);
   const [ws, setWs] = useState<WorkspaceState>(emptyWorkspace);
@@ -672,7 +543,7 @@ export default function App() {
     [],
   );
   // Note reminders that have come due, in any project — including ones a
-  // launchd job already put on screen while Canopy was closed. Named here
+  // launchd job already put on screen while ztide was closed. Named here
   // rather than inside the hook because only App holds the workspace, and a
   // banner with no project on it is the thing deepLinks.ts exists to end.
   const projectNameFor = useCallback(
@@ -686,7 +557,7 @@ export default function App() {
   // is how a plain notice stops being anonymous: a caller names the project it
   // speaks for (by id or by any path inside it) and where a click should land,
   // and the item posted here carries both — instead of every notice arriving
-  // as "Canopy said a thing, somewhere". A caller that is asking rather than
+  // as "ztide said a thing, somewhere". A caller that is asking rather than
   // announcing still calls `postAttention` directly.
   const notify = useCallback<Notify>(
     (text, kind = "info", opts) => {
@@ -747,7 +618,7 @@ export default function App() {
   }, [notify]);
   // A workspace host older than this app is shown as the workspace update
   // notice (WorkspaceSelector → WorkspaceUpdateNotice), not as an error.
-  // A micro-task in flight when Canopy last quit has no terminal to come back
+  // A micro-task in flight when ztide last quit has no terminal to come back
   // to — its tab is ephemeral and never restored — so it can never report.
   // Settle those before anything new is recorded, or they stay "running"
   // forever: hidden from the history tab, still holding one of its slots.
@@ -823,30 +694,6 @@ export default function App() {
   // list itself is built further down, once the dialogs that may already be
   // showing one of these questions are in scope — see `askedInDialog`.
   const [toastTick, setToastTick] = useState(0);
-  // Team relay: one socket per app, so the state lives here and every
-  // ProjectView renders the same picture. Chat keeps a rolling transcript
-  // (received + our own sends); the inbox holds commands awaiting action.
-  const [relayStatus, setRelayStatus] = useState<ipc.RelayStatus>({
-    role: "off",
-    code: null,
-    port: null,
-    ips: [],
-    addr: null,
-    self_id: null,
-    name: null,
-    visibility: null,
-    public_ip: null,
-    members: [],
-  });
-  const [relayChat, setRelayChat] = useState<ipc.RelayChatMsg[]>([]);
-  const [relayInbox, setRelayInbox] = useState<ipc.RelayCommandMsg[]>([]);
-  const [relayTransfers, setRelayTransfers] = useState<
-    import("./types").RelayTransfer[]
-  >([]);
-  // The agent-facing ops read the inbox from an event handler that outlives any
-  // one render, so they read it through a ref.
-  const relayInboxRef = useRef(relayInbox);
-  relayInboxRef.current = relayInbox;
   /** A question an agent put to the user (canopy_ask_user), held until they
    *  answer — the agent's tool call is parked on the other end of `resolve`. */
   const [askQueue, setAskQueue] = useState<
@@ -864,182 +711,6 @@ export default function App() {
    *  replace the first, whose agent then waited on an answer nobody could
    *  give; with machines asking for consent too, that is no longer rare. */
   const ask = askQueue[0] ?? null;
-  // Agents on another machine reach this window through that machine's relay
-  // (machines/agentRelay.ts): what they ask of the machine channel is carried
-  // out here, the one place connected to every machine. Agents on this
-  // computer come through the app's own bridge instead (`agent:ui` below).
-  const relayAskSeq = useRef(0);
-  useEffect(() => {
-    const relays = new AgentRelays({
-      handle: (op, source) =>
-        handleMachineOp(
-          { kind: op.machineOp, args: op.machineArgs, originId: source.id, cwd: op.cwd },
-          (question, options) =>
-            new Promise<string>((resolve) => {
-              const attentionId = postAttention({
-                kind: "question",
-                tone: "info",
-                title: question,
-                body: `An agent on ${source.name} is asking`,
-                source: "agent",
-                ...projectIdentity(op.cwd),
-                where: { kind: "project", path: op.cwd },
-              });
-              // Negative, so it can never be taken for one of the bridge's own.
-              const id = -++relayAskSeq.current;
-              setAskQueue((queue) => [...queue, { id, attentionId, question, options, resolve }]);
-            }),
-        ),
-    });
-    let cancelled = false;
-    const refresh = () => {
-      void relaySources()
-        .then((sources) => {
-          if (!cancelled) relays.set(sources);
-        })
-        .catch(() => {});
-    };
-    refresh();
-    const off = liveEnvironments.subscribe(refresh);
-    return () => {
-      cancelled = true;
-      off();
-      relays.stop();
-    };
-  }, [projectIdentity]);
-  // Android devices on the machines this window is connected to join this
-  // computer's adb, so the Device tab and agents see them (devices/remoteAndroid.ts).
-  useEffect(() => (isTauri() ? startRemoteAndroid() : undefined), []);
-  const relayIntentional = useRef(false);
-  const prevRelayRole = useRef(relayStatus.role);
-  useEffect(() => {
-    const was = prevRelayRole.current;
-    const now = relayStatus.role;
-    prevRelayRole.current = now;
-    if ((was === "host" || was === "client") && now === "off") {
-      if (relayIntentional.current) {
-        relayIntentional.current = false;
-      } else {
-        postAttention({
-          kind: "fyi",
-          tone: "error",
-          title: "Disconnected from the team relay.",
-          source: "team",
-          where: { kind: "panel", panel: "team" },
-        });
-      }
-    }
-  }, [relayStatus.role]);
-  // Live editing. The manager is a plain mutable object deliberately kept out
-  // of React state — it holds Monaco models and per-keystroke session state,
-  // neither of which survives being copied. `collabTick` is how a change in it
-  // reaches the render tree.
-  const collab = useRef<CollabManager | null>(null);
-  if (!collab.current) collab.current = new CollabManager();
-  // Narrowed once here: the useMemo below can't see the control-flow guard.
-  const collabMgr = collab.current;
-  const [collabTick, setCollabTick] = useState(0);
-  // Remote desktop: one session at a time, owned here so the single relay
-  // subscription feeds it. Frames go to a bus, not state.
-  const [desk, dispatchDesk] = useReducer(deskReducer, null);
-  const deskFrames = useMemo(() => createFrameBus(), []);
-  const deskAttentionQuestions = useRef(new Map<string, string>());
-  const deskAttentionAnnouncements = useRef(new Set<string>());
-  // The relay we're persisting chat under = the host's stable identity key.
-  // Null when off, so the persist effect never writes an empty transcript.
-  const relayChatLabel = useRef<string | null>(null);
-  // Hydrate the transcript when we (re)join a relay; drop the label when off.
-  useEffect(() => {
-    const label = relayStatus.members.find((m) => m.is_host)?.key ?? null;
-    if (label && label !== relayChatLabel.current) {
-      relayChatLabel.current = label;
-      setRelayChat(loadRelayChat(label));
-    } else if (!label) {
-      relayChatLabel.current = null;
-    }
-  }, [relayStatus]);
-  // The collab manager follows the relay's lifecycle: it needs our member id to
-  // recognise its own operations coming back, and every session is over the
-  // moment the relay is. Members who vanish take their carets with them —
-  // otherwise a caret sits on a line forever after its owner closed the lid.
-  const seenMembers = useRef<string[]>([]);
-  useEffect(() => {
-    const mgr = collab.current!;
-    if (relayStatus.role === "off") {
-      seenMembers.current = [];
-      mgr.reset();
-      setCollabTick((n) => n + 1);
-      return;
-    }
-    if (relayStatus.self_id) mgr.setSelf(relayStatus.self_id);
-    const now = relayStatus.members.map((m) => m.id);
-    for (const gone of seenMembers.current.filter((id) => !now.includes(id))) {
-      mgr.dropMember(gone);
-    }
-    seenMembers.current = now;
-  }, [relayStatus]);
-
-  // A session opening or closing (ours or a guest's) has no relay frame of its
-  // own on the local side, so the manager pokes us to re-read `activeCount` for
-  // the global collaborating indicator.
-  useEffect(() => {
-    const mgr = collab.current!;
-    mgr.onChange = () => setCollabTick((n) => n + 1);
-    // Owner side of project sharing: list the shared root's files as paths
-    // relative to it — an absolute path never crosses the wire (COLLAB-1).
-    mgr.onListProject = async (root) => {
-      const prefix = root.endsWith("/") ? root : `${root}/`;
-      const abs = await ipc.fsListFiles([root]);
-      return abs
-        .filter((p) => p.startsWith(prefix))
-        .map((p) => p.slice(prefix.length));
-    };
-    mgr.onProjectOffer = (doc) => {
-      const o = mgr.projectOffers.get(doc);
-      if (!o) return;
-      const what = `${o.fromName} wants to share their project "${o.name}" with you`;
-      // An FYI, though it reads like a question: an offer is accepted or
-      // declined in the Team panel, and nothing here is told which happened.
-      // A question that can never be resolved would sit in the waiting count
-      // for good, which is worse than one that fades — so it stays an FYI
-      // until the offer has a settle path to hang a `resolveAttention` on.
-      postAttention({
-        kind: "fyi",
-        tone: "info",
-        title: what,
-        body: "See the Team panel",
-        source: "team",
-        where: { kind: "panel", panel: "team" },
-      });
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Persist as it grows. The length guard means clearing the in-memory view on
-  // disconnect can't wipe the stored history.
-  useEffect(() => {
-    if (relayChatLabel.current && relayChat.length > 0) {
-      saveRelayChat(relayChatLabel.current, relayChat);
-    }
-  }, [relayChat]);
-  // Which conversation is on screen (null = team chat, undefined = none) —
-  // a toast for a message the user is already reading is noise.
-  const activeChatRef = useRef<string | null | undefined>(undefined);
-  // Per-conversation "last read" timestamps, so the Team panel can show how
-  // many messages each member (and the everyone channel) has waiting. Keyed by
-  // convoKey: "" for the team channel, the member id for a DM. A message counts
-  // as unread when it postdates the last time that conversation was on screen.
-  const [chatSeen, setChatSeen] = useState<Record<string, number>>({});
-  const markSeen = useCallback((peer: string | null) => {
-    const key = peer ?? "";
-    setChatSeen((s) => ({ ...s, [key]: Date.now() }));
-  }, []);
-  const [updateAvail, setUpdateAvail] = useState<UpdateAvailability>(null);
-  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
-  const [releaseNotes, setReleaseNotes] = useState<UpdateInfo | null>(null);
-  // "Later" mutes that version for this run; the next launch may ask again.
-  const dismissedUpdate = useRef<string | null>(null);
-
   const wsRef = useRef(ws);
   wsRef.current = ws;
   // Spend & outcomes (src/outcomes): per-session spend records, session
@@ -1052,7 +723,7 @@ export default function App() {
       const p = projectIdentityRef.current(cwd);
       return p.projectId ? { id: p.projectId, name: p.projectName ?? "" } : null;
     };
-    // Canopy's own brain spend is recorded per project too (brainMeter.ts).
+    // ztide's own brain spend is recorded per project too (brainMeter.ts).
     setBrainProjectResolver(projectFor);
     const stop = installOutcomes({
       projectFor,
@@ -1066,89 +737,15 @@ export default function App() {
       setBrainProjectResolver(null);
     };
   }, []);
-  // Mesh jobs across workspaces, this account's machines and teammates
-  // (meshJobs.ts). One coordinator for the window's lifetime: it holds the
-  // approval inbox and which runs report back to which submitter, and every
-  // input it reads goes through a ref so it never needs rebuilding.
-  const meshJobsRef = useRef<MeshJobs | null>(null);
-  meshJobsRef.current ??= createMeshJobs({
-    workspaces: () => wsRef.current.projects.map((p) => ({ name: p.name })),
-    // Declared further down; read at call time, long after the first render.
-    start: (req) => startSessionRef.current(req),
-    // Every project component and its checkout's origin, so a job from another
-    // machine lands in the checkout of its repository (jobScope.ts).
-    checkouts: () => projectCheckouts(wsRef.current.projects),
-    sessions: liveTeamSessions,
-    teamName,
-    report: ipc.meshJobUpdate,
-    post: postAttention,
-    resolve: resolveAttention,
-    now: Date.now,
-    newId: () => crypto.randomUUID(),
-    // Every machine work can go to: the account's cloud workspaces and the
-    // person's own canopy-host machines alike (machines/inventory.ts).
-    cloudWorkspaces: () => peekMachines().map((m) => ({ id: m.id, name: m.name, state: m.state })),
-    // The list is otherwise filled only when a workspace panel opens; agents
-    // asking where work can go must not depend on that.
-    refreshCloudWorkspaces: async () => {
-      // Own machines are read from this computer, signed in or not.
-      await savedMachines().catch(() => undefined);
-      const cached = peekWorkspaceList() ?? (await restoreWorkspaceList());
-      if (!cached || Date.now() - cached.at > 60_000) await refreshWorkspaceList();
-    },
-    remoteJobs: localRemoteJobs(),
-    remoteMessages: localRemoteMessages(),
-    inboxStore: localIncomingJobs(),
-    reportReply: ipc.meshRelayReply,
-  });
-  const meshJobs = meshJobsRef.current;
-  useEffect(() => {
-    // Jobs left waiting by the last session come back; a notification whose
-    // job didn't (saved before jobs were) is withdrawn rather than left
-    // pointing at nothing.
-    const waiting = meshJobs.restore();
-    for (const item of attentionItems()) {
-      const key = item.dedupeKey;
-      if (key?.startsWith("mesh-job:") && isOutstanding(item) && !waiting.has(key.slice("mesh-job:".length))) {
-        resolveAttentionByKey(key, "withdrawn");
-      }
-    }
-  }, [meshJobs]);
-  useEffect(() => subscribeTeamJobs((event) => meshJobs.receive(event)), [meshJobs]);
   // Every agent knows what every other agent just did (src/awareness): one
   // engine for the window, on every agent turn end. The board asks the mesh
   // coordinator who is running in the cloud workspaces.
   useEffect(() => {
-    setCloudRosterProvider(async () =>
-      (await meshJobs.targets()).cloudWorkspaces.map((w) => ({
-        id: w.id,
-        name: w.name,
-        online: w.online,
-        agents:
-          w.agents?.map((a) => ({
-            ptyId: a.ptyId,
-            name: a.name,
-            agent: a.agent,
-            task: a.status?.title ?? a.task,
-            repo: a.repo ?? null,
-            root: a.root ?? null,
-            files: a.files ?? [],
-          })) ?? null,
-        ...("note" in w && w.note ? { note: w.note } : {}),
-      })),
-    );
-    // Awareness notes for agents in other cloud workspaces travel as mesh
-    // messages through each workspace's service.
-    setCloudNoteSender(async (workspace, ptyId, text) =>
-      (await meshJobs.message({ workspace, ptyId, text, fromName: "Canopy workspace" })).messageId,
-    );
     const stop = startAwareness({
       roots: () => wsRef.current.projects.flatMap((p) => p.components.map((c) => c.path)),
-      currentWorkspace: () => (isWorkspaceHost() ? (activeWorkspace()?.connection.workspaceId ?? null) : null),
     });
-    // Builder-lens steps and their summaries (src/lensSteps.ts), and owners'
-    // answers to layer approvals (src/lensApprovals.ts): app-wide, so neither
-    // depends on a panel being open.
+    // Builder-lens steps and their summaries (src/lensSteps.ts): app-wide, so they don't
+    // depend on a panel being open.
     const stopSteps = startLensSteps({
       roots: () =>
         wsRef.current.projects.flatMap((p) => {
@@ -1156,30 +753,11 @@ export default function App() {
           return p.components.map((c) => ({ root: c.path, builder: c.path === builder }));
         }),
     });
-    const stopApprovals = startLensApprovals();
-    // Layer claims shared with the team, so every teammate enforces them.
-    const stopClaims = startLensClaimSync({
-      roots: () => wsRef.current.projects.flatMap((p) => p.components.map((c) => c.path)),
-    });
-    // Who is signed in, early: terminals carry it (ipc.ts withMember) so a
-    // layer owner's own agents pass their layer's gate.
-    void teamIdentity();
     return () => {
       stop();
       stopSteps();
-      stopApprovals();
-      stopClaims();
-      setCloudRosterProvider(null);
-      setCloudNoteSender(null);
     };
-  }, [meshJobs]);
-  // A cloud workspace keeps Rules and agent hooks in step with
-  // this computer on every connect (remoteExecution/cloudSync.ts).
-  const cloudWorkspace = isWorkspaceHost();
-  useEffect(
-    () => startCloudSync(() => wsRef.current.projects.flatMap((p) => p.components.map((c) => c.path))),
-    [],
-  );
+  }, []);
   // One press can reach us from both the menu accelerator and the webview key
   // handler; without this they'd cancel each other and focus mode would look
   // stuck. First one wins, the echo inside the window is ignored.
@@ -1390,7 +968,6 @@ export default function App() {
     }).catch((error) => {
       if (!cancelled) setWorkspaceLoadError(String(error));
     });
-    const deskHydration = createDeskHydrationGate();
     const subs = [
       ipc.onAgentEvents((raws) => {
         // Parsed once here; consumers read fields off `data`. Re-parsing the
@@ -1416,33 +993,6 @@ export default function App() {
           trimAgentEvents([...prev, ...parsed], 200),
         );
       }),
-      ipc.onRelayState(setRelayStatus),
-      ipc.onRelayChat((m) => {
-        setRelayChat((prev) => [...prev.slice(-499), m]);
-        // A DM lives in the sender's conversation; a broadcast in the team
-        // chat (null). Toast only when that conversation isn't on screen.
-        const convo = m.to === null ? null : m.from;
-        const text = m.text.length > 120 ? `${m.text.slice(0, 120)}…` : m.text;
-        // If the user is looking at this conversation, it's already read;
-        // otherwise it stays unread (the panel badge) and we toast.
-        // "Already read" needs the conversation on screen AND someone in front
-        // of it. With the tab open but Canopy in the background, the message is
-        // not read — it is missed, which is exactly when the banner matters.
-        if (activeChatRef.current === convo && document.hasFocus()) {
-          markSeen(convo);
-        } else {
-          postAttention({
-            kind: "fyi",
-            tone: "info",
-            title: `${m.from_name}${m.to === null ? " (team chat)" : ""}`,
-            body: text,
-            source: "team",
-            // Straight into the conversation it came from — the one target
-            // where "take me there" is unambiguous.
-            where: { kind: "chat", peer: convo },
-          });
-        }
-      }),
       // One agent reached into another agent's session. It lands in that
       // terminal as keystrokes, indistinguishable from the user typing, so
       // this is the only thing that tells the user it happened at all — and
@@ -1462,208 +1012,6 @@ export default function App() {
           ...projectIdentity(m.toCwd),
           where: { kind: "terminal", ptyId: m.toPtyId, path: m.toCwd },
         });
-      }),
-      ipc.onRelayCommand((m) => {
-        setRelayInbox((prev) =>
-          prev.some((x) => x.id === m.id) ? prev : [...prev, m],
-        );
-        const pr = (
-          m.payload as { pr?: { number?: number; title?: string } } | null
-        )?.pr;
-        const file = (m.payload as { name?: string } | null)?.name;
-        const text =
-          m.kind === "open-pr" && pr
-            ? `${m.from_name} asked you to review PR #${pr.number}: ${pr.title}`
-            : m.kind === "review"
-              ? `${m.from_name} asked you to review ${(m.payload as { title?: string } | null)?.title ?? "a branch"}`
-              : m.kind === "file-offer" && file
-                ? `${m.from_name} wants to send you ${file}`
-                : `${m.from_name} sent a ${m.kind} command`;
-        postAttention({
-          kind: "fyi",
-          tone: "info",
-          title: text,
-          body: "See the Team panel",
-          source: "team",
-          where: { kind: "panel", panel: "team" },
-        });
-      }),
-      ipc.onDeskState((event) => {
-        deskHydration.observeLiveEvent();
-        dispatchDesk({ type: "state", event });
-        if (event.role !== "target") return;
-
-        // The consent dialog is the real prompt. Notifications preserve both
-        // the pending decision and the later active grant if the window is not
-        // in front.
-        if (event.state === "requested") {
-          const id = postAttention({
-            kind: "question",
-            tone: "warn",
-            title: `${event.peer_name} wants to see your screen`,
-            body: "Accept or deny in the dialog. Nothing is shared until you accept.",
-            source: "team",
-            where: { kind: "panel", panel: "team" },
-            dedupeKey: `desk:${event.session}`,
-          });
-          deskAttentionQuestions.current.set(event.session, id);
-          return;
-        }
-
-        const question = deskAttentionQuestions.current.get(event.session);
-        if (question) {
-          resolveAttention(question, event.state === "active" ? "answered" : "dismissed");
-          deskAttentionQuestions.current.delete(event.session);
-        }
-        const key = `${event.session}:${event.state}`;
-        if (deskAttentionAnnouncements.current.has(key)) return;
-        deskAttentionAnnouncements.current.add(key);
-
-        if (event.state === "active") {
-          const controlling = event.mode === "control";
-          postAttention({
-            kind: "fyi",
-            tone: controlling ? "warn" : "info",
-            title: `${event.peer_name} is now ${controlling ? "controlling" : "viewing"} your screen`,
-            body: "Use Stop in the persistent banner to end access immediately.",
-            source: "team",
-            where: { kind: "panel", panel: "team" },
-            dedupeKey: `desk-active:${event.session}`,
-          });
-        } else {
-          const expired = /expir/i.test(event.reason ?? "");
-          postAttention({
-            kind: "fyi",
-            tone: "info",
-            title: expired ? "Remote desktop request expired" : "Remote desktop access ended",
-            body: event.reason || `${event.peer_name} no longer has access.`,
-            source: "team",
-            where: { kind: "panel", panel: "team" },
-            dedupeKey: `desk-ended:${event.session}`,
-          });
-        }
-      }).then((unlisten) => {
-        // Register the listener before asking for status. If a live event wins
-        // the race with the snapshot, it is authoritative and the snapshot is
-        // ignored rather than regressing an active or ended session.
-        void ipc
-          .deskStatus()
-          .then((status) => {
-            if (status && deskHydration.shouldApplySnapshot()) {
-              dispatchDesk({ type: "state", event: { reason: null, ...status } });
-            }
-          })
-          .catch(() => {});
-        return unlisten;
-      }),
-      ipc.onRelayDesk((m) => deskFrames.publish(m)),
-      ipc.onRelayCollab((m) => {
-        const mgr = collab.current!;
-        const known = mgr.get(m.doc) !== undefined;
-        const before = mgr.structure();
-        mgr.receive(m);
-        // Only when something a consumer can see actually moved. `collabTick`
-        // rides the relay handle, which is threaded into every ProjectView, so
-        // bumping it per frame re-rendered every open project — including the
-        // ones behind `display: none` — on each of a collaborator's keystrokes.
-        // The frames that matter (a share opening or ending, a project joined,
-        // a file's first edit) all change `structure()`; the keystrokes do not.
-        if (mgr.structure() !== before) setCollabTick((n) => n + 1);
-        // Only the invitation is worth interrupting for. Everything else on
-        // this channel is a keystroke.
-        if (!known && m.body.kind === "offer") {
-          const what = `${m.from_name} wants to edit ${safeName(m.body.name)} with you`;
-          postAttention({
-            kind: "fyi",
-            tone: "info",
-            title: what,
-            body: "See the Team panel",
-            source: "team",
-            where: { kind: "panel", panel: "team" },
-          });
-        }
-      }),
-      ipc.onRelayTransferProgress((p) => {
-        // Upsert the live row; a progress tick can arrive before any terminal
-        // event, so it creates the row if missing.
-        setRelayTransfers((prev) => {
-          const next = prev.filter((x) => x.id !== p.id);
-          next.push({
-            id: p.id,
-            direction: p.direction,
-            name: p.name,
-            done: p.done,
-            total: p.total,
-            status: "active",
-          });
-          return next;
-        });
-      }),
-      ipc.onRelayTransfer((t) => {
-        const msg =
-          t.direction === "in"
-            ? t.ok
-              ? `Received ${t.name} — saved to ${t.detail}`
-              : `Receiving ${t.name} failed: ${t.detail}`
-            : t.ok
-              ? `Sent ${t.name} to ${t.detail}`
-              : `Sending ${t.name} failed: ${t.detail}`;
-        postAttention({
-          kind: "fyi",
-          tone: t.ok ? "success" : "error",
-          title: msg,
-          source: "team",
-          where: { kind: "panel", panel: "team" },
-        });
-        // A completed transfer is part of the conversation, not just a toast
-        // that scrolls away: record it in the transcript with the peer it was
-        // with (a DM, since files are always one-to-one), so history shows what
-        // was sent and received alongside what was said. Only successes — a
-        // failed transfer left nothing to reference.
-        if (t.ok && t.peer) {
-          const selfId = relayStatus.self_id ?? "";
-          const fileMsg: ipc.RelayChatMsg = {
-            id: `file-${t.id}`,
-            from: t.direction === "out" ? selfId : t.peer,
-            from_name: t.direction === "out" ? "you" : "",
-            to: t.direction === "out" ? t.peer : selfId,
-            text: "",
-            ts: Date.now(),
-            file: {
-              name: t.name,
-              path: t.direction === "in" ? t.detail : null,
-              direction: t.direction,
-            },
-          };
-          setRelayChat((prev) =>
-            prev.some((m) => m.id === fileMsg.id)
-              ? prev
-              : [...prev.slice(-499), fileMsg],
-          );
-        }
-        // Mark the row terminal, then retire it after a beat so the bar's
-        // final state is visible before it disappears.
-        setRelayTransfers((prev) => {
-          const row = prev.find((x) => x.id === t.id);
-          const done = t.ok ? t.total : (row?.done ?? 0);
-          const others = prev.filter((x) => x.id !== t.id);
-          return [
-            ...others,
-            {
-              id: t.id,
-              direction: t.direction,
-              name: t.name,
-              done,
-              total: t.total,
-              status: t.ok ? "ok" : "failed",
-              detail: t.detail,
-            },
-          ];
-        });
-        window.setTimeout(
-          () => setRelayTransfers((prev) => prev.filter((x) => x.id !== t.id)),
-          t.ok ? 4000 : 8000,
-        );
       }),
       // Native menu accelerators (Cmd+W etc.) → scoped in-app actions. The
       // visible ProjectView handles tab-level ones; close-project is ours.
@@ -1688,21 +1036,6 @@ export default function App() {
             }
           } else if (e.payload === "toggle-zen") {
             toggleZen("menu");
-          } else if (e.payload === "check-updates") {
-            // Explicit ask — always answer, even for a version "Later" muted.
-            void checkForUpdateAnyChannel()
-              .then(async (u) => {
-                if (u) {
-                  setUpdateAvail(u);
-                  return;
-                }
-                const { getVersion } = await import("@tauri-apps/api/app");
-                notify(
-                  `Canopy is up to date (${await getVersion()}).`,
-                  "success",
-                );
-              })
-              .catch((err) => notify(`Update check failed: ${err}`, "error"));
           } else if (e.payload === "install-cli") {
             void import("./host").then(({ invoke }) =>
               invoke<string>("cli_install_shim")
@@ -1736,10 +1069,6 @@ export default function App() {
               void startQuitStopAll({ ask: setQuitStopAll }).catch((err) =>
                 notify(`Quit failed: ${err}`, "error"),
               );
-          } else if (e.payload === "support") {
-            void import("@tauri-apps/plugin-opener").then(({ openUrl }) =>
-              openUrl("https://canopyide.dev/support"),
-            );
           } else if (e.payload === "save-project") {
             void saveProjectAs();
           } else if (e.payload === "open-workspace") {
@@ -1861,21 +1190,11 @@ export default function App() {
       setSettingsOpen({ tab });
     };
     window.addEventListener("canopy:open-settings", openSettings);
-    // Warns once per crossing when the account balance runs low or out while
-    // managed workspaces are in use (credits.ts).
-    const stopCreditWatcher = startCreditWatcher();
     void ipc.hookBridgePath().then(setHookPath);
-    // A relay may already be live (hot reload in dev, a future auto-start) —
-    // ask rather than assume "off".
-    void ipc
-      .relayStatus()
-      .then(setRelayStatus)
-      .catch(() => {});
     return () => {
       cancelled = true;
       window.removeEventListener("keydown", keys);
       window.removeEventListener("canopy:open-settings", openSettings);
-      stopCreditWatcher();
       if (zoomHideTimer.current !== null)
         window.clearTimeout(zoomHideTimer.current);
       subs.forEach((s) => void s.then((fn) => fn()));
@@ -1910,7 +1229,7 @@ export default function App() {
       void ipc
         .fsSetLinkGrants(settings.allowOutsideFileLinks)
         .catch(() => {});
-      // "Skip permission prompts" also lifts Canopy's own confirmation for
+      // "Skip permission prompts" also lifts ztide's own confirmation for
       // deleting files outside the project (read by the hook).
       void ipc.gatesSetGlobal(settings.dangerouslySkipPermissions).catch(() => {});
     };
@@ -1929,74 +1248,6 @@ export default function App() {
     publish();
     window.addEventListener(THEME_CHANGE_EVENT, publish);
     return () => window.removeEventListener(THEME_CHANGE_EVENT, publish);
-  }, []);
-
-  // Remote is another shell over this app, not another theme implementation.
-  // Rust keeps this cheap snapshot even while Remote is off, so every way of
-  // enabling the shared server starts with the current skin already available.
-  useEffect(() => {
-    const publish = () =>
-      void ipc.remoteSetTheme(readRemoteThemeTokens()).catch(() => {});
-    publish();
-    window.addEventListener(THEME_CHANGE_EVENT, publish);
-    return () => window.removeEventListener(THEME_CHANGE_EVENT, publish);
-  }, []);
-
-  // The companion rides the same push channel as the theme: its transcript
-  // exists only in this frontend, so the portal shows whatever was last
-  // pushed. Debounced — a streaming reply mutates state per chunk, and the
-  // portal needs the settled tail, not every keystroke of it.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const publish = () =>
-      void ipc.remoteSetCompanion(remoteCompanionSnapshot()).catch(() => {});
-    publish();
-    const unsub = subscribeCompanion(() => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(publish, 250);
-    });
-    return () => {
-      if (timer) clearTimeout(timer);
-      unsub();
-    };
-  }, []);
-
-  // The attention channel rides the same push channel as the companion, and
-  // for the same reason: a question raised in this frontend (canopy_ask_user,
-  // a branch-switch dialog) never touches the hook stream the portal already
-  // receives, so a push is the only way it reaches a phone. Debounced — the
-  // derived agent-pending source re-posts on every hook event it sees.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const publish = () =>
-      void ipc
-        .remoteSetAttention(notificationPopupsEnabled ? remoteAttentionSnapshot() : [])
-        .catch(() => {});
-    publish();
-    const unsub = subscribeAttention(() => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(publish, 250);
-    });
-    return () => {
-      if (timer) clearTimeout(timer);
-      unsub();
-    };
-  }, [notificationPopupsEnabled]);
-
-  // Remote launches from the same resolved registry as desktop: custom CLIs,
-  // binary overrides, availability and verified resume syntax included.
-  useEffect(() => {
-    const publish = () =>
-      void checkInstalledClis()
-        .then((installed) => ipc.remoteSetClis(remoteCliMetadata(installed)))
-        .catch(() => {});
-    publish();
-    window.addEventListener(AGENT_CLIS_CHANGED_EVENT, publish);
-    window.addEventListener(CLI_INSTALLS_CHANGED_EVENT, publish);
-    return () => {
-      window.removeEventListener(AGENT_CLIS_CHANGED_EVENT, publish);
-      window.removeEventListener(CLI_INSTALLS_CHANGED_EVENT, publish);
-    };
   }, []);
 
   // `canopy <dir>` delivery. Cold start: the arg waited in Rust state while
@@ -2050,23 +1301,6 @@ export default function App() {
       unlisten.forEach((fn) => fn());
     };
   }, [loaded, openDirAsProject, openFileTarget]);
-
-  // A first install and an update relaunch both cross a version boundary. Show
-  // the canonical GitHub release once per installed version; ordinary launches
-  // stay quiet after the card has been dismissed.
-  useEffect(() => {
-    if (!loaded || isSelftest()) return;
-    let cancelled = false;
-    void import("@tauri-apps/api/app").then(async ({ getVersion }) => {
-      const version = await getVersion();
-      if (localStorage.getItem("canopy.releaseNotes.seen") === version) return;
-      const info = await releaseInfoForVersion(version);
-      if (!cancelled) setReleaseNotes(info);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [loaded]);
 
   // The embedded browser's invariants, watched while the app runs (see
   // browserWatchdog.ts). Dev builds always; a release build only when somebody
@@ -2134,74 +1368,6 @@ export default function App() {
     };
   }, [loaded, openDirAsProject]);
 
-  // Background update checks: shortly after launch (delayed so it never
-  // competes with boot), then every 12h for the long-lived windows people
-  // leave open for days. Quiet by design — failures and "already current"
-  // say nothing; only a real update surfaces the toast.
-  useEffect(() => {
-    const tick = () => {
-      // A toast arriving over the page mid-scenario would cover exactly what
-      // the scenario is watching, and it would be right to fail.
-      if (isSelftest()) return;
-      void checkForUpdateAnyChannel()
-        .then((u) => {
-          if (!u || dismissedUpdate.current === u.info.version) return;
-          // Never clobber a toast the user is already looking at (or an
-          // install in progress) with a fresh check's result.
-          setUpdateAvail((cur) => cur ?? u);
-        })
-        .catch(() => {});
-    };
-    const first = window.setTimeout(tick, 10_000);
-    const every = window.setInterval(tick, 12 * 60 * 60 * 1000);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(every);
-    };
-  }, []);
-
-  // Your own machines follow this app's version (remoteExecution/ownHostUpdate.ts):
-  // say when one is being updated, and how it went.
-  useEffect(() => {
-    const onHost = (event: Event) => {
-      const detail = (event as CustomEvent<OwnHostUpdateDetail>).detail;
-      const dedupe = `own-host-update:${detail.machine}:${detail.version}`;
-      if (detail.phase === "updating")
-        notify(`Updating ${detail.machine} to Canopy host ${detail.version}`, "info", { body: "Its terminals restart. Agents come back with their conversation.", dedupe });
-      else if (detail.phase === "updated")
-        notify(`${detail.machine} runs Canopy host ${detail.version}`, "success", { dedupe });
-      else notify(`${detail.machine} was not updated`, "error", { body: detail.error, dedupe });
-    };
-    window.addEventListener(OWN_HOST_UPDATE_EVENT, onHost);
-    return () => window.removeEventListener(OWN_HOST_UPDATE_EVENT, onHost);
-  }, [notify]);
-
-  // A machine whose host is newer than this app was updated by a newer Canopy:
-  // this app updates itself too, at once, and restarts. An install the updater
-  // cannot do itself (.deb/.rpm) gets the usual update notice instead.
-  const followingUpdate = useRef(false);
-  useEffect(() => {
-    const onNewer = () => {
-      if (followingUpdate.current || isSelftest()) return;
-      followingUpdate.current = true;
-      void checkForUpdateAnyChannel()
-        .then((u) => {
-          if (!u) return void (followingUpdate.current = false);
-          if (u.kind === "manual") return void setUpdateAvail((cur) => cur ?? u);
-          setUpdateAvail(u);
-          setUpdateProgress(0);
-          return installUpdate(setUpdateProgress);
-        })
-        .catch((err) => {
-          followingUpdate.current = false;
-          setUpdateProgress(null);
-          notify(`Update failed: ${err}`, "error");
-        });
-    };
-    window.addEventListener(HOST_NEWER_EVENT, onNewer);
-    return () => window.removeEventListener(HOST_NEWER_EVENT, onNewer);
-  }, [notify]);
-
   const update = useCallback((patch: Partial<WorkspaceState>) => {
     setWs((prev) => {
       const merged = { ...prev, ...patch };
@@ -2231,7 +1397,6 @@ export default function App() {
     async (id: string) => {
       const project = wsRef.current.projects.find((p) => p.id === id);
       if (!project) return;
-      try{await ensureProjectWorkspace();}catch(error){notify(String(error),"error");return;}
       if (!wsRef.current.openIds.includes(id)) {
         // Nothing to watch while it sleeps: opening a hibernating project lands
         // on the wake screen, and waking is what registers its paths.
@@ -2249,20 +1414,12 @@ export default function App() {
     },
     [update],
   );
-  // The project a click asked for while a workspace had the window (openOnThisMac.ts).
-  useEffect(() => {
-    if (!loaded || isRemoteHost()) return;
-    const id = takeOpenOnThisMac();
-    if (id) void openProject(id);
-  }, [loaded, openProject]);
-
   /** Give back the OS-level resources one project holds — file watchers, scopes,
    *  language servers — for every component path no *awake* project still needs.
    *  Shared by closing a project and by putting one to sleep, which differ only
    *  in whether the tab goes with it. A sleeping project is not counted as a
    *  user of its paths: it registered none. */
-  const releaseProject = useCallback(async (id: string, keepIds: string[], cancelled:()=>boolean=()=>false) => {
-    const targetWorkspace=activeWorkspace();
+  const releaseProject = useCallback(async (id: string, keepIds: string[]) => {
     const state = wsRef.current;
     const project = state.projects.find((p) => p.id === id);
     const stillUsed = new Set(
@@ -2274,27 +1431,12 @@ export default function App() {
       ),
     );
     for (const c of project?.components ?? []) {
-      if(cancelled()||activeWorkspace()!==targetWorkspace)return;
       if (!stillUsed.has(c.path)) {
         await ipc.workspaceRemove(c.path).catch(() => {});
-        if(cancelled()||activeWorkspace()!==targetWorkspace)return;
         await stopWorkspaceServers(c.path);
       }
     }
   }, []);
-  const releaseProjectRef = useRef(releaseProject);
-  releaseProjectRef.current = releaseProject;
-
-  const workspaceHibernationBatch = useRef(false);
-  const workspaceHibernationEpoch = useRef(0);
-  const stopIfNoProjects = useCallback(() => {
-    if(workspaceHibernationBatch.current)return;
-    const epoch=workspaceHibernationEpoch.current;
-    void stopIdleProjectWorkspace(
-      () => epoch===workspaceHibernationEpoch.current && !workspaceHibernationBatch.current && wsRef.current.openIds.every(id => isHibernating(id)),
-      message => notify(message, "info"),
-    );
-  }, [notify]);
   const closeProject = useCallback(
     async (id: string) => {
       const state = wsRef.current;
@@ -2310,9 +1452,8 @@ export default function App() {
             ? (openIds[openIds.length - 1] ?? null)
             : state.activeId,
       });
-      if(openIds.every(id=>isHibernating(id)))stopIfNoProjects();
     },
-    [update, releaseProject, stopIfNoProjects],
+    [update, releaseProject],
   );
   closeProjectRef.current = closeProject;
   openProjectRef.current = openProject;
@@ -2335,12 +1476,6 @@ export default function App() {
     window.addEventListener(HIBERNATION_CHANGE_EVENT, sync);
     return () => window.removeEventListener(HIBERNATION_CHANGE_EVENT, sync);
   }, []);
-  // The portal must not offer a sleeping project (its tab survives in openIds,
-  // so scope alone can't tell). The marker lives in this frontend's
-  // localStorage — Rust can only be told, same as the theme.
-  useEffect(() => {
-    void ipc.remoteSetHibernated(Object.keys(hibernated)).catch(() => {});
-  }, [hibernated]);
   // The project frosting over right now, and the snapshot it produced (shown
   // as the frost forms, so you see what is being put away). `leaving` is the
   // handover: the frost lifts while the wake screen takes its place underneath,
@@ -2387,10 +1522,10 @@ export default function App() {
         // killed as each terminal unmounts) instead of being dropped mid-flight.
         window.setTimeout(() => {
           setFreezing((f) => (f?.id === id ? { ...f, leaving: true } : f));
-          void releaseProjectRef.current(
+          void releaseProject(
             id,
             wsRef.current.openIds.filter((x) => x !== id && !isHibernating(x)),
-          ).then(()=>stopIfNoProjects());
+          );
           notify(
             `${project.name} is hibernating — its tab is still there, wake it when you need it.`,
             "success",
@@ -2417,44 +1552,13 @@ export default function App() {
         new CustomEvent(HIBERNATE_EVENT, { detail: { projectId: id } }),
       );
     },
-    [notify, update, stopIfNoProjects],
+    [notify, update],
   );
-
-  const hibernateWorkspace = useCallback(async (onProgress?:HibernateProgressListener,confirmOthers?:ConfirmOthers) => {
-    if(workspaceHibernationBatch.current)throw Error("Workspace hibernation is already running.");
-    workspaceHibernationBatch.current=true;
-    workspaceHibernationEpoch.current++;
-    const batchEpoch=workspaceHibernationEpoch.current;
-    try {
-    const ids = [...wsRef.current.openIds];
-    await hibernateWorkspaceProjects(ids, id => {
-      if (isHibernating(id)) return Promise.resolve();
-      return new Promise<void>((resolve, reject) => {
-        const listener = (event: Event) => {
-          const detail = (event as CustomEvent).detail;
-          if (detail?.projectId !== id) return;
-          window.clearTimeout(timer);
-          window.removeEventListener(HIBERNATED_EVENT, listener);
-          if (detail.ok && isHibernating(id)) resolve();
-          else reject(new Error(`Could not save the project snapshot. Review the project and workspace status.`));
-        };
-        const timer = window.setTimeout(() => {
-          window.removeEventListener(HIBERNATED_EVENT, listener);
-          reject(new Error('Project snapshot timed out. Review the project and workspace status.'));
-        }, 5000);
-        window.addEventListener(HIBERNATED_EVENT, listener);
-        window.dispatchEvent(new CustomEvent(HIBERNATE_EVENT, {detail: {projectId: id}}));
-      });
-    }, id => releaseProjectRef.current(id, [],()=>!workspaceHibernationBatch.current||workspaceHibernationEpoch.current!==batchEpoch), () => ids.length===wsRef.current.openIds.length && ids.every(id=>wsRef.current.openIds.includes(id)&&isHibernating(id)),onProgress,confirmOthers);
-    notify('Workspace hibernated. Compute is stopped; wake a project to resume it.', 'success');
-    } finally {workspaceHibernationBatch.current=false;}
-  }, [notify]);
 
   /** Hand the snapshot to a freshly mounted ProjectView and let it rebuild
    *  underneath the wake screen. Clearing the store is what mounts the view —
    *  the project stops being asleep the moment its restore begins. */
   const wakeProject = useCallback(async (id: string) => {
-    try{await ensureProjectWorkspace();}catch(error){notify(String(error),"error");return;}
     const snapshot = hibernationOf(id);
     if (!snapshot) return;
     // Its paths went back when it fell asleep; the tree, the search and the
@@ -2648,7 +1752,6 @@ export default function App() {
     // fresh native snapshot so a phone spawn during hydration is not trapped
     // between the boot snapshot and this listener.
     if (!loaded) return;
-    reconnectDiagnostic("routing-ready");
     let cancelled = false;
     let unSpawn: (() => void) | undefined;
     let unExit: (() => void) | undefined;
@@ -2670,7 +1773,6 @@ export default function App() {
           ? e.project_id
           : undefined) ?? projectForTerminalCwd(wsRef.current.projects, e.cwd);
       if (!projectId) {
-        if (restored) reconnectDiagnostic("outside-project");
         notify(
           `An active terminal is in ${e.cwd}, outside any project.`,
           "info",
@@ -2705,7 +1807,6 @@ export default function App() {
         resumedFrom: e.resumed_from ?? undefined,
       });
       routedTerminalIdentities.current.add(identity);
-      if (restored) reconnectDiagnostic("routed");
     };
     const terminalEnded = (e: ipc.PtyExit) => {
       const identity = `${e.id}:${e.session_generation}`;
@@ -2816,15 +1917,6 @@ export default function App() {
   const followDeepLink = useCallback(
     async (link: DeepLink | null) => {
       if (!link || link.kind === "app") return;
-      // A readable Canopy link names something in the account (a workspace,
-      // a shared session, a team message), not in a project: the control
-      // plane resolves it for this account first, then it routes from there.
-      if (link.kind === "link") {
-        await openReadableLink(link.url, { follow: (next) => followDeepLinkRef.current(next) }).catch((err) =>
-          notify(String(err).replace(/^Error:\s*/, ""), "error"),
-        );
-        return;
-      }
       const state = wsRef.current;
       // Team surfaces (chat, transfers, the inbox) are global but rendered
       // inside a project, so they carry no project hint and are perfectly
@@ -2942,38 +2034,8 @@ export default function App() {
     return () => window.removeEventListener(ROUTE_GIT_LINK_EVENT, route);
   }, []);
 
-  // A share card in team chat that resolved to a checkout: switch to the open
-  // project holding it (the one in front if it does) and hand the card over.
-  useEffect(() => {
-    const route = (event: Event) => {
-      const d = (event as CustomEvent<RouteShareActionDetail>).detail;
-      if (!d?.action) return;
-      event.preventDefault();
-      const state = wsRef.current;
-      const projects = state.openIds
-        .map((id) => state.projects.find((p) => p.id === id))
-        .filter((p): p is Project => !!p)
-        .map((p) => ({ id: p.id, repos: p.components.map((c) => c.path) }));
-      const projectId = projectForRepo(d.action.repo, projects, state.activeId);
-      if (!projectId) return d.fallback();
-      void openForActionRef.current(projectId).then(() =>
-        window.setTimeout(
-          () =>
-            window.dispatchEvent(
-              new CustomEvent<OpenShareActionDetail>(OPEN_SHARE_ACTION_EVENT, {
-                detail: { projectId, action: d.action },
-              }),
-            ),
-          80,
-        ),
-      );
-    };
-    window.addEventListener(ROUTE_SHARE_ACTION_EVENT, route);
-    return () => window.removeEventListener(ROUTE_SHARE_ACTION_EVENT, route);
-  }, []);
-
   // The same link, delivered by a cold start. A reminder's banner is posted by
-  // launchd while Canopy is closed (src-tauri/src/remind.rs), so clicking it
+  // launchd while ztide is closed (src-tauri/src/remind.rs), so clicking it
   // launches the app with `canopy://note?…` in argv — there was no process to
   // send an event to. The link waited in Rust state through boot; collect it
   // once the workspace is loaded, exactly as `canopy <dir>` does, or resolving
@@ -3106,7 +2168,6 @@ export default function App() {
             ...(ok ? {} : { dedupeKey: taskKey }),
           });
           // A run that was a mesh job owes its submitter the outcome.
-          meshJobsRef.current?.runEnded(attributed.runId, ok ? "done" : "blocked", summary);
           window.dispatchEvent(
             new CustomEvent("canopy:agent-action", {
               detail: { projectId: null, action: attributed },
@@ -3121,7 +2182,7 @@ export default function App() {
         // is the one that carries a target, because by the time it's read the
         // user has already left, and "which terminal said that?" is the entire
         // question. The sidecar stamps the terminal it ran in; without one
-        // (an agent outside a Canopy tab) the cwd still names the project.
+        // (an agent outside a ztide tab) the cwd still names the project.
         if (a.kind === "notify") {
           postAttention({
             kind: "fyi",
@@ -3260,7 +2321,7 @@ export default function App() {
             void ipc.browserResult(op.id, true, {
               image,
               mimeType: "image/png",
-              url: "Canopy",
+              url: "ztide",
               width,
               height,
             });
@@ -3278,7 +2339,7 @@ export default function App() {
           void ipc.browserResult(
             op.id,
             false,
-            "This session's directory isn't inside any open Canopy project, so there's no preview to drive.",
+            "This session's directory isn't inside any open ztide project, so there's no preview to drive.",
           );
           return;
         }
@@ -3348,7 +2409,7 @@ export default function App() {
           void ipc.browserResult(
             op.id,
             false,
-            "This session's directory isn't inside any open Canopy project, so the IDE has nothing to answer with.",
+            "This session's directory isn't inside any open ztide project, so the IDE has nothing to answer with.",
           );
           return;
         }
@@ -3365,7 +2426,7 @@ export default function App() {
             : [];
           // An agent's question, which until now was the one attention
           // mechanism with no notification at all: a modal that existed only
-          // while you happened to be looking at Canopy, left no trace when
+          // while you happened to be looking at ztide, left no trace when
           // answered, and never named the project it came from. The dialog
           // stays — the agent is blocked, so interrupting is right — but the
           // question also goes into the channel, where it is counted, it
@@ -3401,11 +2462,7 @@ export default function App() {
           const data = await runUiOp(op, {
             roots,
             repos,
-            inbox: relayInboxRef.current,
             ask,
-            // The machine channel: this bridge only ever speaks for sessions
-            // on this computer, so that is where the request comes from.
-            machine: (kind, args, cwd) => handleMachineOp({ kind, args, originId: THIS_MAC, cwd }, ask),
             // The companion's cross-project handlers, read through a ref so
             // this long-lived listener always calls the current ones without
             // re-subscribing on every workspace change. Absent when the
@@ -3413,10 +2470,6 @@ export default function App() {
             // honestly for a coding agent instead of answering for one project
             // as though it were all of them.
             ...(companionOpsRef.current ?? {}),
-            meshJobs: meshJobsRef.current ?? undefined,
-            teamChat: agentChat,
-            agentLabel: async (ptyId: number) =>
-              (await ipc.ptyStats()).find((s) => s.id === ptyId)?.name ?? null,
             // The page an agent's browser ops are driving, for the vault ops.
             // The tab id comes from the activeView channel; the URL comes from
             // the page itself, because a redirect (every login flow has one)
@@ -3439,8 +2492,6 @@ export default function App() {
       })
       .then((u) => {
         un = u;
-        // Machine ops are held by the bridge until a page says it hears them.
-        void ipc.contextUiListening();
       });
     return () => un?.();
   }, [projectIdentity]);
@@ -3461,7 +2512,6 @@ export default function App() {
 
   const saveProject = useCallback(
     async (project: Project) => {
-      try{await ensureProjectWorkspace();}catch(error){notify(String(error),"error");return;}
       const state = wsRef.current;
       const exists = state.projects.some((p) => p.id === project.id);
       const projects = exists
@@ -3538,47 +2588,13 @@ export default function App() {
     },
     [],
   );
-  const stopCollab = useCallback(() => {
-    collab.current?.stopAll();
-    notify("Collaboration ended.");
-  }, [notify]);
-  const newProject = useCallback(async () => {try{await ensureProjectWorkspace();setDialog({mode:"new"});}catch(error){notify(String(error),"error");}}, [notify]);
-  // A job from another machine names a repository this one has no checkout
-  // of: the same new-project dialog, opened on its clone step.
-  const cloneProject = useCallback(async (cloneUrl: string) => {try{await ensureProjectWorkspace();setDialog({mode:"new",cloneUrl});}catch(error){notify(String(error),"error");}}, [notify]);
+  const newProject = useCallback(() => setDialog({ mode: "new" }), []);
   const editProject = useCallback(
     (p: Project) => setDialog({ mode: "edit", project: p }),
     [],
   );
   const openManager = useCallback(() => setManager(true), []);
 
-  // Update-toast handlers.
-  const openDownloadsPage = useCallback(() => {
-    void import("@tauri-apps/plugin-opener").then(({ openUrl }) =>
-      openUrl("https://canopyide.dev/downloads"),
-    );
-  }, []);
-  const openReleaseNotes = useCallback((info: UpdateInfo) => {
-    void import("@tauri-apps/plugin-opener").then(({ openUrl }) =>
-      openUrl(info.releaseUrl ?? releaseUrlFor(info.version)),
-    );
-  }, []);
-  const installAndRestart = useCallback(() => {
-    setUpdateProgress(0);
-    void installUpdate(setUpdateProgress).catch((err) => {
-      setUpdateProgress(null);
-      setUpdateAvail(null);
-      notify(`Update failed: ${err}`, "error");
-    });
-  }, [notify]);
-  const dismissUpdate = useCallback(() => {
-    if (updateAvail) dismissedUpdate.current = updateAvail.info.version;
-    setUpdateAvail(null);
-  }, [updateAvail]);
-  const dismissReleaseNotes = useCallback(() => {
-    if (releaseNotes) localStorage.setItem("canopy.releaseNotes.seen", releaseNotes.version);
-    setReleaseNotes(null);
-  }, [releaseNotes]);
   /** Clicking an item, from the toast or from the list.
    *
    *  Follows the target; deliberately does NOT resolve a question. Arriving at
@@ -3605,147 +2621,6 @@ export default function App() {
   // Stable, so TitleBar's memo isn't defeated by a fresh closure every tick.
   const openNotifications = useCallback(() => setNotifOpen(true), []);
 
-  // The relay handle every ProjectView shares. Sends append the stamped
-  // message locally — the relay never echoes a frame back to its author, so
-  // this is the only way our own words reach our own transcript.
-  const relaySendChat = useCallback(async (to: string | null, text: string) => {
-    const msg = await ipc.relaySendChat(to, text);
-    setRelayChat((prev) => [...prev.slice(-499), msg]);
-  }, []);
-  const relaySendCommand = useCallback(
-    async (to: string | null, kind: string, payload: unknown) => {
-      await ipc.relaySendCommand(to, kind, payload);
-    },
-    [],
-  );
-  // Unread-per-conversation, derived: a message someone else sent, newer than
-  // the last time that conversation was read. "" is the team channel; a member
-  // id is a DM. Own messages never count.
-  const unread = useMemo(() => {
-    const self = relayStatus.self_id;
-    const counts: Record<string, number> = {};
-    for (const m of relayChat) {
-      if (m.from === self) continue;
-      const key = m.to === null ? "" : m.to === self ? m.from : null;
-      if (key === null) continue;
-      if (m.ts > (chatSeen[key] ?? 0)) counts[key] = (counts[key] ?? 0) + 1;
-    }
-    return counts;
-  }, [relayChat, chatSeen, relayStatus.self_id]);
-  // Memoized: this handle is threaded through every ProjectView and beyond,
-  // and a fresh object per App render is what used to defeat memo barriers
-  // downstream (PaneBar, and now ProjectView itself).
-  // A teammate's "Connect" on a desktop-relay card in team chat (src/relayJoin.ts).
-  useEffect(() => {
-    const onJoin = (event: Event) => {
-      const { addr, code, from } = (event as CustomEvent<RelayJoinDetail>).detail ?? {};
-      if (!addr || !code) return;
-      void (async () => {
-        try {
-          const me = await teamIdentity();
-          setRelayStatus(await ipc.relayConnect(addr, code, me?.name || getSettings().relayName || "Me"));
-          notify(`Connected to ${from}'s desktop relay.`, "success");
-        } catch (err) {
-          notify(`Could not connect to ${from}: ${String(err)}`, "error");
-        }
-      })();
-    };
-    const onAccept = (event: Event) => {
-      const { to, from, onFail } = (event as CustomEvent<RelayAcceptDetail>).detail ?? {};
-      if (!to) return;
-      void (async () => {
-        try {
-          const origin = await ensureInternetLink();
-          const me = await teamIdentity();
-          const st = await ipc.relayHostStart(me?.name || getSettings().relayName || "Me", "public");
-          setRelayStatus(st);
-          const target = await accountTeam();
-          if (!target || !st.code) throw new Error("Not signed in to a team.");
-          const offerId = await postTeamCard(target.team, target.self, { type: "relay-offer", v: 1, addr: origin, code: st.code }, to);
-          setActiveOffer({ team: target.team, self: target.self, id: offerId });
-          notify(`Sharing your desktop with ${from}.`, "success");
-        } catch (err) {
-          onFail?.();
-          notify(`Could not share your desktop with ${from}: ${String(err)}`, "error");
-        }
-      })();
-    };
-    window.addEventListener(RELAY_JOIN_EVENT, onJoin);
-    window.addEventListener(RELAY_ACCEPT_EVENT, onAccept);
-    return () => {
-      window.removeEventListener(RELAY_JOIN_EVENT, onJoin);
-      window.removeEventListener(RELAY_ACCEPT_EVENT, onAccept);
-    };
-  }, [notify]);
-  const relay: RelayHandle = useMemo(
-    () => ({
-      status: relayStatus,
-      chat: relayChat,
-      inbox: relayInbox,
-      transfers: relayTransfers,
-      collab: collabMgr,
-      collabTick,
-      desk,
-      deskFrames,
-      deskRequest: async (to: string, mode: DeskMode) => {
-        await ipc.deskRequest(to, mode);
-      },
-      deskDismiss: () => dispatchDesk({ type: "dismiss" }),
-      hostStart: async (name, visibility, port) => {
-        setRelayStatus(await ipc.relayHostStart(name, visibility, port));
-      },
-      hostStop: async () => {
-        relayIntentional.current = true;
-        setRelayStatus(await ipc.relayHostStop());
-        setRelayChat([]);
-      },
-      regenerateCode: async () => {
-        setRelayStatus(await ipc.relayRegenerateCode());
-      },
-      connect: async (addr, code, name) => {
-        setRelayStatus(await ipc.relayConnect(addr, code, name));
-      },
-      disconnect: async () => {
-        relayIntentional.current = true;
-        setRelayStatus(await ipc.relayDisconnect());
-        setRelayChat([]);
-      },
-      sendChat: relaySendChat,
-      sendCommand: relaySendCommand,
-      dismissInbox: (id) =>
-        setRelayInbox((prev) => prev.filter((m) => m.id !== id)),
-      reportActiveChat: (peer) => {
-        activeChatRef.current = peer;
-        // Opening (or having open) a conversation reads it.
-        if (peer !== undefined) markSeen(peer);
-      },
-      unread,
-    }),
-    [
-      relayStatus,
-      relayChat,
-      relayInbox,
-      relayTransfers,
-      collabMgr,
-      collabTick,
-      desk,
-      deskFrames,
-      relaySendChat,
-      relaySendCommand,
-      markSeen,
-      unread,
-    ],
-  );
-
-  // "Stop sharing" on the request card in team chat.
-  useEffect(() => {
-    const onStop = () => {
-      void stopSharing(relay).catch((err) => notify(`Could not stop sharing: ${String(err)}`, "error"));
-    };
-    window.addEventListener(RELAY_STOP_EVENT, onStop);
-    return () => window.removeEventListener(RELAY_STOP_EVENT, onStop);
-  }, [relay, notify]);
-
   const openProjects = useMemo(
     () =>
       ws.openIds
@@ -3755,53 +2630,6 @@ export default function App() {
   );
   // Each open tab's own icon, found in its folders (projectIcon.ts).
   const projectIcons = useProjectIcons(openProjects, hibernated);
-  // "All workspaces": every running machine's projects and terminals
-  // (environments/allProjects.ts). Projects only other machines have are held
-  // here, never in `ws`: `ws` is this machine's saved workspace.
-  const allMode = useAllWorkspaces();
-  const allPlan = useAllWorkspacesPlan(allMode, ws.projects);
-  const [visitingActive, setVisitingActive] = useState<string | null>(null);
-  /** The machine this window runs on, named the way the strip names machines. */
-  const windowMachineName = isWorkspaceHost() ? (activeWorkspace()?.connection.workspaceName ?? "this workspace") : "This Mac";
-  // Choosing one of this machine's projects (a click, a digit, a link) leaves
-  // the visiting one.
-  useEffect(() => setVisitingActive(null), [ws.activeId]);
-  const shownActiveId =
-    allMode && visitingActive && allPlan.visiting.some((v) => v.id === visitingActive)
-      ? visitingActive
-      : ws.activeId;
-  const visitingTabs = useMemo(
-    () => (allMode ? allPlan.visiting.map(({ id, name, machines }) => ({ id, name, machines })) : []),
-    [allMode, allPlan],
-  );
-  /** Asleep here, but running on another machine: its live terminals show
-   *  instead of the wake screen, and its tab is not drawn frozen. */
-  const liveElsewhere = useMemo(
-    () =>
-      new Set(
-        allMode
-          ? openProjects.filter((p) => hibernated[p.id] && allPlan.joins.get(p.id)?.length).map((p) => p.id)
-          : [],
-      ),
-    [allMode, allPlan, openProjects, hibernated],
-  );
-  const chooseShownProject = useCallback(
-    (id: string) => {
-      if (isVisitingId(id)) {
-        // A project this Mac has: switch the window to this Mac and open it in full there.
-        const thisMacId = allPlan.visiting.find((v) => v.id === id)?.thisMacId;
-        if (thisMacId && isWorkspaceHost()) {
-          openOnThisMac(thisMacId).catch((error) => notify(String(error), "error"));
-          return;
-        }
-        setVisitingActive(id);
-        return;
-      }
-      setVisitingActive(null);
-      selectProject(id);
-    },
-    [selectProject, allPlan, notify],
-  );
   // The companion's reach: EVERY project, not just the open ones. That is the
   // whole point of it — "which repos have unpushed work" is a question about
   // the workspace, and answering only for the tabs that happen to be open
@@ -3879,12 +2707,6 @@ export default function App() {
     [],
   );
   const startCompanionRef = useRef(launchCompanion);
-  // Slack requests arrive from the hub on canopyide.dev for the signed-in
-  // account; with nothing linked this only checks every few minutes.
-  useEffect(() => startSlack(), []);
-  // An agent answering a companion request: back into its Slack thread, or a
-  // turn in the companion's panel.
-  useEffect(() => startCompanionReplies(), []);
   startCompanionRef.current = launchCompanion;
 
   const companionOn = useSyncExternalStore(
@@ -4015,7 +2837,7 @@ export default function App() {
           window.removeEventListener("canopy:start-session-result", done);
           resolve({
             started: false,
-            note: "Canopy didn't report the launch in time — check canopy_workspace_agents before starting it again.",
+            note: "ztide didn't report the launch in time — check canopy_workspace_agents before starting it again.",
           });
         }, 60000);
         window.addEventListener("canopy:start-session-result", done);
@@ -4046,7 +2868,7 @@ export default function App() {
         project: target?.name ?? projectId,
         dir,
         note: started
-          ? `${note} It runs as a Canopy task: watch it with canopy_workspace_agents, and it reports back to the user when it finishes.`
+          ? `${note} It runs as a ztide task: watch it with canopy_workspace_agents, and it reports back to the user when it finishes.`
           : note,
       };
     },
@@ -4054,35 +2876,6 @@ export default function App() {
   );
   const startSessionRef = useRef(startSession);
   startSessionRef.current = startSession;
-  // Live sessions this window opens to teammates hear joiners and turns.
-  useEffect(() => startLiveRooms(), []);
-  // Teammates' Teams messages for this window's agents, typed in once each
-  // agent finishes its turn (teamMessaging/agentInbox.ts).
-  useEffect(() => startAgentInbox(), []);
-  // Teams chat → agent: "Run as task" and "Send to agent" on a message
-  // (teamMessaging/chatHandoff.ts). Everything is read at click time.
-  useEffect(
-    () =>
-      setChatHandoff({
-        projects: () => wsRef.current.projects.map((p) => p.name),
-        agents: async () =>
-          (await ipc.ptyStats())
-            .filter((s) => s.agent_hint)
-            .map((s) => ({
-              ptyId: s.id,
-              name: s.name || s.title || `Terminal ${s.id}`,
-              cli: s.agent_hint?.bin,
-              project: wsRef.current.projects.find((p) =>
-                p.components.some((c) => s.cwd === c.path || s.cwd.startsWith(c.path + "/")),
-              )?.name,
-            })),
-        startTask: (project, prompt, label) =>
-          startSessionRef.current({ project, prompt, label }),
-        sendToAgent: async (ptyId, text, messageId) =>
-          ipc.forwardToAgent(ptyId, await ipc.instanceId(), messageId, text),
-      }),
-    [],
-  );
   // Session documents start "Continue in a new agent" through the same door
   // (sessionDoc/launcher.ts).
   useEffect(
@@ -4105,7 +2898,7 @@ export default function App() {
                 // Posted to the attention channel as well as shown, for the
                 // same reason an agent's question is: the companion may be
                 // asking about a project the user cannot see, and a chip that
-                // exists only while they are looking at Canopy is not a
+                // exists only while they are looking at ztide is not a
                 // question that was actually asked.
                 const attentionId = postAttention({
                   kind: "question",
@@ -4116,23 +2909,13 @@ export default function App() {
                     : `${companionName()} is asking`,
                   source: "agent",
                 });
-                // A Slack turn asks in its thread as well; the first answer,
-                // there or on the chip, is the answer and closes the other.
-                const slack = slackConfirm(p);
                 let settled = false;
                 const answer = (a: { accepted: boolean; note?: string }) => {
                   if (settled) return;
                   settled = true;
-                  slack?.cancel(a.accepted);
                   resolve(a);
                 };
                 setProposal({ ...p, attentionId, resolve: answer });
-                void slack?.answer.then((a) => {
-                  if (settled) return;
-                  resolveAttention(attentionId, a.accepted ? "answered" : "dismissed");
-                  setProposal((cur) => (cur?.resolve === answer ? null : cur));
-                  answer(a);
-                });
               }),
             openProject: async (name: string, why?: string | null) => {
               const target = wsRef.current.projects.find(
@@ -4185,6 +2968,14 @@ export default function App() {
       window.removeEventListener(AGENT_CLIS_CHANGED_EVENT, attempt);
     };
   }, [companionOn, companionProjects]);
+  // A model picked in Settings reaches the conversation already open, as one
+  // picked in the chat does, rather than waiting for the next launch.
+  const companionModel = useSyncExternalStore(
+    subscribeSettings,
+    () => getSettings().companionModel,
+    () => "",
+  );
+  useEffect(() => void selectCompanionModel(companionModel), [companionModel]);
   // Quitting must not leave an agent running and billing.
   useEffect(() => () => void stopCompanion(), []);
 
@@ -4240,7 +3031,7 @@ export default function App() {
           source: "agent",
           ...projectIdentity(p.cwd),
           // The terminal it is blocked in is the only place the answer can be
-          // typed. Without a pty stamp (codex, an agent outside a Canopy tab)
+          // typed. Without a pty stamp (codex, an agent outside a ztide tab)
           // the Agents panel is the nearest true answer.
           where:
             p.pty != null
@@ -4314,6 +3105,26 @@ export default function App() {
     [pendingCounts],
   );
 
+  // Waking goes with opening: a sleeping project picked from the list should
+  // come back to work, not stop at its wake screen.
+  const projectList = useMemo(
+    () => ({
+      projects: ws.projects,
+      openIds: ws.openIds,
+      activeId: ws.activeId,
+      hibernated,
+      icons: projectIcons,
+      pendingCount,
+      onOpen: (id: string) =>
+        void openProject(id).then(() => {
+          if (hibernated[id]) wakeProject(id);
+        }),
+      onEdit: editProject,
+      onNew: newProject,
+    }),
+    [ws.projects, ws.openIds, ws.activeId, hibernated, projectIcons, pendingCount, openProject, wakeProject, editProject, newProject],
+  );
+
   // Stable per-project handlers, so memo(ProjectView) isn't defeated by fresh
   // closures. Each reads the current project through wsRef at call time.
   const projectHandlers = useRef(
@@ -4324,7 +3135,6 @@ export default function App() {
         onRestored: () => void;
         onEdit: () => void;
         onShareContext: (on: boolean) => void;
-        onLinkProject: (env: string, id: string) => void;
         onSaveCustomTasks: (tasks: CustomMicroTask[]) => void;
         onSaveIntegrations: (state: ProjectIntegrationState) => Promise<void>;
         onPersistVibeTarget: (selection: VibeTargetSelection) => Promise<boolean>;
@@ -4347,10 +3157,6 @@ export default function App() {
         onShareContext: (on) => {
           const p = find();
           if (p) void saveProject({ ...p, shareContext: on });
-        },
-        onLinkProject: (env, other) => {
-          const p = find();
-          if (p) void saveProject(withLink(p, env, other));
         },
         onSaveCustomTasks: (tasks) => {
           const p = find();
@@ -4454,7 +3260,7 @@ export default function App() {
       <main className="workspace-load-failure">
         <h1>Your workspace was not replaced with an empty one</h1>
         <p>
-          Canopy could not safely read either the workspace or its last-known-good
+          ztide could not safely read either the workspace or its last-known-good
           backup. No workspace changes will be saved until loading succeeds.
         </p>
         <pre>{workspaceLoadError}</pre>
@@ -4468,20 +3274,11 @@ export default function App() {
 
   return (
     <div className={`app ${zen ? "zen" : ""}`}>
-      <RemoteFileViewer />
       {/* Focus mode: chrome slides away but stays reachable — hovering the top
           edge brings the project tabs and the tab strip back. */}
       {zen && <div className="zen-hotzone" />}
-      <DeskOverlay
-        desk={desk}
-        frames={deskFrames}
-        relay={relay}
-        onDismiss={() => dispatchDesk({ type: "dismiss" })}
-      />
-      <SharingBanner relay={relay} onStop={() => void stopSharing(relay).catch(() => {})} />
       {/* Transient zoom level, shown ~1s after Cmd +/-/0. */}
       {zoomPct !== null && <div className="zoom-indicator">{zoomPct}%</div>}
-      {cloudWorkspace && <WorkspaceHooksNotice />}
       {memPressure && (
         <div
           className={`mem-banner ${memPressure.level === 2 ? "critical" : "warning"}`}
@@ -4634,16 +3431,11 @@ export default function App() {
         ))}
         </div>
       )}
-      <ProjectWorkspaceProgress/>
-      <ShareTerminalHost/>
       <TitleBar
         projects={ws.projects}
         openProjects={openProjects}
-        activeId={shownActiveId}
-        visiting={visitingTabs}
-        liveElsewhere={liveElsewhere}
+        activeId={ws.activeId}
         pendingCount={pendingCount}
-        collabActive={collabTick >= 0 && (collab.current?.activeCount ?? 0) > 0}
         tabDragId={tabDrag.dragId}
         tabDragOffsetX={tabDrag.dragOffsetX}
         tabDragItemProps={tabDrag.itemProps}
@@ -4653,19 +3445,18 @@ export default function App() {
         notifUrgency={notifBadge.urgency}
         onOpenNotifications={openNotifications}
         onOpenProject={(id) => void openProject(id)}
-        onSelectProject={chooseShownProject}
+        onSelectProject={selectProject}
         onCloseProject={handleCloseProject}
         onHibernateProject={hibernateProject}
         onTogglePinProject={togglePinProject}
-        onHibernateWorkspace={hibernateWorkspace}
         onWakeProject={wakeProject}
         onEditProject={editProject}
-        onStopCollab={stopCollab}
         onNewProject={newProject}
         onManageProjects={openManager}
         projectIcons={projectIcons}
       />
 
+      <ProjectListContext.Provider value={projectList}>
       <div className="app-body">
         {openProjects.length === 0 && (
           <Welcome
@@ -4682,12 +3473,12 @@ export default function App() {
         {/* A project that is asleep and not being woken has no ProjectView at
             all — that is the saving. It's the frost, and a button. */}
         {openProjects
-          .filter((p) => showsWakeScreen(p.id) && !liveElsewhere.has(p.id))
+          .filter((p) => showsWakeScreen(p.id))
           .map((p) => (
             <div
               key={p.id}
               className="project-view"
-              style={{ display: p.id === shownActiveId ? "flex" : "none" }}
+              style={{ display: p.id === ws.activeId ? "flex" : "none" }}
             >
               <HibernationView
                 project={p}
@@ -4704,8 +3495,7 @@ export default function App() {
             <ProjectView
               key={p.id}
               project={p}
-              visible={p.id === shownActiveId}
-              allSessions={allMode ? (allPlan.joins.get(p.id) ?? NO_SESSIONS) : undefined}
+              visible={p.id === ws.activeId}
               restore={waking[p.id]?.snapshot ?? null}
               onRestoreStep={handlersFor(p.id).onRestoreStep}
               onRestored={handlersFor(p.id).onRestored}
@@ -4715,51 +3505,17 @@ export default function App() {
               hookPath={hookPath}
               terminalGovernor={terminalGovernor}
               onTerminalQuotaGroupsChange={onTerminalQuotaGroupsChange}
-              relay={relay}
               dismissedPending={dismissedPending}
               onDismissPending={dismissPending}
               onEdit={handlersFor(p.id).onEdit}
               onNotice={notify}
               onShareContext={handlersFor(p.id).onShareContext}
-              onLinkProject={handlersFor(p.id).onLinkProject}
               onSaveCustomTasks={handlersFor(p.id).onSaveCustomTasks}
               onSaveIntegrations={handlersFor(p.id).onSaveIntegrations}
               onPersistVibeTarget={handlersFor(p.id).onPersistVibeTarget}
               onPersistVibeSetup={handlersFor(p.id).onPersistVibeSetup}
             />
           ))}
-        {/* "All workspaces": a project asleep here but running elsewhere, and
-            projects only other machines have. Terminals only (AllWorkspacesView). */}
-        {openProjects
-          .filter((p) => liveElsewhere.has(p.id) && showsWakeScreen(p.id))
-          .map((p) => {
-            const sessions = allPlan.joins.get(p.id) ?? NO_SESSIONS;
-            return (
-              <AllWorkspacesView
-                key={`all:asleep:${p.id}`}
-                projectKey={`all:asleep:${p.id}`}
-                here={windowMachineName}
-                name={p.name}
-                machines={[...new Set(sessions.map((s) => s.machineName))]}
-                sessions={sessions}
-                visible={p.id === shownActiveId}
-                onWake={() => wakeProject(p.id)}
-              />
-            );
-          })}
-        {allMode &&
-          allPlan.visiting.map((v) => (
-            <AllWorkspacesView
-              key={v.id}
-              projectKey={v.id}
-              here={windowMachineName}
-              name={v.name}
-              machines={v.machines}
-              sessions={v.sessions}
-              visible={v.id === shownActiveId}
-            />
-          ))}
-
         {/* The frost, layered over the project area. Going to sleep it forms
             over the live workspace; waking, it stays put while the workspace
             rebuilds underneath and only then dissolves. */}
@@ -4774,7 +3530,7 @@ export default function App() {
         )}
         {Object.entries(waking).map(([id, w]) => {
           const project = ws.projects.find((p) => p.id === id);
-          if (!project || id !== shownActiveId) return null;
+          if (!project || id !== ws.activeId) return null;
           return (
             <div key={id} className="hib-layer">
               <HibernationView
@@ -4786,24 +3542,7 @@ export default function App() {
           );
         })}
       </div>
-
-      {!activeBuildMode && updateAvail && (
-        <UpdateToast
-          update={updateAvail}
-          progress={updateProgress}
-          onOpenDownloads={openDownloadsPage}
-          onInstall={installAndRestart}
-          onOpenReleaseNotes={() => openReleaseNotes(updateAvail.info)}
-          onDismiss={dismissUpdate}
-        />
-      )}
-      {!activeBuildMode && releaseNotes && !updateAvail && (
-        <ReleaseNotesToast
-          release={releaseNotes}
-          onOpen={() => openReleaseNotes(releaseNotes)}
-          onDismiss={dismissReleaseNotes}
-        />
-      )}
+      </ProjectListContext.Provider>
 
       {companionVisible && (
         <Companion
@@ -4911,7 +3650,7 @@ export default function App() {
         <Dialog
           variant="danger"
           title={`Delete project ${confirmDelete.name}?`}
-          body="Removes it from Canopy only — the folders on disk are untouched. If it is open, its terminals (and anything running in them) will be closed."
+          body="Removes it from ztide only — the folders on disk are untouched. If it is open, its terminals (and anything running in them) will be closed."
           dismissLabel="Cancel"
           onDismiss={() => setConfirmDelete(null)}
           actions={[
@@ -4926,8 +3665,6 @@ export default function App() {
           ]}
         />
       )}
-
-      <MeshJobInbox jobs={meshJobs} workspaces={ws.projects.map((p) => p.name)} checkoutsKey={ws.projects.flatMap((p) => p.components.map((c) => c.path)).join("\n")} onClone={cloneProject} />
 
       <PlanGateHost />
 
@@ -4946,7 +3683,6 @@ export default function App() {
       {dialog && (
         <ProjectDialog
           existing={dialog.mode === "edit" ? dialog.project : undefined}
-          initialCloneUrl={dialog.mode === "new" ? dialog.cloneUrl : undefined}
           onSave={saveProject}
           onCancel={() => setDialog(null)}
         />
@@ -4995,12 +3731,10 @@ export default function App() {
         />
       )}
       <Dictation notify={notify} />
-      <ShareDialogHost />
       {/* The brain's connection: probes at start, re-checks after a sign-in,
           and opens "Connect your brain" for the chip and every call to action. */}
       <BrainConnectHost />
       <SessionDocHost />
-      <LiveRoomsHost />
       {/* Last, and once: every `title` in the app is drawn by this one bubble
           instead of the webview's native grey box. */}
       <TooltipLayer />

@@ -11,10 +11,10 @@
 //
 // Authority is always read-only: AcpSession answers every
 // `session/request_permission` with reject_once (or cancels when the agent
-// offers no reject option), Canopy advertises no fs or terminal client
+// offers no reject option), ztide advertises no fs or terminal client
 // capabilities, and the runner's `--trust-all` style flag is only ever added for
 // workspace-write. An agent's own non-permissioned tools are outside what the
-// protocol lets Canopy gate; see the caveat in structuredRunners.ts.
+// protocol lets ztide gate; see the caveat in structuredRunners.ts.
 
 import * as ipc from "./ipc";
 import { AcpTransport } from "./acp/transport";

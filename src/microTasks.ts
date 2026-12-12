@@ -134,8 +134,8 @@ export function microTaskProtocol(): string {
     `what you understood the ask to be, and the url if the job produced one — plus title, icon ` +
     `and tags if you never named the task or would name it differently now. If you cannot ` +
     `finish, call it with status "blocked" and say what you need. If the canopy_job_done tool ` +
-    `is not available, print \`JOB DONE: <summary>\` as your final line instead. After Canopy ` +
-    `acknowledges, stop — one closing sentence at most; Canopy will close this terminal.`
+    `is not available, print \`JOB DONE: <summary>\` as your final line instead. After ztide ` +
+    `acknowledges, stop — one closing sentence at most; ztide will close this terminal.`
   );
 }
 
@@ -247,7 +247,7 @@ export function stepsDone(progress: string, steps: readonly TaskStep[]): string[
 const progressProtocol = (path: string, steps: readonly TaskStep[]): string => {
   const agentSteps = steps.filter((s) => s.owner !== "app");
   return (
-    `Report your progress as you go — the user is watching a progress rail in Canopy and it moves ` +
+    `Report your progress as you go — the user is watching a progress rail in ztide and it moves ` +
     `only when you say so. Before anything else, start it empty: \`mkdir -p\` the directory and run ` +
     `\`: > ${path}\`. Then, the moment you finish each of these, append its name on its own line ` +
     `(\`printf '<name>\\n' >> ${path}\`), in this order: ` +
@@ -337,7 +337,7 @@ export const raisePrTask: MicroTaskDef<RaisePrPayload> = {
           `and follow the repository's pull-request template, and open the PR with a title and body ` +
           `grounded in the actual diff and tests already evidenced; do not invent verification. ` +
           `Then call canopy_research_write with action "link" and the created PR ` +
-          `({ repo, number, url, state: "open" }). This link is mandatory: it is what lets Canopy ` +
+          `({ repo, number, url, state: "open" }). This link is mandatory: it is what lets ztide ` +
           `mark the research implemented after merge. Pass the PR URL to canopy_job_done.` +
           (query ? ` The user adds: "${query}".` : ""),
       );
@@ -382,7 +382,7 @@ function receiptBrief(branch: string, path: string): string {
   const r = latestReceiptFor({ branch, path });
   if (!r) return "";
   return (
-    ` Canopy re-ran this project's checks itself, outside your terminal, and recorded a ` +
+    ` ztide re-ran this project's checks itself, outside your terminal, and recorded a ` +
     `verification receipt. End the PR body with a "## Verification receipt" section listing ` +
     `these items as bullets, verbatim — do not reword, drop, or upgrade any of them: ` +
     `${receiptOneLine(r)}.`
@@ -858,7 +858,7 @@ export const syncMergeTask: MicroTaskDef<SyncMergePayload> = {
       : "";
     return oneLine(
       `The branch ${branch} in this checkout is behind ${p.base}, and the one-click merge in ` +
-        `Canopy could not do it alone. Bring ${p.base} in with a real merge — \`git fetch\` then ` +
+        `ztide could not do it alone. Bring ${p.base} in with a real merge — \`git fetch\` then ` +
         `\`git merge ${p.base}\` — onto ${branch} in this checkout. If a merge is already in ` +
         `progress here (MERGE_HEAD exists), continue that one rather than starting another. ` +
         overlap +

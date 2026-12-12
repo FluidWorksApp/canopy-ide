@@ -5,7 +5,7 @@
 //
 // `useDeviceHubAccess` plays the part of T3 Code's `useDeviceHubAccess` /
 // `refreshDeviceHubAccess` (apps/web/src/state/device.ts, MIT): T3 mints a
-// short-lived `wsTicket` over authenticated HTTP; Canopy mints it with a
+// short-lived `wsTicket` over authenticated HTTP; ztide mints it with a
 // Tauri command. Either way a stream that sees 401 (or a refused upgrade)
 // asks for a fresh ticket, which restarts its session.
 import { useCallback, useEffect, useRef, useState } from "react";

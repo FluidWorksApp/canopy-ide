@@ -128,7 +128,7 @@ fn build_vendored(link_mode: LinkMode, target: &str) {
         }
         Err(_) => fetch_ghostty(&out_dir),
     };
-    // Canopy patch: see `wasm_source`.
+    // ztide patch: see `wasm_source`.
     let ghostty_dir = if target.starts_with("wasm32") {
         wasm_source(&ghostty_dir, &out_dir)
     } else {
@@ -197,7 +197,7 @@ fn build_vendored(link_mode: LinkMode, target: &str) {
     run(build, "zig build");
 
     let lib_dir = install_prefix.join("lib");
-    // Canopy patch: ghostty's wasm32 build installs the archive but not the
+    // ztide patch: ghostty's wasm32 build installs the archive but not the
     // headers (they are only installed beside a native library). The headers
     // are plain C in the source tree; the Rust bindings are checked in, so
     // this only feeds the `include` metadata.
@@ -246,7 +246,7 @@ fn build_vendored(link_mode: LinkMode, target: &str) {
     emit_include_metadata(&[include_dir]);
 }
 
-/// Canopy patch: ghostty's freestanding logger sends `std.log` output to an
+/// ztide patch: ghostty's freestanding logger sends `std.log` output to an
 /// imported `env.log(ptr, len)`. A page has no module named `env`, and the
 /// import survives linking into Rust's wasm (it names its module), so the
 /// wasm build compiles a copy of the source whose import is a local no-op.
@@ -500,7 +500,7 @@ fn zig_target(target: &str) -> String {
         "aarch64-pc-windows-msvc" => "aarch64-windows-msvc",
         "aarch64-linux-android" => "aarch64-linux-android",
         "x86_64-linux-android" => "x86_64-linux-android",
-        // Canopy patch: the browser build. Ghostty's build emits the static
+        // ztide patch: the browser build. Ghostty's build emits the static
         // archive for wasm32-freestanding beside its standalone module.
         "wasm32-unknown-unknown" => "wasm32-freestanding",
         other => panic!("unsupported Rust target for vendored build: {other}"),

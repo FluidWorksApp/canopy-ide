@@ -34,7 +34,7 @@ export interface HandoffPacket {
   risks: string[];
   files: string[];
   latestReceipt?: { verdict: ReceiptVerdict; label: string };
-  /** The brain's advice on how to resume, plus what Canopy knows (the CLI's
+  /** The brain's advice on how to resume, plus what ztide knows (the CLI's
    *  own resume, when it has one). */
   howToResume: string;
   session: { id: string; agent: string; dir: string; branch?: string };

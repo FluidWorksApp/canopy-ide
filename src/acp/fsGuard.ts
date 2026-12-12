@@ -2,7 +2,7 @@ import type { StructuredRunnerAuthority } from "../structuredRunners";
 
 export type FsDecision =
   | { ok: true; path: string }
-  /** `blocked` means Canopy policy refused (the host is told); otherwise the
+  /** `blocked` means ztide policy refused (the host is told); otherwise the
    *  request itself was malformed or out of scope. */
   | { ok: false; message: string; blocked: boolean };
 

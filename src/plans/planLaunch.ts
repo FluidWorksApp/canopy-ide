@@ -1,7 +1,7 @@
 // Carrying a plan's id into the agent session that runs it.
 //
 // A plan is written before its agent exists. The link between the two used to
-// be guessed — the brief's `[Canopy plan <id>]` mark when the prompt reached
+// be guessed — the brief's `[ztide plan <id>]` mark when the prompt reached
 // the hook, else "the first turn in that folder within ten minutes" — and a
 // brief parked in a file, or two dispatches into one checkout, broke the guess.
 //

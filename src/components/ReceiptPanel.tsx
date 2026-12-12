@@ -144,7 +144,7 @@ function CommandsEditor({
   return (
     <div className="rc-commands">
       <label className="rc-label" htmlFor="rc-commands-input">
-        Check commands for this project — one per line. Leave empty to let Canopy detect them.
+        Check commands for this project — one per line. Leave empty to let ztide detect them.
       </label>
       <textarea
         id="rc-commands-input"

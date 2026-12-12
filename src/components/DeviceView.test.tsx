@@ -3,13 +3,8 @@ import { expect, it, vi } from "vitest";
 import type { DeviceAnnotation } from "../android";
 import DeviceView from "./DeviceView";
 
-const mocks = vi.hoisted(() => ({ placement: vi.fn() }));
-
 vi.mock("./AgentLaunchButton", () => ({
-  AgentLaunchButton: (props: { placement?: unknown }) => {
-    mocks.placement(props.placement);
-    return <button>Mock agent launch</button>;
-  },
+  AgentLaunchButton: () => <button>Mock agent launch</button>,
 }));
 vi.mock("../ipc", () => ({
   androidSdkStatus: async () => ({ sdk: false, missing: [] }),
@@ -41,8 +36,7 @@ const annotation: DeviceAnnotation = {
   comment: "Move this button",
 };
 
-it("passes placement through the device feedback launch boundary", () => {
-  const placement = { project: { id: "p1", name: "Canopy", components: [] } };
+it("offers to send the device feedback to an agent", () => {
   render(
     <DeviceView
       serial="emulator-5554"
@@ -52,13 +46,11 @@ it("passes placement through the device feedback launch boundary", () => {
       onPatch={vi.fn()}
       agentTargets={[]}
       installed={{ opencode: true }}
-      placement={placement}
       onSendToAgent={vi.fn()}
       onStartNew={vi.fn(async () => true)}
-      projects={[{ label: "Canopy", path: "/repo" }]}
+      projects={[{ label: "ztide", path: "/repo" }]}
     />,
   );
 
   expect(screen.getByRole("button", { name: "Mock agent launch" })).toBeInTheDocument();
-  expect(mocks.placement).toHaveBeenCalledWith(placement);
 });

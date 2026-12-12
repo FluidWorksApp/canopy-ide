@@ -1,7 +1,7 @@
 // The "Tasks ▸" row every right-click menu carries, and the grouping every
 // other task list follows. One shape everywhere: write a new task about what
 // you clicked, run one on the spot without saving it, then the tasks
-// themselves — the ones you wrote under "Custom tasks", the ones Canopy ships
+// themselves — the ones you wrote under "Custom tasks", the ones ztide ships
 // under "Built-in tasks". Surfaces don't know about micro-tasks; they take a
 // ready-made MenuItem from ProjectView, which owns the launcher.
 import type { MenuItem } from "./components/ContextMenu";
@@ -20,7 +20,7 @@ export interface TaskChoice {
 }
 
 /** The two groups, in the order every surface shows them: what you wrote
- *  first, what Canopy ships second. */
+ *  first, what ztide ships second. */
 export interface TaskGroups {
   custom: TaskChoice[];
   builtIn: TaskChoice[];

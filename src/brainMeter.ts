@@ -28,7 +28,7 @@ export interface BrainCallRecord {
   /** The directory the call ran in (the project it was about); "" or absent
    *  for calls about no project. */
   cwd?: string;
-  /** The project that directory belongs to, as Canopy named it when the call
+  /** The project that directory belongs to, as ztide named it when the call
    *  was made. */
   project?: { id: string; name: string };
 }
@@ -117,7 +117,7 @@ export function recordBrainCall(record: BrainCallRecord, now: number = Date.now(
 const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
 
 /** Whether a call's directory is inside `repo`: the checkout itself, a folder
- *  in it, or one of its Canopy worktrees (`<repo>-wt-<name>`). */
+ *  in it, or one of its ztide worktrees (`<repo>-wt-<name>`). */
 export function callUnder(cwd: string | undefined, repo: string): boolean {
   if (!cwd) return false;
   const c = norm(cwd);

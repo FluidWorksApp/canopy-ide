@@ -3,7 +3,7 @@ import type {
   StructuredRunnerAuthority,
 } from "../structuredRunners";
 
-/** Everything Canopy needs to launch one ACP agent. Data, not code: a new
+/** Everything ztide needs to launch one ACP agent. Data, not code: a new
  *  provider is a new row, never a new branch. */
 export interface AcpProviderSpec {
   id: string;
@@ -19,10 +19,10 @@ export interface AcpProviderSpec {
   env?: readonly (readonly [string, string])[];
   /** Where the person signs in when `initialize` reports authMethods. */
   authHint?: string;
-  /** Flags, when the CLI has them. Absent = Canopy cannot choose that. */
+  /** Flags, when the CLI has them. Absent = ztide cannot choose that. */
   modelArg?: string;
   agentArg?: string;
-  /** Value for `agentArg`, e.g. the agent profile that carries Canopy's hooks. */
+  /** Value for `agentArg`, e.g. the agent profile that carries ztide's hooks. */
   agentProfile?: string;
   /** Passed ONLY for workspace-write authority; the agent then never asks. */
   trustAllArg?: string;
@@ -139,8 +139,8 @@ export const USER_ACP_VERIFICATION: StructuredRunner["verification"] = {
     workspaceSandbox: false,
   },
   caveats: [
-    "Configured by the user; Canopy has not verified this CLI's ACP support.",
-    "ACP has no system-prompt field; Canopy prepends the brief to the first turn.",
+    "Configured by the user; ztide has not verified this CLI's ACP support.",
+    "ACP has no system-prompt field; ztide prepends the brief to the first turn.",
   ],
 };
 

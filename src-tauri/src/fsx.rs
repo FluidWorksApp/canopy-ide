@@ -447,7 +447,7 @@ pub(crate) fn touches_git_state(path: &str) -> bool {
     };
     // A linked worktree's HEAD and index live at
     // `<main>/.git/worktrees/<name>/HEAD`; strip that middle so the same match
-    // covers worktrees, which is most of Canopy's usage.
+    // covers worktrees, which is most of ztide's usage.
     let rest = rest
         .strip_prefix("worktrees/")
         .and_then(|r| r.split_once('/'))
@@ -737,7 +737,7 @@ pub async fn workspace_add(
     // A linked worktree keeps no state of its own: its `.git` is a file, and
     // HEAD, the index and every ref live in the main checkout's `.git`, outside
     // this root. Without a second watch there, a branch switch or a commit made
-    // in a worktree — which is how Canopy is normally used — would be invisible
+    // in a worktree — which is how ztide is normally used — would be invisible
     // to the watcher, and the panels would be back to polling for it.
     if let Some(git_dir) = crate::git::common_dir(&canonical) {
         if !git_dir.starts_with(&canonical) {
@@ -1201,7 +1201,7 @@ fn store_load_from(path: &Path) -> Result<String, String> {
         match std::fs::read_to_string(candidate) {
             Ok(body) if workspace_body_valid(&body) => Ok(Some(body)),
             Ok(_) => Err(format!(
-                "{} is not a valid Canopy workspace",
+                "{} is not a valid ztide workspace",
                 candidate.display()
             )),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -1235,7 +1235,7 @@ fn store_save_to(path: &Path, data: &str) -> Result<(), String> {
     use std::io::Write;
 
     if !workspace_body_valid(data) {
-        return Err("refusing to persist an invalid Canopy workspace".into());
+        return Err("refusing to persist an invalid ztide workspace".into());
     }
     let parent = path
         .parent()
@@ -1385,7 +1385,7 @@ const SKIP_DIRS: &[&str] = &[
     ".idea",
 ];
 
-/// Canopy's own directory inside a project — screenshots a micro-task was
+/// ztide's own directory inside a project — screenshots a micro-task was
 /// briefed with, the briefs themselves. Projects gitignore it, and they are
 /// right to: it is generated. But it is generated *by the user's own actions in
 /// this app*, so it is the one ignored tree that has to stay findable, and it
@@ -1451,7 +1451,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, limit: usize) {
     walk_plain(&dir.join(CANOPY_DIR), out, limit, 0);
 }
 
-/// Everything under `dir`, ignore files disregarded. Only Canopy's own
+/// Everything under `dir`, ignore files disregarded. Only ztide's own
 /// directory is walked this way.
 fn walk_plain(dir: &Path, out: &mut Vec<PathBuf>, limit: usize, depth: usize) {
     if out.len() >= limit || depth > MAX_DEPTH {
@@ -1872,7 +1872,7 @@ pub async fn fs_open_link_folder(path: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let mut cmd = {
         let mut c = std::process::Command::new("open");
-        // A folder with an extension may be a bundle (`Canopy.app`), which
+        // A folder with an extension may be a bundle (`ztide.app`), which
         // `open` would launch: show it in its folder instead.
         if folder.extension().is_some() {
             c.arg("-R");
@@ -2471,7 +2471,7 @@ mod tests {
         write(&root.join("secret.txt"), "shhh");
         write(&root.join("node_modules/pkg/index.js"), "dep");
         write(&root.join(".git/config"), "[core]");
-        // Canopy's own: a screenshot a micro-task was briefed with. Ignored by
+        // ztide's own: a screenshot a micro-task was briefed with. Ignored by
         // the project, and findable anyway — the user made it from in here.
         write(&root.join(".canopy/spot/brief-1700.md"), "the brief");
 

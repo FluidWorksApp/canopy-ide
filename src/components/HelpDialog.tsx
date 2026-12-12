@@ -1,6 +1,5 @@
-// Help: what Canopy is, how the agent features work, and every shortcut.
+// Help: what ztide is, how the agent features work, and every shortcut.
 // Static on purpose — this must render instantly and work offline.
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { format, helpRows } from "../shortcuts";
 import { describeTrigger } from "../dictationTrigger";
 import { formatHotkey, getSettings, modKeyLabel } from "../settings";
@@ -29,22 +28,11 @@ export function HelpDialog({ onClose, onReplayIntro }: HelpDialogProps) {
         }
       : row,
   );
-  const link = (url: string, label: string) => (
-    <a
-      href="#"
-      onClick={(e) => {
-        e.preventDefault();
-        void openUrl(url);
-      }}
-    >
-      {label}
-    </a>
-  );
   return (
     <div className="confirm-backdrop" onMouseDown={onClose}>
       <div className="confirm help-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <div className="side-panel-head">
-          <span>Canopy Help</span>
+          <span>ztide Help</span>
         </div>
         <div className="help-body">
           <div className="set-head">Getting started</div>
@@ -72,7 +60,7 @@ export function HelpDialog({ onClose, onReplayIntro }: HelpDialogProps) {
 
           <div className="set-head">Agents</div>
           <p>
-            Canopy detects agent CLIs (Claude Code, Codex, Antigravity, Aider,
+            ztide detects agent CLIs (Claude Code, Codex, Antigravity, Aider,
             OpenCode, oh-my-pi, Amp) running in its terminals. With hooks set
             up (automatic at launch; buttons in the Agents panel → ?), agent
             questions and permission prompts surface as cards you can answer
@@ -103,24 +91,6 @@ export function HelpDialog({ onClose, onReplayIntro }: HelpDialogProps) {
             </tbody>
           </table>
 
-          <div className="set-head">Support &amp; about</div>
-          <p>
-            <Button variant="accent"
-              onClick={() => void openUrl("mailto:Sam@CauseConnect.ai")}>
-              Contact support
-            </Button>
-          </p>
-          <p>
-            {link("https://canopyide.dev", "canopyide.dev")} ·{" "}
-            {link("https://github.com/FluidWorksApp/canopy-ide", "GitHub")} ·{" "}
-            {link(
-              "https://github.com/FluidWorksApp/canopy-ide/issues/new",
-              "Report an issue",
-            )}{" "}
-            ·{" "}
-            {link("https://canopyide.dev/privacy", "Privacy")} ·{" "}
-            {link("https://canopyide.dev/terms", "Terms")}
-          </p>
         </div>
         <div className="confirm-actions">
           <Button variant="accent" onClick={onClose}>

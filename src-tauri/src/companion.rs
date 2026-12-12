@@ -157,7 +157,7 @@ pub async fn companion_spawn(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // Quitting Canopy must not leave an agent running and billing.
+        // Quitting ztide must not leave an agent running and billing.
         .kill_on_drop(true);
     cmd.no_console_window();
 
@@ -165,9 +165,9 @@ pub async fn companion_spawn(
     // for every terminal it spawns.
     //
     // Without it the child merely inherits whatever CANOPY_CTX_PORT happened to
-    // be in the app's own environment — and a dev build launched from a Canopy
+    // be in the app's own environment — and a dev build launched from a ztide
     // terminal inherits the *installed* app's port. The companion then held a
-    // perfectly good MCP connection to a different, older Canopy: its tools
+    // perfectly good MCP connection to a different, older ztide: its tools
     // answered, its new ops came back "unknown ui op", and every project it
     // asked about belonged to the other instance. Silent, and invisible from
     // inside the session, because nothing about it looks like a wrong address.
@@ -181,7 +181,7 @@ pub async fn companion_spawn(
     // Native CLI updaters off while the user's auto-update setting is off.
     cmd.envs(crate::cli_update::native_update_env());
     cmd.env("CANOPY", "1");
-    // An inherited stable socket (an app started from another Canopy's
+    // An inherited stable socket (an app started from another ztide's
     // terminal) would win over the port below in canopy-hook and send this
     // child's token to the other instance.
     cmd.env_remove("CANOPY_CTX_SOCKET");
@@ -190,7 +190,7 @@ pub async fn companion_spawn(
         // companion launches from the frontend's first mount — a race the
         // companion sometimes lost. Losing it meant spawning with no
         // CANOPY_CTX_PORT at all, so every canopy_* call answered "this
-        // session isn't running inside a Canopy terminal" until the app was
+        // session isn't running inside a ztide terminal" until the app was
         // restarted (a running companion is never respawned). Wait for the
         // port instead: it arrives within milliseconds of setup, and a bounded
         // wait keeps a bridge that genuinely failed to bind from wedging the
@@ -245,7 +245,7 @@ pub async fn companion_spawn(
         format!(
             "could not start `{command}`: {e}{}",
             if resolved == command {
-                " — Canopy could not find it on this machine's PATH. Install it, or set its \
+                " — ztide could not find it on this machine's PATH. Install it, or set its \
                      path in Settings → Agents."
             } else {
                 ""
@@ -307,7 +307,7 @@ pub async fn companion_spawn(
             while let Ok(Some((bytes, truncated))) = capped_line(&mut reader, STDERR_KEEP).await {
                 let mut text = String::from_utf8_lossy(&bytes).trim_end().to_string();
                 if truncated {
-                    text.push_str("\n[Canopy: companion stderr line truncated]");
+                    text.push_str("\n[ztide: companion stderr line truncated]");
                 }
                 kept = kept.saturating_add(text.len());
                 if kept > STDERR_KEEP {

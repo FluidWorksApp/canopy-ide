@@ -11,19 +11,16 @@
 //
 //   canopy://terminal?pty=12&path=/Users/me/src/api   the agent's terminal
 //   canopy://panel?name=tasks&path=/Users/me/src/api  a side panel
-//   canopy://chat?peer=ab12                           a teammate's conversation
 //   canopy://file?path=/Users/me/src/api/main.rs&line=40
 //   canopy://note?note=0007-tier-donations&id=p1      one scratchpad note
 //   canopy://research?research=0008-index-staleness&id=p1
 //   canopy://task?run=8b2d…&id=p1                      one completed task
 //   canopy://pr?number=1341&path=/Users/me/src/api    a pull request's tab
 //   canopy://project?id=p1                            the project itself
-//   canopy://link?url=https%3A%2F%2Fcanopyide.dev%2Facme%2Fapi
-//                                                     a readable Canopy link
 //   canopy://app                                      nothing in particular
 //
 // The note target is the one composed *outside* the app: a reminder's launchd
-// job holds it in a plist and hands it to a Canopy that may not be running yet
+// job holds it in a plist and hands it to a ztide that may not be running yet
 // (remind.rs, cli.rs). That is the case the scheme shape was always for, and
 // it is why the parser has to be as forgiving about where the string came from
 // as it is strict about what the string says.
@@ -40,7 +37,6 @@
 // lands somewhere honest instead of failing silently.
 
 import type { SideTab } from "./components/ProjectView/helpers";
-import { parseReadableLink } from "./readableLinkParse";
 
 const SIDE_TABS: readonly SideTab[] = [
   "files",
@@ -52,7 +48,6 @@ const SIDE_TABS: readonly SideTab[] = [
   "tasks",
   "research",
   "agents",
-  "team",
   "tools",
   "outcomes",
 ];
@@ -71,18 +66,6 @@ export type DeepLink =
   | ({ kind: "project" } & ProjectHint)
   | ({ kind: "terminal"; ptyId: number } & ProjectHint)
   | ({ kind: "panel"; panel: SideTab } & ProjectHint)
-  /** `peer: null` is the team-wide conversation, not a DM. */
-  | ({
-      kind: "chat";
-      peer: string | null;
-      /** An account team conversation rather than a relay one: the team, the
-       *  account (user id) that received it, and a label for its tab. */
-      team?: string;
-      account?: string;
-      name?: string;
-      /** A message to bring into view (from a readable message link). */
-      message?: string;
-    } & ProjectHint)
   | ({ kind: "file"; path: string; line?: number } & ProjectHint)
   /** A scratchpad note, by store id (`nnnn-slug`). */
   | ({ kind: "note"; noteId: string } & ProjectHint)
@@ -96,11 +79,7 @@ export type DeepLink =
    *  same string `openPr` keys tabs on — and `url` is the escape hatch: a PR
    *  that has merged or closed since the notification went out has no native
    *  tab any more, and the browser is the only true answer left. */
-  | ({ kind: "pr"; number: number; url?: string; repo?: string } & ProjectHint)
-  /** A readable Canopy link (readableLinks.ts), in canonical https form. It
-   *  names a workspace, shared session or team message that only the control
-   *  plane can resolve, so it is followed asynchronously and never by guessing. */
-  | ({ kind: "link"; url: string } & ProjectHint);
+  | ({ kind: "pr"; number: number; url?: string; repo?: string } & ProjectHint);
 
 export const DEEP_LINK_SCHEME = "canopy:";
 
@@ -112,14 +91,6 @@ export function formatDeepLink(link: DeepLink): string {
   if (hint.path) q.set("path", hint.path);
   if (link.kind === "terminal") q.set("pty", String(link.ptyId));
   if (link.kind === "panel") q.set("name", link.panel);
-  if (link.kind === "chat" && link.peer !== null) q.set("peer", link.peer);
-  if (link.kind === "chat" && link.team && link.account) {
-    q.set("team", link.team);
-    q.set("account", link.account);
-    if (link.name) q.set("label", link.name);
-    if (link.message) q.set("message", link.message);
-  }
-  if (link.kind === "link") q.set("url", link.url);
   if (link.kind === "file" && link.line != null) q.set("line", String(link.line));
   // `note`, not `id` — `id` is already the project hint on every kind, and a
   // link that spelled the note with it would be a link that can never carry
@@ -144,9 +115,6 @@ export function formatDeepLink(link: DeepLink): string {
  *  that is missing what its kind needs — a malformed link is dropped rather
  *  than half-followed, and the caller falls back to raising the window. */
 export function parseDeepLink(raw: string): DeepLink | null {
-  // A readable link pasted or opened as-is is as good as its canopy:// form.
-  const readable = parseReadableLink(raw);
-  if (readable) return { kind: "link", url: readable.url };
   let url: URL;
   try {
     url = new URL(raw);
@@ -182,24 +150,6 @@ export function parseDeepLink(raw: string): DeepLink | null {
       const name = p.get("name") as SideTab | null;
       if (!name || !SIDE_TABS.includes(name)) return null;
       return { kind: "panel", panel: name, ...hint };
-    }
-    case "chat": {
-      const team = p.get("team");
-      const account = p.get("account");
-      const name = p.get("label");
-      const message = p.get("message");
-      return {
-        kind: "chat",
-        peer: p.get("peer"),
-        ...(team && account
-          ? { team, account, ...(name ? { name } : {}), ...(message ? { message } : {}) }
-          : {}),
-        ...hint,
-      };
-    }
-    case "link": {
-      const target = parseReadableLink(p.get("url") ?? "");
-      return target ? { kind: "link", url: target.url } : null;
     }
     case "note": {
       const noteId = p.get("note");
@@ -256,17 +206,6 @@ export function parseDeepLink(raw: string): DeepLink | null {
 export type DeepLinkAction =
   | { do: "tab"; tabId: string }
   | { do: "panel"; panel: SideTab; note?: string }
-  | { do: "chat"; peer: string | null; name: string }
-  | {
-      do: "account-chat";
-      conversation: {
-        teamId: string;
-        userId: string;
-        peer: string | null;
-        name: string;
-        focusMessage?: string;
-      };
-    }
   | { do: "file"; path: string; line?: number }
   | { do: "note"; noteId: string }
   | { do: "research"; researchId: string }
@@ -284,9 +223,6 @@ export interface FollowContext {
   terminals: { id: string; ptyId: number | null; attachId?: number }[];
   /** Ptys of micro-task runs with no tab in this window — they live in Tasks. */
   detachedPtys: number[];
-  /** Relay members currently connected. A member is keyless until it has
-   *  identified itself, and a keyless one can never be a link's peer. */
-  members: { key: string | null; name: string }[];
 }
 
 export function followLink(
@@ -294,10 +230,6 @@ export function followLink(
   ctx: FollowContext,
 ): DeepLinkAction {
   switch (link.kind) {
-    // Resolved by the app against the account before any project is involved
-    // (App.tsx); nothing in a project can follow it.
-    case "link":
-      return { do: "nothing" };
     case "panel":
       // Outcomes is a row in the status bar's usage popover now, not a panel.
       if (link.panel === "outcomes") return { do: "nothing" };
@@ -323,31 +255,6 @@ export function followLink(
         panel: "agents",
         note: "That terminal has closed — here's what ran in it.",
       };
-    }
-    case "chat": {
-      const peer = link.peer;
-      if (link.team && link.account)
-        return {
-          do: "account-chat",
-          conversation: {
-            teamId: link.team,
-            userId: link.account,
-            peer,
-            name: link.name || (peer === null ? "Team" : "Direct message"),
-            ...(link.message ? { focusMessage: link.message } : {}),
-          },
-        };
-      if (peer === null) return { do: "chat", peer, name: "Team" };
-      const name = ctx.members.find((m) => m.key === peer)?.name;
-      // A DM with someone who has since disconnected has no conversation to
-      // open — the Team panel still holds the transcript.
-      if (!name)
-        return {
-          do: "panel",
-          panel: "team",
-          note: "They've left the relay — the conversation is in Team.",
-        };
-      return { do: "chat", peer, name };
     }
     case "file":
       return { do: "file", path: link.path, line: link.line };

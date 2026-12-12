@@ -1,6 +1,6 @@
 // One place attention arrives.
 //
-// Canopy grew an attention mechanism per surface: a single-slot toast that the
+// ztide grew an attention mechanism per surface: a single-slot toast that the
 // next caller overwrote, native banners gated on `document.hasFocus()` at eight
 // call sites with hand-written titles, per-panel rail badges with their own
 // notion of urgent, and project-tab counts derived separately again. Each one
@@ -58,7 +58,7 @@ export type AttentionSource =
  *  per-panel counts each deciding independently.
  *
  *  high    blocks someone or something. Never fades, always counted, reaches
- *          the OS when Canopy is not focused.
+ *          the OS when ztide is not focused.
  *  normal  worth interrupting for, but nothing is waiting on you.
  *  low     an FYI. Fades, never reaches the OS on its own.  */
 export type Urgency = "low" | "normal" | "high";
@@ -240,10 +240,10 @@ export function shouldReachOS(item: AttentionItem, focused: boolean): boolean {
   // belongs in the list — it is a thing that happened — but posting it again
   // would be two banners for one event. Today the only such thing is a note
   // reminder that launchd fired (src-tauri/src/remind.rs), which is delivered
-  // whether or not Canopy is even running.
+  // whether or not ztide is even running.
   if (item.osHandled) return false;
   // Team-message producers already suppress the conversation the user is
-  // reading. A posted team notice is unread even when another Canopy surface
+  // reading. A posted team notice is unread even when another ztide surface
   // has focus, so it must still reach the system notification centre.
   if (focused && item.source !== "team") return false;
   if (ashMayInterrupt(ashStateFor(item))) return true;
@@ -281,15 +281,15 @@ export function createOsBridge(stored: readonly AttentionItem[]) {
   };
 }
 
-/** The native banner's title. Was hand-written per call site — `"Canopy — Team"`,
- *  `"Canopy — Task"` — which is how they drifted. */
+/** The native banner's title. Was hand-written per call site — `"ztide — Team"`,
+ *  `"ztide — Task"` — which is how they drifted. */
 const SOURCE_TITLE: Record<AttentionSource, string> = {
-  app: "Canopy",
-  team: "Canopy — Team",
-  task: "Canopy — Task",
-  agent: "Canopy — Agent",
-  project: "Canopy — Project",
-  reminder: "Canopy — Reminder",
+  app: "ztide",
+  team: "ztide — Team",
+  task: "ztide — Task",
+  agent: "ztide — Agent",
+  project: "ztide — Project",
+  reminder: "ztide — Reminder",
 };
 
 /** Title and body for the OS, project named where there is one. A banner read
@@ -298,7 +298,7 @@ const SOURCE_TITLE: Record<AttentionSource, string> = {
  *  guess at.
  *
  *  The glyph prefix was two hand-written call sites on `main`
- *  (`Canopy — Task ${ashGlyph(...)}`). Deriving it here instead means every
+ *  (`ztide — Task ${ashGlyph(...)}`). Deriving it here instead means every
  *  banner wears the face, including the ones those two sites never covered —
  *  a teammate's message, a file transfer, an agent's question — rather than
  *  the glyph being something each new caller has to remember. Through the

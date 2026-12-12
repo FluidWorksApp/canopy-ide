@@ -22,6 +22,7 @@
 import {
   AGENT_CLIS,
   agentModelSwitchFor,
+  structuredRunnerFor,
   legacyRunnerFor,
   type AgentCli,
 } from "./projects";
@@ -179,11 +180,16 @@ export function tierNote(cliId: string): string {
 }
 
 /** A stored companion model is valid only for CLIs whose verified launch
- * contract accepts one of Canopy's inline choices. Picker-based CLIs such as
+ * contract accepts one of ztide's inline choices. Picker-based CLIs such as
  * Codex own their account-specific catalogue, so passing a stale value like
  * Claude's `default` would override the CLI with a model that does not exist. */
 export function companionModelForCli(cliId: string, stored: string): string {
   const model = stored.trim();
+  // An ACP adapter lists its account's models itself and ignores one it does
+  // not offer (AcpSession.setConfig), so there is no fixed list to check. Not
+  // so for an agent that takes the model on argv, where a stale one is fatal.
+  const runner = structuredRunnerFor(cliId);
+  if (tierFor(cliId) === "structured" && runner?.tier === "acp" && runner.acp?.adapter) return model;
   const sw = agentModelSwitchFor(cliId);
   if (!model || sw?.kind !== "inline") return "";
   return sw.choices.some((choice) => choice.id === model) ? model : "";
@@ -198,7 +204,7 @@ export function companionModelForCli(cliId: string, stored: string): string {
  *    2. the brain (brain.ts) — their chosen CLI, so someone who never opened
  *       this screen gets the one they already use — else whatever is installed
  *
- *  Deliberately NOT ranked by whether Canopy has a verified runner for the CLI.
+ *  Deliberately NOT ranked by whether ztide has a verified runner for the CLI.
  *  A tier is a statement about which flags were checked against which binary —
  *  it says nothing about which agent the user would rather talk to, and using
  *  it to reorder this list would quietly overrule a choice they made. A CLI

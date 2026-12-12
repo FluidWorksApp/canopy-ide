@@ -1,5 +1,5 @@
 // First-run setup. Five full-window steps, each one real setup rather than a
-// tour: meet Canopy, connect the agent that powers it (BrainConnect.tsx),
+// tour: meet ztide, connect the agent that powers it (BrainConnect.tsx),
 // pick how you work / your keys / the look, see what the OS has allowed, and
 // open a project.
 //
@@ -111,7 +111,7 @@ function HooksLine() {
   if (!cli || ready !== cli) return null;
   return (
     <p className="ob-hint">
-      <span className="ob-state is-ok">Canopy's hooks and tools are set up in {conn.label ?? "your agent"}</span>
+      <span className="ob-state is-ok">ztide's hooks and tools are set up in {conn.label ?? "your agent"}</span>
     </p>
   );
 }
@@ -153,7 +153,7 @@ export function Onboarding({ onClose, onCreateProject }: OnboardingProps) {
       className="ob-flow"
       role="dialog"
       aria-modal="true"
-      aria-label="Welcome to Canopy"
+      aria-label="Welcome to ztide"
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.defaultPrevented) return;
         // A button, link or text field keeps its own Enter.
@@ -188,7 +188,7 @@ export function Onboarding({ onClose, onCreateProject }: OnboardingProps) {
         {step === 0 && (
           <>
             <Ash state="idle" size={132} />
-            <h1>Welcome to Canopy</h1>
+            <h1>Welcome to ztide</h1>
             <p className="ob-lead">
               Two minutes to connect your agent, pick your keys and open a project. Change any of it later in
               Settings.
@@ -199,7 +199,7 @@ export function Onboarding({ onClose, onCreateProject }: OnboardingProps) {
         {step === 1 && (
           <>
             <h1 className="ob-h">Connect your agent</h1>
-            <p className="ob-lead">Canopy runs on an agent you already use. Summaries, titles and PR text come from it.</p>
+            <p className="ob-lead">ztide runs on an agent you already use. Summaries, titles and PR text come from it.</p>
             <div className="ob-panel">
               <BrainConnectPanel hideModels onTerminalOpened={() => setPaused(true)} />
             </div>
@@ -258,7 +258,7 @@ export function Onboarding({ onClose, onCreateProject }: OnboardingProps) {
         {step === 3 && (
           <>
             <h1 className="ob-h">Permissions</h1>
-            <p className="ob-lead">What Canopy and your agents can use on this computer, as it stands now.</p>
+            <p className="ob-lead">What ztide and your agents can use on this computer, as it stands now.</p>
             <OnboardingPermissions />
           </>
         )}

@@ -1,7 +1,7 @@
 // Managed package installation for Build mode.
 //
 // Build mode denies the agent a shell on purpose, so "add stripe" cannot be
-// the agent running a command — it is the agent *asking*, and Canopy deciding.
+// the agent running a command — it is the agent *asking*, and ztide deciding.
 // That inversion is the whole safety story here, and it only holds if the
 // request can never become a command it wasn't:
 //

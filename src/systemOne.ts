@@ -3,9 +3,9 @@
 // also serve. A System One model writes no text. It is handed some state and a
 // few typed questions and answers each with a choice, a yes/no probability or a
 // score, in one forward pass, so it is cheap enough to sit in front of every
-// event Canopy sees (a prompt, a reply, a PR) and decide what it is.
+// event ztide sees (a prompt, a reply, a PR) and decide what it is.
 //
-// Canopy talks to the wire, not to a model, so the model behind it is a swap.
+// ztide talks to the wire, not to a model, so the model behind it is a swap.
 // The model is Laya, served by llama.cpp, downloaded after install and run by the
 // Rust side (src-tauri/src/system_one.rs) on a private port behind a key, so the
 // webview never holds the address: it asks the backend (`system_one_decide`).
@@ -160,7 +160,7 @@ export function yes(a: Answer | undefined, min = 0.6): boolean | null {
   return null;
 }
 
-// ---- the events Canopy classifies --------------------------------------------
+// ---- the events ztide classifies --------------------------------------------
 
 export type PromptKind = "request" | "question" | "approval" | "chatter";
 export const NEW_REQUEST = "new_request";

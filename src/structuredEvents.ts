@@ -129,7 +129,7 @@ export class StructuredEventParser {
   private sawDelta = false;
   private host: StructuredRunnerHost;
   private dialect: StructuredDialect;
-  /** Codex reports the thread id it minted; Canopy never gets to choose one. */
+  /** Codex reports the thread id it minted; ztide never gets to choose one. */
   private onThread: ((threadId: string) => void) | undefined;
   /** Claude reports a file-checkpoint id per prompt (turn rollback). A side
    *  channel rather than an event kind: no host renders it. */
@@ -349,7 +349,7 @@ export class StructuredEventParser {
         }
         return;
       // Tool results come back on a `user` line. Only one of them is read: a
-      // refusal for want of permission is the one outcome Canopy has to act on
+      // refusal for want of permission is the one outcome ztide has to act on
       // itself, because the session it spawned cannot.
       case "user":
         // The prompt itself, echoed back by `--replay-user-messages`: its

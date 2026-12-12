@@ -295,7 +295,7 @@ describe("the one-shot launch lifecycle", () => {
     );
 
     await transport.send("first");
-    // Canopy's own sessionId is not a codex thread id and never can be — codex
+    // ztide's own sessionId is not a codex thread id and never can be — codex
     // mints its own and reports it here. This is the only place it is learnable.
     expect(io.spawned[0].opts.args).not.toContain("resume");
     for (const line of CODEX_TURN) io.emit({ kind: "line", text: line });

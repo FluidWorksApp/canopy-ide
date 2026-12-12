@@ -472,7 +472,7 @@ pub struct BranchHolder {
     pub branch: String,
     pub path: String,
     pub name: String,
-    /// Under `.claude/worktrees` — a workspace Canopy made for an agent, not
+    /// Under `.claude/worktrees` — a workspace ztide made for an agent, not
     /// something the user set up by hand.
     pub agent: bool,
     pub is_main: bool,
@@ -874,7 +874,7 @@ fn remote_unreachable_for(err: &str, pr: Option<u32>) -> CheckoutOutcome {
         || l.contains("wants credentials")
         || l.contains("authentication failed")
     {
-        "Canopy couldn't reach GitHub with the sign-in it has.".to_string()
+        "ztide couldn't reach GitHub with the sign-in it has.".to_string()
     } else if l.contains("no git remotes found") || l.contains("does not appear to be a git repo") {
         "This project has no remote to fetch from.".to_string()
     } else if l.contains("couldn't find remote ref")
@@ -887,7 +887,7 @@ fn remote_unreachable_for(err: &str, pr: Option<u32>) -> CheckoutOutcome {
             None => "GitHub doesn't have a copy of those changes to fetch. A private fork you can't read is the usual reason.".into(),
         }
     } else {
-        "Canopy couldn't reach GitHub just now.".to_string()
+        "ztide couldn't reach GitHub just now.".to_string()
     };
     CheckoutOutcome::RemoteUnreachable { summary, detail }
 }
@@ -1660,7 +1660,7 @@ pub async fn git_diff(
         if let Ok(o) = run_patch_capped(&mut c, MAX_DIFF_BYTES, true) {
             if !o.patch.trim().is_empty() {
                 return Ok(if o.truncated {
-                    format!("{}\n[Canopy: diff truncated after 2 MiB]\n", o.patch)
+                    format!("{}\n[ztide: diff truncated after 2 MiB]\n", o.patch)
                 } else {
                     o.patch
                 });
@@ -1668,7 +1668,7 @@ pub async fn git_diff(
         }
     }
     Ok(if out.truncated {
-        format!("{}\n[Canopy: diff truncated after 2 MiB]\n", out.patch)
+        format!("{}\n[ztide: diff truncated after 2 MiB]\n", out.patch)
     } else {
         out.patch
     })
@@ -1930,7 +1930,7 @@ pub(crate) fn gh_pr_refs(top: &Path, limit: u32) -> Result<Vec<(u64, String, Str
 }
 
 /// `gh` with no repo context, for calls that name their target with `--repo
-/// OWNER/NAME`. Crash reports use this: they go to Canopy's own tracker and
+/// OWNER/NAME`. Crash reports use this: they go to ztide's own tracker and
 /// must not inherit whatever repo the user happens to have open.
 pub(crate) fn gh_anywhere() -> Command {
     let mut cmd = Command::new(gh_bin());
@@ -2333,117 +2333,6 @@ pub async fn git_rev_count(
         .trim()
         .parse()
         .map_err(|_| "git returned an unexpected count".to_string())
-}
-
-/// What the sender needs to build a repo card for a file or directory: its
-/// checkout's toplevel, the path relative to it, HEAD's full id, the origin
-/// URL ("" when there is none — repo cards are refused then) and whether the
-/// file differs from HEAD (the shared lines may then not match the commit).
-#[derive(Serialize)]
-pub struct ShareContext {
-    pub root: String,
-    pub rel: String,
-    pub head: String,
-    pub origin: String,
-    pub dirty: bool,
-}
-
-#[tauri::command]
-pub async fn git_share_context(
-    state: State<'_, WorkspaceManager>,
-    path: String,
-) -> Result<ShareContext, String> {
-    let target = check_scope(&state, Path::new(&path))?;
-    let dir = if target.is_dir() {
-        target.clone()
-    } else {
-        target
-            .parent()
-            .map(Path::to_path_buf)
-            .ok_or("invalid path")?
-    };
-    let top = PathBuf::from(run(git(&dir).args(["rev-parse", "--show-toplevel"]))?.trim());
-    let top = check_scope(&state, &top)?;
-    let rel = target
-        .strip_prefix(&top)
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default();
-    let head = full_sha(Some(run(git(&top).args(["rev-parse", "HEAD"]))?.trim()));
-    let origin = run(git(&top).args(["remote", "get-url", "origin"]))
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default();
-    let dirty = !rel.is_empty()
-        && !run(git(&top).args(["status", "--porcelain", "--", &rel]))
-            .unwrap_or_default()
-            .trim()
-            .is_empty();
-    Ok(ShareContext {
-        root: top.to_string_lossy().into_owned(),
-        rel,
-        head,
-        origin,
-        dirty,
-    })
-}
-
-/// One saved project component's checkout, as an incoming mesh job matches it.
-#[derive(Serialize)]
-pub struct ProjectCheckout {
-    pub dir: String,
-    pub root: String,
-    pub rel: String,
-    pub origin: String,
-    pub main: bool,
-}
-
-/// The checkout of every component of every saved project — open, closed or
-/// hibernating — so a teammate's job finds its repository's project without
-/// the user opening it first. `git_share_context` can't: it is scoped to open
-/// projects. The paths come from the saved workspace, never from the caller.
-/// A component that is not a checkout with an origin is left out.
-#[tauri::command]
-pub async fn git_project_checkouts() -> Result<Vec<ProjectCheckout>, String> {
-    let store: Value =
-        serde_json::from_str(&crate::fsx::store_load().await?).map_err(|e| e.to_string())?;
-    let dirs: Vec<String> = store["projects"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|p| p["components"].as_array().cloned().unwrap_or_default())
-        .filter_map(|c| c["path"].as_str().map(str::to_owned))
-        .collect();
-    Ok(dirs
-        .into_iter()
-        .filter_map(|dir| project_checkout(&dir))
-        .collect())
-}
-
-fn project_checkout(dir: &str) -> Option<ProjectCheckout> {
-    let path = Path::new(dir);
-    if !path.is_dir() {
-        return None;
-    }
-    let read = |args: &[&str]| run(git(path).args(args)).ok().map(|s| s.trim().to_string());
-    let origin = read(&["remote", "get-url", "origin"]).filter(|o| !o.is_empty())?;
-    let root = read(&["rev-parse", "--show-toplevel"])?;
-    let rel = read(&["rev-parse", "--show-prefix"])?
-        .trim_end_matches('/')
-        .to_string();
-    // A linked worktree's git dir lives under the main checkout's common dir.
-    let main = match (
-        read(&["rev-parse", "--path-format=absolute", "--git-dir"]),
-        read(&["rev-parse", "--path-format=absolute", "--git-common-dir"]),
-    ) {
-        (Some(own), Some(common)) => own == common,
-        _ => true,
-    };
-    Some(ProjectCheckout {
-        dir: dir.to_owned(),
-        root,
-        rel,
-        origin,
-        main,
-    })
 }
 
 /// Check out a PR's head here. Ordinary branch switching wearing gh's coat, so
@@ -6067,47 +5956,6 @@ mod tests {
     }
 
     #[test]
-    fn project_checkout_reads_unborn_subfolders_and_worktrees() {
-        let dir = std::env::temp_dir().join(format!(
-            "canopy-project-checkout-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        std::fs::remove_dir_all(&dir).ok();
-        let repo = dir.join("repo");
-        std::fs::create_dir_all(repo.join("web")).unwrap();
-        let g = |args: &[&str]| {
-            run(git(&repo)
-                .args([
-                    "-c",
-                    "user.name=t",
-                    "-c",
-                    "user.email=t@t",
-                    "-c",
-                    "commit.gpgsign=false",
-                ])
-                .args(args))
-            .unwrap()
-        };
-        g(&["init", "-q"]);
-        // No origin: nothing to match. With one, an unborn repo still counts.
-        assert!(project_checkout(repo.to_str().unwrap()).is_none());
-        g(&["remote", "add", "origin", "git@github.com:acme/mono.git"]);
-        let web = project_checkout(repo.join("web").to_str().unwrap()).unwrap();
-        assert_eq!(
-            (web.rel.as_str(), web.origin.as_str(), web.main),
-            ("web", "git@github.com:acme/mono.git", true)
-        );
-        g(&["commit", "-q", "--allow-empty", "-m", "one"]);
-        let wt = dir.join("wt");
-        g(&["worktree", "add", "-q", "-b", "side", wt.to_str().unwrap()]);
-        let linked = project_checkout(wt.to_str().unwrap()).unwrap();
-        assert_eq!((linked.rel.as_str(), linked.main), ("", false));
-        assert!(project_checkout(dir.join("gone").to_str().unwrap()).is_none());
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
     fn show_at_reads_one_blob_and_revalidates_its_inputs() {
         let dir = std::env::temp_dir().join(format!(
             "canopy-show-at-{}-{:?}",
@@ -6980,7 +6828,7 @@ index 333..444 100644
                 "To get started with GitHub CLI, please run: gh auth login",
                 None
             ),
-            "Canopy couldn't reach GitHub with the sign-in it has."
+            "ztide couldn't reach GitHub with the sign-in it has."
         );
         assert_eq!(
             body("no git remotes found", None),

@@ -1,4 +1,4 @@
-// The language servers Canopy knows how to run, and the pure decisions around
+// The language servers ztide knows how to run, and the pure decisions around
 // them: which spec covers a file, which directory the server should call its
 // root, and what to tell an agent when the binary isn't installed.
 //
@@ -12,7 +12,7 @@ export interface ServerSpec {
   extensions: string[];
   command: string;
   args: string[];
-  /** Files marking the directory this server wants as its root. Canopy passes
+  /** Files marking the directory this server wants as its root. ztide passes
    *  the component root; a Cargo workspace usually sits deeper (src-tauri/),
    *  and rust-analyzer given a root with no Cargo.toml analyses nothing. */
   rootMarkers?: string[];
@@ -33,7 +33,7 @@ export const SERVERS: ServerSpec[] = [
     extensions: ["ts", "tsx", "js", "jsx", "mjs", "cjs", "mts", "cts"],
     command: "typescript-language-server",
     args: ["--stdio"],
-    // A Canopy project can be a folder of independent JS/TS packages. Starting
+    // A ztide project can be a folder of independent JS/TS packages. Starting
     // at the outer folder makes typescript-language-server miss the TypeScript
     // installation pinned by the package that actually owns the file. Resolve
     // to the nearest package/config so launch selection and project discovery
@@ -49,7 +49,7 @@ export const SERVERS: ServerSpec[] = [
     args: [],
     rootMarkers: ["Cargo.toml"],
     // Without this rust-analyzer only publishes what `cargo check` printed,
-    // and cargo check runs on didSave — which Canopy's agent tools never send.
+    // and cargo check runs on didSave — which ztide's agent tools never send.
     // The experimental set is its own analysis, which is the live answer the
     // editor already shows.
     initializationOptions: { diagnostics: { experimental: { enable: true } } },
@@ -71,7 +71,7 @@ export function specForPath(path: string): ServerSpec | undefined {
   return SERVERS.find((s) => s.extensions.includes(ext));
 }
 
-/** Every language Canopy can answer for, for the message an agent reads when
+/** Every language ztide can answer for, for the message an agent reads when
  *  it asked about a file none of them cover. */
 export const SUPPORTED_LANGUAGES = "TypeScript/JavaScript, Rust and Python";
 
@@ -79,7 +79,7 @@ const dirOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
 
 /** The directory this server should treat as its workspace: the nearest
  *  ancestor of the file holding one of the spec's markers, never above the
- *  project root Canopy passed. Falls back to that root. */
+ *  project root ztide passed. Falls back to that root. */
 export async function resolveServerRoot(
   filePath: string,
   root: string,
@@ -142,7 +142,7 @@ export async function resolveNativeTsc(
  *  A project carrying its own `tsserver.js` keeps typescript-language-server
  *  driving that tsserver, so anything pinning its own toolchain is analysed
  *  exactly as it was. TypeScript 7 is the native port and ships no tsserver at
- *  all — there the compiler binary *is* an LSP server, so Canopy talks to it
+ *  all — there the compiler binary *is* an LSP server, so ztide talks to it
  *  directly and skips the wrapper entirely. With neither we still hand the
  *  wrapper an undefined path and let it find a tsserver of its own, which is
  *  what happened before any of this existed. */

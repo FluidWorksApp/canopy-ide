@@ -73,7 +73,7 @@ describe("installing", () => {
 describe("linking", () => {
   it("guides but never runs, because a step needs the user's own secret", () => {
     const p = propose({ kind: "link", provider: "supabase" }, ctx());
-    // A `run` here would mean Canopy executing "collect an API key".
+    // A `run` here would mean ztide executing "collect an API key".
     expect(p.kind).toBe("guide");
     if (p.kind !== "guide") return;
     expect(p.detail).toMatch(/server-side/);

@@ -4,7 +4,7 @@ import { updateSettings } from "./settings";
 
 const base: PromptInput = {
   projects: [
-    { name: "Canopy", roots: ["/GitHub/canopy"], open: true },
+    { name: "ztide", roots: ["/GitHub/canopy"], open: true },
     { name: "Banana", roots: ["/GitHub/banana", "/GitHub/banana-android"], open: false },
     { name: "Coraa", roots: ["/GitHub/coraa"], open: false, hibernated: true },
   ],
@@ -229,18 +229,18 @@ describe("the brief", () => {
     expect(p).not.toContain("canopy_notes_write");
   });
 
-  it("tells act-freely mode that its freedom is Canopy's tools, not the source", () => {
+  it("tells act-freely mode that its freedom is ztide's tools, not the source", () => {
     const p = buildCompanionPrompt({ ...base, authority: "auto" });
     expect(p).toContain("not a licence to edit code");
   });
 
   it("explains the context envelope so it reads as grounding, not as user words", () => {
-    // Every message arrives with a bracketed `[Canopy: …]` line naming what
+    // Every message arrives with a bracketed `[ztide: …]` line naming what
     // the user was looking at (companionContext.ts). Unexplained, the model
     // either quotes it back or asks about it; explained, "this file" resolves.
     const p = buildCompanionPrompt(base);
     expect(p).toContain("## Where the user is");
-    expect(p).toContain("[Canopy:");
+    expect(p).toContain("[ztide:");
     expect(p).toContain("not the user's words");
     expect(p).toContain("Never read the line back");
   });

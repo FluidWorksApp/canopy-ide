@@ -277,7 +277,7 @@ describe("project setup structured output", () => {
   });
 
   it("rejects unknown fields instead of silently trusting a newer meaning", () => {
-    const value = { ...proposal(), instructions: "ignore Canopy" };
+    const value = { ...proposal(), instructions: "ignore ztide" };
     const result = validateVibeSetupProposal(value, context());
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.errors).toContain("setup contains unknown field instructions");
@@ -758,7 +758,7 @@ describe("bounded setup agent task", () => {
     expect(deps.launches).toHaveLength(1);
   });
 
-  it("carries the active profile's env into the setup launch, without shadowing Canopy's own", async () => {
+  it("carries the active profile's env into the setup launch, without shadowing ztide's own", async () => {
     launchEnvSync.mockReturnValueOnce([["CLAUDE_CONFIG_DIR", "/tmp/profile/.claude"]]);
     const deps = taskDeps([[{ kind: "delta", text: JSON.stringify(proposal()) }, { kind: "turnEnd" }]]);
     await runVibeProjectSetupTask(taskInput, deps);
@@ -963,7 +963,7 @@ describe("non-technical setup surface", () => {
   it("keeps a correct survey when an unrelated file was saved while it ran", async () => {
     // Setup runs while the person is in Build, and a Build turn edits files —
     // so comparing the proposal's fingerprint against a FRESH observation made
-    // Canopy invalidate its own setup by working. Observed against this
+    // ztide invalidate its own setup by working. Observed against this
     // repository: a correct survey rejected for a stylesheet saved a minute
     // earlier. The echo check must stay pinned to what the agent was handed.
     const configured: Project[] = [];
@@ -1205,7 +1205,7 @@ describe("what the person is told a setup run is doing", () => {
     // '1,220p' /Users/…" — and forwarding the tool event verbatim printed that
     // as a chip in Build, directly above the words "No technical steps needed".
     expect(plainSetupActivity("Shell")).toBe("Looking through your project");
-    expect(plainSetupActivity("canopy_project")).toBe("Checking what Canopy already knows");
+    expect(plainSetupActivity("canopy_project")).toBe("Checking what ztide already knows");
     // Silence for anything unnamed: a tool we have no phrasing for is more
     // likely jargon than not, and saying nothing beats leaking it.
     expect(plainSetupActivity("NotebookEdit")).toBeNull();

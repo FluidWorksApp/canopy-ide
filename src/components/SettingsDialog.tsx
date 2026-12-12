@@ -54,10 +54,7 @@ import { Mascot } from "./Mascot";
 import { Button, Checkbox, Field, Row, Segmented, Select, Stepper, Switch, TextInput } from "./ui";
 import { ghosttyFailure } from "../terminalEngine";
 import { EngineBenchmark } from "./EngineBenchmark";
-import { notOnServerYet, serverFeatureError } from "../accountErrors";
-import { peekTeamIdentity, subscribeTeamIdentity, teamIdentity, type TeamIdentity } from "../teamIdentity";
 
-import { CANOPY_LINK } from "../internetLink";
 import "./receipts.css";
 import { drawWave } from "../waveStyles";
 import { useEscape, useEscapeLayer } from "../useEscape";
@@ -66,13 +63,11 @@ import { settingAnchor, type SettingHit } from "./settingsIndex";
 import { SettingsNavContext } from "./settingsNav";
 import { TRACKERS, setTrackerKey, trackerKey } from "../trackers";
 import * as ipc from "../ipc";
-import { TailscaleStatus } from "./TailscaleStatus";
 import { AcpProviderPicker } from "./AcpProviderPicker";
 import { partitionBuiltins } from "../agentCliVisibility";
 import { registerConnectorIcon } from "../acp/connectorIcons";
 import { AcpAgentToggle } from "./AcpAgentToggle";
 import { joinArgv, splitArgv } from "../acp/providers";
-import { SlackSettings } from "./SlackSettings";
 import { VaultSettings } from "./VaultSettings";
 import { clearAllPreviewProfiles, previewBrowserState, subscribePreviewHost, usesDownloadedChromium } from "../previewHost";
 import { availableMonoFonts, fontLabel, fontStack } from "../fonts";
@@ -80,8 +75,7 @@ import {
   AgentIcon,
   CheckIcon,
   ChevronIcon,
-  CopyIcon,
-  RestartIcon,
+  
   TrackerIcon,
 } from "./icons";
 import {
@@ -93,7 +87,6 @@ import {
   BUILTIN_AGENT_CLIS,
   checkInstalledClis,
   CLI_INSTALLS_CHANGED_EVENT,
-  currentPlatform,
   customCliIssue,
   namesArguments,
   newCustomCliId,
@@ -109,8 +102,6 @@ import {
 import { FleetReadinessPanel } from "./FleetReadinessPanel";
 import { AgentMemorySettings } from "./AgentMemorySettings";
 import { useKeepTerminalsRunning } from "./KeepTerminalsRunning";
-import {OrganizationSettings} from "./OrganizationSettings";
-import { AccountSettings } from "./AccountSettings";
 import {
   loginCommand,
   supportsProfiles,
@@ -143,8 +134,6 @@ import {
 } from "../sessionNameThemes";
 
 export type SettingsTab =
-  | "account"
-  | "teams"
   | "appearance"
   | "agents"
   | "brain"
@@ -158,7 +147,6 @@ export type SettingsTab =
   | "dictation"
   | "integrations"
   | "browser"
-  | "remote"
   | "vault"
   | "privacy"
   | "rules";
@@ -181,8 +169,6 @@ interface SettingsDialogProps {
  *  half turns that face into a companion that runs a CLI, which is a question
  *  about agents rather than about colours. */
 const TABS: { id: SettingsTab; label: string; group: string }[] = [
-  { id: "account", label: "Accounts", group: "Your account" },
-  { id: "teams", label: "Teams", group: "Your account" },
   { id: "appearance", label: "Appearance", group: "Look & feel" },
   { id: "editor", label: "Editor", group: "Look & feel" },
   { id: "terminal", label: "Terminal", group: "Look & feel" },
@@ -197,7 +183,6 @@ const TABS: { id: SettingsTab; label: string; group: string }[] = [
   { id: "clipboard", label: "Clipboard", group: "Input & tools" },
   { id: "integrations", label: "Integrations", group: "Access" },
   { id: "browser", label: "Browser & Vault", group: "Access" },
-  { id: "remote", label: "Remote access", group: "Access" },
   { id: "privacy", label: "Privacy", group: "Access" },
 ];
 
@@ -446,9 +431,13 @@ function CompanionSettings({
                         {m.label} — {m.hint}
                       </option>
                     ))}
+                    {/* Picked in the chat, from the agent's own longer list. */}
+                    {s.companionModel && !models.choices.some((m) => m.id === s.companionModel) && (
+                      <option value={s.companionModel}>{s.companionModel}</option>
+                    )}
                   </Select>
                 ) : (
-                  // A CLI whose catalogue is per-account has no list Canopy can
+                  // A CLI whose catalogue is per-account has no list ztide can
                   // be right about (see agentModels.ts), so it is not offered one.
                   <span className="set-item-desc">{chosen ? "Chosen by the agent" : "—"}</span>
                 )}
@@ -483,7 +472,6 @@ function CompanionSettings({
           </>
         )}
       </Item>
-      {s.companionEnabled && <SlackSettings companion={name} />}
     </>
   );
 }
@@ -522,7 +510,7 @@ function Item({
  *
  * Monaco's bundled grammars leave real holes — C++ registers .c/.h and nothing
  * else, there is no JSON grammar at all, and .astro/.svelte/.vue/.toml are
- * unknown — so Canopy ships a table pointing each gap at the closest grammar
+ * unknown — so ztide ships a table pointing each gap at the closest grammar
  * that does exist. This screen shows that table rather than hiding it: every
  * shipped row is re-pointable, and anything missing is one row away.
  */
@@ -659,7 +647,7 @@ function FileAssociations({
  * Point a registry entry at the binary this machine actually has.
  *
  * The case this exists for: an enterprise build of Claude Code installed as
- * `acme-claude`. Canopy probed the stock name, found nothing, and offered to
+ * `acme-claude`. ztide probed the stock name, found nothing, and offered to
  * install a public copy the user couldn't authenticate — forever, because
  * nothing they did could make a `claude` appear.
  *
@@ -683,7 +671,7 @@ function AgentBinaries({
   const [rejected, setRejected] = useState<Record<string, boolean>>({});
   /** CLIs added by hand from the list this session. */
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
-  /** Sign-in state per CLI in the default account, where Canopy can read it. */
+  /** Sign-in state per CLI in the default account, where ztide can read it. */
   const [logins, setLogins] = useState<Record<string, ipc.AccountStatus>>({});
   useEffect(() => {
     let stale = false;
@@ -730,7 +718,7 @@ function AgentBinaries({
     const next = { ...value };
     // An empty box, or the vendor's own name typed back in, is not an override
     // — storing it would pin the entry to a name that may change in a later
-    // release of Canopy.
+    // release of ztide.
     if (typed && typed !== def.bin) next[def.id] = typed;
     else delete next[def.id];
     setDrafts((d) => ({ ...d, [def.id]: typed }));
@@ -768,7 +756,7 @@ function AgentBinaries({
               <span>{def.name}</span>
               {state && logins[def.id] && (() => {
                 const login = cliLoginText(logins[def.id], def.name);
-                // "—" is Canopy saying it cannot read this CLI's login; say nothing.
+                // "—" is ztide saying it cannot read this CLI's login; say nothing.
                 if (login.text === "—") return null;
                 return (
                   <span
@@ -922,7 +910,7 @@ function AgentFleetReadout({
 /**
  * Account profiles: more than one login per CLI.
  *
- * Canopy never sees a token — signing in happens in a terminal, in the CLI's
+ * ztide never sees a token — signing in happens in a terminal, in the CLI's
  * own browser flow, against the profile's config dir. Hence no "paste your
  * key" field here. Only CLIs with a config-home variable can hold one.
  */
@@ -1150,7 +1138,7 @@ export function AgentAccounts({
 }
 
 /**
- * Add an agent CLI Canopy ships no entry for.
+ * Add an agent CLI ztide ships no entry for.
  *
  * The four fields are the whole of what only the user can tell us: what to run,
  * what to call it, and the two argument shapes worth knowing. Everything a
@@ -1299,7 +1287,7 @@ function CustomClis({
                 placeholder="ACP args, e.g. --acp (blank = not ACP)"
                 spellCheck={false}
                 aria-label={`ACP arguments for ${c.name || "this CLI"}`}
-                title="Arguments that put this CLI in Agent Client Protocol mode. Set, Canopy drives it as a first-class ACP agent."
+                title="Arguments that put this CLI in Agent Client Protocol mode. Set, ztide drives it as a first-class ACP agent."
                 value={acpText[i] ?? (c.acp ? joinArgv(c.acp.args) : "")}
                 onChange={(e) => setAcpText((t) => ({ ...t, [i]: e.target.value }))}
                 onBlur={(e) => {
@@ -1615,8 +1603,6 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
             ))}
           </nav>
           <div className="settings-content">
-            {tab === "account" && <Item name="Accounts" desc="Your balance and workspace usage."><AccountSettings onTeams={()=>setTab("teams")} onWorkspaces={()=>{onClose();window.dispatchEvent(new Event("canopy:open-workspaces"));}} /></Item>}
-            {tab === "teams" && <OrganizationSettings />}
             {tab === "rules" && (
               <Item name="Rules" desc="Team rules and which CLIs enforce them.">
                 <RulesSettings
@@ -1821,7 +1807,7 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
                 </Item>
                 <Item
                   name="Other CLIs"
-                  desc="Add agents Canopy doesn't list."
+                  desc="Add agents ztide doesn't list."
                 >
                   <CustomClis
                     value={s.customClis}
@@ -1833,7 +1819,7 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
                 </Item>
                 <Item
                   name="Tools available"
-                  desc="What agents can do through Canopy. Off hides it."
+                  desc="What agents can do through ztide. Off hides it."
                 >
                   <div className="tool-groups">
                     <div className="tool-bulk">
@@ -2067,7 +2053,7 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
                 </Item>
                 <Item
                   name="Claude Code editor link"
-                  desc="Let Claude Code use Canopy as its IDE."
+                  desc="Let Claude Code use ztide as its IDE."
                 >
                   <Checkbox
                     checked={s.claudeIdeIntegration}
@@ -2085,11 +2071,11 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
 
             {tab === "brain" && (
               <>
-                {/* First, because everything smart in Canopy runs on it. The
+                {/* First, because everything smart in ztide runs on it. The
                     same panel as the first-run step and the chip's dialog. */}
                 <Item
                   name="Brain"
-                  desc="The CLI that powers Canopy's smart features."
+                  desc="The CLI that powers ztide's smart features."
                 >
                   <BrainConnectPanel onTerminalOpened={onClose} />
                 </Item>
@@ -2200,7 +2186,7 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
                     hint={
                       s.budgetPauseAtLimit
                         ? "Stops the current step. Raise the budget to continue."
-                        : "Canopy only warns. The agent keeps going."
+                        : "ztide only warns. The agent keeps going."
                     }
                   />
                 </Item>
@@ -2372,43 +2358,6 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
                     }
                   />
                 </Item>
-                <Item
-                  name="Team messages"
-                  desc="Notify on teammate messages."
-                >
-                  <Checkbox
-                    checked={s.teamMessageNotifications}
-                    onChange={(v) => patch({ teamMessageNotifications: v })}
-                    label="Notify me about team messages"
-                  />
-                  <Checkbox
-                    checked={s.teamMessagePreviews}
-                    disabled={!s.teamMessageNotifications}
-                    onChange={(v) => patch({ teamMessagePreviews: v })}
-                    label="Show message previews"
-                    hint={
-                      s.teamMessagePreviews
-                        ? "Shows the first line of each message."
-                        : "Shows only who wrote."
-                    }
-                  />
-                  <Checkbox
-                    checked={s.teamMentionNotifications}
-                    onChange={(v) => patch({ teamMentionNotifications: v })}
-                    label="Always notify me when I'm mentioned"
-                    hint="Overrides muted chats. @channel doesn't count."
-                  />
-                  <Checkbox
-                    checked={s.teamReadReceipts}
-                    onChange={(v) => patch({ teamReadReceipts: v })}
-                    label="Send and show read receipts"
-                    hint={
-                      s.teamReadReceipts
-                        ? "You and teammates see when messages are read."
-                        : "Read status stays hidden."
-                    }
-                  />
-                </Item>
               </>
             )}
 
@@ -2515,7 +2464,7 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
                 <Item
                   name="Engine"
                   tag="Beta"
-                  desc="Ghostty is Canopy's own terminal. New terminals only."
+                  desc="Ghostty is ztide's own terminal. New terminals only."
                 >
                   <Segmented<"ghostty" | "xterm">
                     aria-label="Terminal engine"
@@ -2599,20 +2548,9 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
 
             {tab === "dictation" && dictationOk && <DictationSettings />}
 
-            {tab === "remote" && <RemoteSettings runInTerminal={runInTerminal} />}
 
             {tab === "privacy" && (
               <>
-                <Item
-                  name="Crash reporting"
-                  desc="Send crash details anonymously."
-                >
-                  <Checkbox
-                    checked={s.crashReporting}
-                    onChange={(v) => patch({ crashReporting: v })}
-                    label="Offer to send anonymous crash reports"
-                  />
-                </Item>
                 <Item
                   name="Files outside projects"
                   desc="Open them from terminal links."
@@ -2829,564 +2767,6 @@ const langName = (code: string) => LANG_NAMES[code] ?? code;
  *  armed, the next non-modifier keydown (with its modifiers) becomes the
  *  binding. Escape cancels; the physical `code` is stored so it survives
  *  non-US layouts. */
-/** Copy to the clipboard, with a hidden-textarea fallback for webviews where
- *  the async clipboard API is unavailable. */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    try {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand("copy");
-      document.body.removeChild(ta);
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-}
-
-/** An on/off switch. */
-/** A click-to-copy pill: shows the value and a copy/✓ icon. */
-function Copyable({
-  text,
-  display,
-  big,
-}: {
-  text: string;
-  display?: React.ReactNode;
-  big?: boolean;
-}) {
-  const [copied, setCopied] = useState(false);
-  const onClick = () => {
-    void copyText(text).then((ok) => {
-      if (!ok) return;
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    });
-  };
-  return (
-    <button
-      type="button"
-      className="copyable"
-      onClick={onClick}
-      title="Click to copy"
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 8,
-        cursor: "pointer",
-        border: "1px solid var(--line, #2a2f3a)",
-        background: "var(--raised, #1f2335)",
-        color: "inherit",
-        borderRadius: 6,
-        padding: big ? "4px 12px" : "4px 10px",
-        font: "inherit",
-        maxWidth: "100%",
-      }}
-    >
-      <code
-        style={{
-          fontSize: big ? 17 : 13,
-          letterSpacing: big ? 3 : 0,
-          background: "transparent",
-          padding: 0,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
-      >
-        {display ?? text}
-      </code>
-      <span
-        style={{
-          display: "inline-flex",
-          opacity: copied ? 1 : 0.55,
-          color: copied ? "var(--accent, #7aa2f7)" : "inherit",
-        }}
-      >
-        {copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
-      </span>
-    </button>
-  );
-}
-
-/** Canopy Remote — turn on the embedded control-panel server, show the PIN and
- *  the connect URL. Off by default; see src-tauri/src/portal.rs. */
-/** Public-link tunnel providers, with the per-OS install command (same model as
- *  the prerequisite installers) and whether they need an account token. */
-const TUNNELS: {
-  id: string;
-  name: string;
-  bin: string;
-  needsToken: boolean;
-  blurb: string;
-  tokenHelp?: string;
-  note?: string;
-  /** Whether the public URL stays the same across sessions. Quick tunnels
-   *  (Cloudflare) and a bare ngrok agent hand out a fresh random name every run;
-   *  Tailscale Funnel's name is tied to the machine, so it persists. */
-  fixed: boolean;
-  install: Record<"macos" | "windows" | "linux", string>;
-}[] = [
-  {
-    id: "cloudflare",
-    name: "Cloudflare",
-    bin: "cloudflared",
-    needsToken: false,
-    blurb: "No account — an instant https:// link. Recommended.",
-    fixed: false,
-    install: {
-      macos: "brew install cloudflared",
-      windows: "winget install --id Cloudflare.cloudflared -e --source winget",
-      linux: "curl -L https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared",
-    },
-  },
-  {
-    id: "ngrok",
-    name: "ngrok",
-    bin: "ngrok",
-    needsToken: true,
-    blurb: "Paste your free authtoken.",
-    tokenHelp: "From dashboard.ngrok.com → Your Authtoken.",
-    fixed: false,
-    install: {
-      macos: "brew install ngrok",
-      windows: "winget install --id ngrok.ngrok -e --source winget",
-      linux: "curl -sSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc | sudo tee /etc/apt/trusted.gpg.d/ngrok.asc >/dev/null && echo 'deb https://ngrok-agent.s3.amazonaws.com buster main' | sudo tee /etc/apt/sources.list.d/ngrok.list && sudo apt update && sudo apt install ngrok",
-    },
-  },
-  {
-    id: "tailscale",
-    name: "Tailscale",
-    bin: "tailscale",
-    needsToken: false,
-    blurb: "Uses Funnel for a public link.",
-    note: "Requires Funnel enabled in your tailnet admin.",
-    fixed: true,
-    install: {
-      macos: "brew install tailscale",
-      windows: "winget install --id tailscale.tailscale -e --source winget",
-      linux: "curl -fsSL https://tailscale.com/install.sh | sh",
-    },
-  },
-];
-
-/** Signed in to Canopy, remote access is your own link on canopyide.dev:
- *  no tunnel to pick, no PIN to read out. Signed out, the self-hosted
- *  options below stay. */
-export function RemoteSettings({
-  runInTerminal,
-}: {
-  runInTerminal: (command: string, title: string) => void;
-}) {
-  const [me, setMe] = useState<TeamIdentity | null | undefined>(() => peekTeamIdentity() ?? undefined);
-  useEffect(() => {
-    const read = () => void teamIdentity().then(setMe).catch(() => setMe(null));
-    read();
-    const off = subscribeTeamIdentity(read);
-    window.addEventListener("canopy:account-changed", read);
-    return () => {
-      off();
-      window.removeEventListener("canopy:account-changed", read);
-    };
-  }, []);
-  if (me === undefined) return null;
-  return (
-    <>
-      {me ? <CanopyLinkSettings /> : <SelfHostedRemoteSettings runInTerminal={runInTerminal} />}
-      <TailscaleSettings />
-    </>
-  );
-}
-
-/** The Tailscale already installed on this machine, signed in to Canopy or
- *  not. Separate from the Tailscale choice under Public link, which is Funnel
- *  for the phone portal. */
-function TailscaleSettings() {
-  return (
-    <Item name="Tailscale" desc="Uses the Tailscale app on this machine.">
-      <TailscaleStatus />
-    </Item>
-  );
-}
-
-/** The portal is served under /remote. */
-const remotePath = (u: string) => (u.endsWith("/remote") ? u : `${u.replace(/\/+$/, "")}/remote`);
-
-/** Phone access over this Mac's Tailscale: address, QR and PIN. */
-function PhoneOverTailscale({ status }: { status: ipc.RemoteStatus }) {
-  const [view, setView] = useState<ipc.TailscaleView | null>(null);
-  const [qr, setQr] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    const read = () =>
-      void ipc
-        .tailscaleStatus()
-        .then((v) => live && setView(v))
-        .catch(() => live && setView(null));
-    read();
-    const t = setInterval(read, 30_000);
-    return () => {
-      live = false;
-      clearInterval(t);
-    };
-  }, []);
-
-  const me = view?.kind === "running" ? view.thisMachine : null;
-  // The tailnet address: phone browsers try https first for a name, and this port is http.
-  const host = me ? me.ip || me.dnsName.replace(/\.$/, "") : null;
-  const url = host ? `http://${host}:${status.port}/remote` : null;
-
-  useEffect(() => {
-    if (!url) {
-      setQr(null);
-      return;
-    }
-    void ipc.remoteQr(url).then(setQr).catch(() => setQr(null));
-  }, [url]);
-
-  return (
-    <Item name="Open on your phone" desc="Over Tailscale, from anywhere.">
-      {url ? (
-        <div className="set-inline" style={{ alignItems: "center", gap: 18 }}>
-          {qr && (
-            <div
-              style={{ width: 128, height: 128, padding: 7, background: "#fff", borderRadius: 10, flex: "none" }}
-              dangerouslySetInnerHTML={{ __html: qr }}
-            />
-          )}
-          <div style={{ display: "grid", gap: 10, minWidth: 0, flex: 1 }}>
-            <Copyable text={url} />
-            {status.pin && <Copyable text={status.pin} big />}
-            <span className="set-note">A phone you allow under Tailscale below signs in without the PIN.</span>
-          </div>
-        </div>
-      ) : (
-        <span className="set-note">Needs Tailscale running on this Mac and on your phone. Set it up below.</span>
-      )}
-    </Item>
-  );
-}
-
-function CanopyLinkSettings() {
-  const [status, setStatus] = useState<ipc.RemoteStatus | null>(null);
-  const [tunnel, setTunnel] = useState<ipc.TunnelState>({ running: false, provider: null, url: null, message: null });
-  const [busy, setBusy] = useState(false);
-  const [qr, setQr] = useState<string | null>(null);
-
-  useEffect(() => {
-    void ipc.remoteStatus().then(setStatus).catch(() => setStatus(null));
-    void ipc.tunnelStatus().then(setTunnel).catch(() => {});
-    const un = ipc.onTunnelState(setTunnel);
-    return () => void un.then((f) => f());
-  }, []);
-
-  const on = status?.enabled ?? false;
-  const linked = tunnel.provider === CANOPY_LINK;
-  const url = linked && tunnel.url ? remotePath(tunnel.url) : null;
-  const connected = linked && tunnel.running && !!tunnel.url && !tunnel.message;
-  const failed = linked && !tunnel.running && !!tunnel.message;
-  // Canopy's server doesn't offer links yet: a quiet note, not a failure.
-  const pending = failed && notOnServerYet(serverFeatureError(tunnel.message, "Your Canopy link"));
-
-  const connect = (port: number) =>
-    ipc
-      .tunnelStart(CANOPY_LINK, port)
-      .then(setTunnel)
-      .catch((e) => setTunnel({ running: false, provider: CANOPY_LINK, url: null, message: String(e) }));
-
-  // Remote access left on from an earlier run, or a link another computer
-  // took over and this one is asked to reclaim: bring the link up with it.
-  useEffect(() => {
-    if (on && status && !linked) void connect(status.port);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, linked]);
-
-  useEffect(() => {
-    if (!url) {
-      setQr(null);
-      return;
-    }
-    void ipc.remoteQr(url).then(setQr).catch(() => setQr(null));
-  }, [url]);
-
-  const toggle = () => {
-    setBusy(true);
-    const op = on
-      ? ipc.tunnelStop().then(setTunnel).then(() => ipc.remoteDisable())
-      : ipc.remoteEnable().then(async (next) => {
-          await connect(next.port);
-          return next;
-        });
-    void op.then(setStatus).catch(() => {}).finally(() => setBusy(false));
-  };
-
-  // While links are `pending`, say nothing: phone access doesn't depend on the link.
-  const state = !on
-    ? null
-    : connected
-      ? "Connected. Open it on your phone and sign in to Canopy."
-      : failed && !pending
-        ? serverFeatureError(tunnel.message, "Your Canopy link").message
-        : null;
-
-  return (
-    <>
-      <Item
-        name="Remote access"
-        desc="Use your agents from your phone."
-      >
-        <div className="set-inline">
-          <Switch checked={on} disabled={busy} aria-label="Remote access" onChange={toggle} />
-          {state && (
-            <span className={failed && !pending ? "set-warn" : "set-note"} role="status">
-              {state}
-            </span>
-          )}
-          {failed && !pending && status && (
-            <Button size="sm" disabled={busy} onClick={() => void connect(status.port)}>
-              Try again
-            </Button>
-          )}
-        </div>
-      </Item>
-
-      {on && url && (
-        <Item name="Your link" desc="Permanent link.">
-          <div className="set-inline" style={{ alignItems: "center", gap: 18 }}>
-            {qr && (
-              <div
-                style={{ width: 128, height: 128, padding: 7, background: "#fff", borderRadius: 10, flex: "none" }}
-                dangerouslySetInnerHTML={{ __html: qr }}
-              />
-            )}
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <Copyable text={url} />
-            </div>
-          </div>
-        </Item>
-      )}
-
-      {on && status && <PhoneOverTailscale status={status} />}
-    </>
-  );
-}
-
-function SelfHostedRemoteSettings({
-  runInTerminal,
-}: {
-  runInTerminal: (command: string, title: string) => void;
-}) {
-  const [status, setStatus] = useState<ipc.RemoteStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  // No LAN option: the portal refuses LAN clients (peer_may_reach). The provider outlives this dialog.
-  const [provider, setProvider] = useState(() => getSettings().remoteTunnelProvider);
-  const changeProvider = (v: string) => {
-    setProvider(v);
-    updateSettings({ remoteTunnelProvider: v });
-  };
-  const [tunnel, setTunnel] = useState<ipc.TunnelState>({
-    running: false,
-    provider: null,
-    url: null,
-    message: null,
-  });
-  const [installed, setInstalled] = useState<Record<string, boolean>>({});
-  const [token, setToken] = useState(() => trackerKey("ngrok"));
-  const [qr, setQr] = useState<string | null>(null);
-
-  useEffect(() => {
-    void ipc.remoteStatus().then(setStatus).catch(() => setStatus(null));
-    void ipc.tunnelStatus().then(setTunnel).catch(() => {});
-    void ipc
-      .whichCheck(TUNNELS.map((t) => t.bin))
-      .then(setInstalled)
-      .catch(() => {});
-    const un = ipc.onTunnelState(setTunnel);
-    return () => void un.then((f) => f());
-  }, []);
-
-  const on = status?.enabled ?? false;
-  // The portal is served under /remote, so a tunnel's bare URL needs the path
-  // appended or it 404s at the domain root. The URL/QR only belong to the
-  // SELECTED provider — switching tabs to one that isn't running shows no link.
-  const withRemote = (u: string) => (u.endsWith("/remote") ? u : `${u.replace(/\/+$/, "")}/remote`);
-  const tunnelForProvider = tunnel.provider === provider;
-  const tunnelUrl =
-    tunnelForProvider && tunnel.running && tunnel.url ? withRemote(tunnel.url) : null;
-  const activeUrl = tunnelUrl;
-
-  // Repoint the QR at the public link.
-  useEffect(() => {
-    if (!on || !activeUrl) {
-      setQr(null);
-      return;
-    }
-    void ipc.remoteQr(activeUrl).then(setQr).catch(() => setQr(null));
-  }, [on, activeUrl]);
-
-  const run = (op: () => Promise<ipc.RemoteStatus>) => {
-    setBusy(true);
-    void op().then(setStatus).catch(() => {}).finally(() => setBusy(false));
-  };
-  const prov = TUNNELS.find((t) => t.id === provider)!;
-  const provInstalled = installed[prov.bin] ?? true;
-
-  const startTunnel = () => {
-    if (!status) return;
-    setBusy(true);
-    const tok = prov.needsToken ? token.trim() : undefined;
-    void ipc
-      .tunnelStart(provider, status.port, tok)
-      .then(setTunnel)
-      .catch((e) => setTunnel({ running: false, provider, url: null, message: String(e) }))
-      .finally(() => setBusy(false));
-  };
-  const stopTunnel = () => {
-    setBusy(true);
-    void ipc.tunnelStop().then(setTunnel).finally(() => setBusy(false));
-  };
-
-  const iconBtn = {
-    background: "var(--bg-raised)",
-    border: "1px solid var(--border)",
-    borderRadius: 8,
-    padding: "8px 9px",
-    color: "var(--text)",
-    cursor: "pointer",
-    display: "inline-flex",
-    alignItems: "center",
-  } as const;
-
-  return (
-    <>
-      <Item
-        name="Remote access"
-        desc="Phone access behind a PIN. Sign in to Canopy for your own link."
-      >
-        <div className="set-inline">
-          <Switch
-            checked={on}
-            disabled={busy}
-            aria-label="Remote access"
-            onChange={() => run(on ? ipc.remoteDisable : ipc.remoteEnable)}
-          />
-          {on && (
-            <span className="set-warn">
-              Anyone with the PIN can drive your agents.
-            </span>
-          )}
-        </div>
-      </Item>
-
-      {on && (
-        <>
-          {status && <PhoneOverTailscale status={status} />}
-
-          <Item name="Public link" desc="One tunnel, shared with internet team sessions.">
-            <div style={{ display: "grid", gap: 12, justifyItems: "start", width: "100%" }}>
-              <Segmented
-                aria-label="Tunnel provider"
-                options={TUNNELS.map((t) => ({ id: t.id, label: t.name }))}
-                value={provider}
-                onChange={changeProvider}
-              />
-              <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
-                {prov.note ? `${prov.blurb} ${prov.note}` : prov.blurb}
-              </div>
-              {/* Whether the link survives a restart — the thing people trip
-                  on when they bookmark a quick-tunnel URL and it 404s next
-                  session. */}
-              <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
-                {prov.fixed
-                  ? "🔗 Same link every session — safe to bookmark."
-                  : "↻ A new link each session. Tailscale keeps one."}
-              </div>
-
-              {prov.needsToken && (
-                <TextInput
-                  type="password"
-                  width="lg"
-                  placeholder={prov.tokenHelp ?? "ngrok authtoken"}
-                  value={token}
-                  onChange={(e) => {
-                    setToken(e.target.value);
-                    setTrackerKey("ngrok", e.target.value.trim());
-                  }}
-                />
-              )}
-
-              {!provInstalled ? (
-                <Button onClick={() => runInTerminal(prov.install[currentPlatform()], `Install ${prov.name}`)}>
-                  Install {prov.name}
-                </Button>
-              ) : tunnel.running && tunnel.provider === provider ? (
-                <Button disabled={busy} onClick={stopTunnel}>
-                  Stop public link
-                </Button>
-              ) : (
-                <Button disabled={busy || (prov.needsToken && !token.trim())} onClick={startTunnel}>
-                  Start public link
-                </Button>
-              )}
-
-              {tunnel.message && tunnelForProvider && (
-                <div style={{ fontSize: 12, color: tunnel.running ? "var(--text-dim)" : "var(--danger)", whiteSpace: "pre-wrap", maxWidth: 460, fontFamily: tunnel.running ? undefined : "ui-monospace, monospace, var(--glyph-fallback)" }}>
-                  {tunnel.message}
-                </div>
-              )}
-            </div>
-          </Item>
-
-          {activeUrl && (
-            <Item
-              name="Scan to connect"
-              desc="Scan from anywhere, then enter the PIN."
-            >
-              <div className="set-inline" style={{ alignItems: "center", gap: 18 }}>
-                {qr && (
-                  <div
-                    style={{ width: 128, height: 128, padding: 7, background: "#fff", borderRadius: 10, flex: "none" }}
-                    dangerouslySetInnerHTML={{ __html: qr }}
-                  />
-                )}
-                <div style={{ display: "grid", gap: 12, minWidth: 0, flex: 1 }}>
-                  <div>
-                    <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 5 }}>PIN</div>
-                    <div style={{ display: "flex", alignItems: "stretch", gap: 8 }}>
-                      <Copyable text={status?.pin ?? ""} big />
-                      <button
-                        style={{ ...iconBtn, padding: "0 12px" }}
-                        title="Generate a new PIN"
-                        disabled={busy}
-                        onClick={() => run(ipc.remoteRotatePin)}
-                      >
-                        <RestartIcon size={16} />
-                      </button>
-                    </div>
-                  </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 5 }}>Address</div>
-                    <Copyable text={activeUrl} />
-                  </div>
-                </div>
-              </div>
-            </Item>
-          )}
-        </>
-      )}
-    </>
-  );
-}
-
 function HotkeyCapture({ value, onChange }: { value: Hotkey; onChange: (h: Hotkey) => void }) {
   const [arming, setArming] = useState(false);
   // Armed, it is the top overlay: Escape disarms it and leaves Settings open.
@@ -3436,7 +2816,7 @@ function HotkeyCapture({ value, onChange }: { value: Hotkey; onChange: (h: Hotke
  *
  * Two different questions, deliberately separated. The first list is *search*
  * — which sources the palette asks; switching one off costs you rows and
- * nothing else. The second is *indexing* — what Canopy reads off disk and keeps
+ * nothing else. The second is *indexing* — what ztide reads off disk and keeps
  * in a database; switching one off deletes what it already read, because
  * anything less would mean the setting said one thing and the file said
  * another.
@@ -3652,7 +3032,7 @@ function SpotSearchSettings({
 const PASTEBOARD_ACCESS: Record<string, string> = {
   default: "macOS asks on the first copy.",
   ask: "macOS asks before each read. Allow it in System Settings.",
-  allow: "macOS always allows Canopy the pasteboard.",
+  allow: "macOS always allows ztide the pasteboard.",
   deny: "macOS denies the pasteboard, so nothing is captured.",
 };
 
@@ -4077,7 +3457,7 @@ function PreviewBrowserSetting({ enabled, onChange }: { enabled: boolean; onChan
   const [busy, setBusy] = useState(false);
   const browser = useSyncExternalStore(subscribePreviewHost, previewBrowserState);
   const desc = !enabled
-    ? "Runs inside Canopy. Logins may not stick."
+    ? "Runs inside ztide. Logins may not stick."
     : usesDownloadedChromium(browser)
       ? `Using downloaded Chromium ${browser?.installer?.version.split(".")[0] ?? ""}`.trim() + "."
       : "Chrome keeps logins, one profile per project.";

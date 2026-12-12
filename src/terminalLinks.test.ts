@@ -122,7 +122,7 @@ describe("createLinkHint", () => {
     hint.show(click());
     expect(bubble()).toBeNull();
     vi.advanceTimersByTime(300);
-    expect(bubble()?.textContent).toContain("Open in Canopy");
+    expect(bubble()?.textContent).toContain("Open in ztide");
     expect(bubble()?.textContent).toContain(LINK_CHORD);
     hint.dispose();
   });
@@ -131,7 +131,7 @@ describe("createLinkHint", () => {
     const hint = createLinkHint(host);
     hint.show(click(), "file");
     vi.advanceTimersByTime(300);
-    expect(bubble()?.textContent).toContain("Open file in Canopy");
+    expect(bubble()?.textContent).toContain("Open file in ztide");
     expect(bubble()?.textContent).not.toContain("browser");
     hint.dispose();
   });

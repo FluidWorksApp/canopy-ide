@@ -194,7 +194,7 @@ function EntryForm({
           <span className="vault-consent-why">
             {readable
               ? "Agents can read this in plain text. For secrets with no login form."
-              : "Canopy types it in; the agent never sees it."}
+              : "ztide types it in; the agent never sees it."}
           </span>
         </span>
       </label>
@@ -566,7 +566,7 @@ export function VaultSettings() {
     <>
       <Item
         name="Logins"
-        desc="Canopy types these in; agents never see the password."
+        desc="ztide types these in; agents never see the password."
       >
         <div className="vault-list">
           {items.map((item) => (

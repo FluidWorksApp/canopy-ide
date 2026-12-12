@@ -502,7 +502,7 @@ describe("the house voice", () => {
       { kind: "path_in_use", path: "/repo-wt-feat-x", usable: false, detail: "raw" },
       {
         kind: "remote_unreachable",
-        summary: "Canopy couldn't reach GitHub with the sign-in it has.",
+        summary: "ztide couldn't reach GitHub with the sign-in it has.",
         detail: "raw",
       },
       {

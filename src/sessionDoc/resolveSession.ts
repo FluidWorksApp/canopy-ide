@@ -1,5 +1,5 @@
 // Which conversation a terminal's agent is having, for a CLI that never told
-// Canopy (no hooks, or hooks that carry no session id).
+// ztide (no hooks, or hooks that carry no session id).
 //
 // Every supported CLI writes its own session store, and session_digests
 // already reads them all (stores.rs), each with the folder it ran in and when

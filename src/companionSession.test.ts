@@ -108,6 +108,6 @@ describe("recovering once a CLI appears", () => {
 // to answer, and saying so beats a reply that never comes.
 describe("asking from Slack", () => {
   it("says why when the companion cannot be brought up", async () => {
-    await expect(askCompanion("Slack · Sam: hi", "hi")).rejects.toThrow(/could not start in Canopy: .+|turned off/);
+    await expect(askCompanion("Slack · Sam: hi", "hi")).rejects.toThrow(/could not start in ztide: .+|turned off/);
   });
 });

@@ -53,7 +53,7 @@ describe("harness capabilities", () => {
     expect(HARNESS_COMPACT_COMMAND.codex).toBeUndefined();
   });
 
-  it("records Claude's file rewind as partial, with the Canopy layer beside it", () => {
+  it("records Claude's file rewind as partial, with the ztide layer beside it", () => {
     const cap = harnessCapabilities("claude").checkpointsRewind;
     expect(cap.support).toBe("partial");
     expect(cap.note).toMatch(/--rewind-files/);

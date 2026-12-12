@@ -1,6 +1,6 @@
 //! Reclaiming the disk a project only borrowed.
 //!
-//! Parallel worktrees are Canopy's flagship (a checkout per agent), and every
+//! Parallel worktrees are ztide's flagship (a checkout per agent), and every
 //! one of them arrives with its own `node_modules` — cloned copy-on-write, so it
 //! costs nothing on the day it is made, and then diverges into real gigabytes as
 //! installs and builds run inside it. Nothing ever gave that space back: a
@@ -77,7 +77,7 @@ struct Artifact {
     regenerate: &'static str,
 }
 
-/// Everything Canopy will ever delete. Ordered only for readability; lookup
+/// Everything ztide will ever delete. Ordered only for readability; lookup
 /// tries every entry whose name matches and takes the first whose marker is
 /// present, so two ecosystems can share a directory name (`target`, `build`).
 const ARTIFACTS: &[Artifact] = &[
@@ -251,7 +251,7 @@ const IDLE_DAYS: u32 = 30;
 /// the work and losing its build is a worse trade than the disk.
 const DIRTY_IDLE_DAYS: u32 = 90;
 
-/// One directory Canopy will delete, with everything the user needs to judge it.
+/// One directory ztide will delete, with everything the user needs to judge it.
 #[derive(Serialize, Clone)]
 pub struct CleanupTarget {
     pub path: String,
@@ -339,7 +339,7 @@ pub struct CleanupOutcome {
 // the volume
 //
 // The tray already answers "what is this costing me" for CPU, memory and
-// tokens. Disk was the one resource Canopy spent freely and never reported —
+// tokens. Disk was the one resource ztide spent freely and never reported —
 // which is exactly why nobody noticed twenty worktrees adding up. So the same
 // panel that shows plan limits shows the volume the projects live on, and the
 // cleanup task hangs off it.
@@ -814,7 +814,7 @@ fn toplevel(dir: &Path) -> Option<PathBuf> {
 }
 
 /// Repos sitting *inside* a folder that isn't itself one — the "folder of
-/// projects" root, which Canopy allows and which would otherwise have all its
+/// projects" root, which ztide allows and which would otherwise have all its
 /// checkouts counted as one anonymous blob. Shallow on purpose: a repo nested
 /// four levels down is somebody's dependency, not a project of theirs.
 fn nested_repos(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {

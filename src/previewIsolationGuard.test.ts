@@ -18,7 +18,7 @@ describe("Build previews a live page rather than a black rectangle", () => {
     // still route through it with Build mode.
     expect(read("src/previewEngine.ts")).toContain('opts.buildMode && opts.chosen === "webview" ? "proxy" : opts.chosen');
     // Whitespace-insensitive: the formatter may break the call across lines.
-    expect(preview).toMatch(/previewEngine\(\{\s*remote: !!remoteWorkspace,\s*buildMode,\s*chosen: chosenEngine,?\s*\}\)/);
+    expect(preview).toMatch(/previewEngine\(\{\s*remote: false,\s*buildMode,\s*chosen: chosenEngine,?\s*\}\)/);
   });
 });
 

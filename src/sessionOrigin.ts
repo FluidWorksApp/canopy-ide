@@ -1,8 +1,8 @@
 import { acpEnabledFor } from "./projects";
 
 /** Which kind of transport minted a CLI session id. A vendor runner takes the
- *  id Canopy generated; an ACP agent mints its own at session/new. The two are
- *  not interchangeable: feeding a Canopy-made id to session/resume (or an ACP
+ *  id ztide generated; an ACP agent mints its own at session/new. The two are
+ *  not interchangeable: feeding a ztide-made id to session/resume (or an ACP
  *  id to `--resume`) fails or silently starts something else. */
 export type SessionOrigin = "acp" | "vendor";
 

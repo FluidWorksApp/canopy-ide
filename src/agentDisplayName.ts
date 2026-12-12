@@ -48,7 +48,7 @@ export function agentDisplayName({
       cwd,
     },
     // These surfaces list agent sessions, so the generated session label is the
-    // identity the rest of Canopy addresses them by, not noise.
+    // identity the rest of ztide addresses them by, not noise.
     { agent: true, agentLabel },
   );
 }

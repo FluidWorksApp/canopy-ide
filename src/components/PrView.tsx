@@ -10,7 +10,7 @@
 //     locally and go out as ONE review (addPullRequestReview), because
 //     `gh pr review` can only post a body;
 //   - agent rounds: one-shot agents that address the comments, one round at a
-//     time, with the loop's memory in Canopy rather than in the agent.
+//     time, with the loop's memory in ztide rather than in the agent.
 // Everything outward-facing — posting, resolving, merging — stays a human click.
 import {
   memo,
@@ -27,10 +27,10 @@ import { DiffView, DiffModeEnum, SplitSide } from "@git-diff-view/react";
 import "@git-diff-view/react/styles/diff-view.css";
 import * as ipc from "../ipc";
 import { Markdown } from "./Markdown";
-import type { Notify, RelayHandle } from "../types";
+import type { Notify, } from "../types";
 import { agentMenuItems } from "../agentMenu";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
-import { AgentsIcon, ChevronIcon, TeamIcon } from "./icons";
+import { AgentsIcon, ChevronIcon, } from "./icons";
 import { Skeleton, SkeletonBox, SkeletonText } from "./Skeleton";
 import { TaskProgress } from "./TaskProgress";
 import type { AgentTarget } from "./TicketsPanel";
@@ -54,7 +54,6 @@ import { TASK_HISTORY_EVENT, taskRuns, type TaskRun } from "../taskHistory";
 import { RaisedBy } from "./RaisedBy";
 import type { PrAgent } from "../agentForPr";
 import { repoLabel } from "../prs";
-import { buildDiffCard, buildPrCard, buildReportCard, buildReviewRequest, shareWith } from "../shareCards";
 import {
   actionable,
   alreadyPosted,
@@ -148,8 +147,6 @@ interface PrViewProps {
   repo: string;
   pr: ipc.PrInfo;
   onNotice: Notify;
-  /** Team relay, when connected: "ask a teammate to review" lives here. */
-  relay?: RelayHandle;
   /** Agent terminals open in this project — the "send it there" targets. */
   agentTargets: AgentTarget[];
   /** Which agent CLIs are on PATH. */
@@ -319,7 +316,6 @@ export function PrView({
   repo,
   pr,
   onNotice: onNoticeRaw,
-  relay,
   agentTargets,
   installed,
   onStartReview,
@@ -434,28 +430,6 @@ export function PrView({
     noticeRef.current = onNotice;
     nodeIdRef.current = conv?.node_id;
   });
-
-  // Teammates a review request can go to (everyone but us).
-  const teammates =
-    relay && relay.status.role !== "off"
-      ? relay.status.members.filter((m) => m.id !== relay.status.self_id)
-      : [];
-
-  /** Send the PR to a teammate over the relay; their Canopy opens it natively
-   *  by matching this repo's origin URL against their local checkouts. */
-  const requestReview = async (memberId: string, memberName: string) => {
-    try {
-      const remote = await ipc.gitRemoteUrl(repo);
-      if (!remote) {
-        onNotice("This repo has no shareable origin URL.", "error");
-        return;
-      }
-      await relay!.sendCommand(memberId, "open-pr", { repo: remote, pr });
-      onNotice(`Asked ${memberName} to review #${pr.number}.`, "success");
-    } catch (err) {
-      onNotice(String(err), "error");
-    }
-  };
 
   useEffect(() => {
     let live = true;
@@ -1916,15 +1890,6 @@ export function PrView({
     } else if (candidates === null) {
       items.push({ label: "Looking up who can review…", disabled: true });
     }
-    if (teammates.length > 0)
-      items.push({
-        label: "Ask a teammate over the relay",
-        icon: <TeamIcon size={14} />,
-        submenu: teammates.map((m) => ({
-          label: m.name,
-          onClick: () => void requestReview(m.id, m.name),
-        })),
-      });
     if (!items.length)
       items.push({
         label: "Nobody has reviewed it yet — ask on GitHub",
@@ -2018,43 +1983,6 @@ export function PrView({
   };
 
   /** The long tail: real actions, just not ones worth a permanent button. */
-  // ---- share to team chat (ShareDialog) -----------------------------------
-  /** This PR as gh lists it now — the head and base commit ids a card pins. */
-  const freshPr = async (): Promise<ipc.PrInfo> =>
-    (await ipc.ghPrList(repo).catch(() => [])).find((p) => p.number === pr.number) ?? pr;
-  const sharePr = () =>
-    shareWith(async () => ({ kind: "share", card: await buildPrCard(repo, await freshPr()) }));
-  const requestCanopyReview = () =>
-    shareWith(async () => ({ kind: "review", card: await buildReviewRequest(repo, await freshPr()) }));
-  // The full PR diff, never the "since last review" delta: a card names the
-  // PR's base and head, so its patch must be the one between them.
-  const patchRef = useRef(patch);
-  patchRef.current = patch;
-  const shareFileMenu = useCallback(
-    (path: string, e: React.MouseEvent) =>
-      moreMenu.open(e, [
-        {
-          label: "Send this file's diff to…",
-          hint: "team chat",
-          onClick: () =>
-            shareWith(async () => {
-              const filePatch = splitPatch(patchRef.current ?? "").find((f) => f.path === path)?.patch ?? "";
-              const fresh = (await ipc.ghPrList(repo).catch(() => [])).find((p) => p.number === pr.number) ?? pr;
-              const { card, warning } = await buildDiffCard(repo, fresh, path, filePatch);
-              return { kind: "share", card, ...(warning ? { warning } : {}) };
-            }),
-        },
-      ]),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [repo, pr],
-  );
-  /** The agent's review map, as a plain-text report card. */
-  const shareReport = () =>
-    shareWith(async () => ({
-      kind: "share",
-      card: await buildReportCard("Canopy review agent", `Review map for #${pr.number}: ${pr.title}`, map ?? "", repo, pr.number),
-    }));
-
   const openMoreMenu = (e: React.MouseEvent) => {
     const items: MenuItem[] = [
       {
@@ -2084,10 +2012,6 @@ export function PrView({
         label: "Refresh conversation",
         onClick: () => void refreshConv(),
       },
-      { label: "Send PR to…", hint: "team chat", onClick: sharePr },
-      ...(livePr.state === "OPEN"
-        ? [{ label: "Request review in Canopy…", hint: "team chat", onClick: requestCanopyReview }]
-        : []),
       {
         label: "Open on GitHub",
         onClick: () =>
@@ -2345,13 +2269,6 @@ export function PrView({
             active={!!railTask}
             title={railTask ? rail.label : `${rail.label} finished`}
             elapsed={railElapsed}
-            actions={
-              !railTask && map ? (
-                <Button size="sm" variant="ghost" onClick={shareReport}>
-                  Share report
-                </Button>
-              ) : undefined
-            }
           />
         )}
       </div>
@@ -2396,11 +2313,6 @@ export function PrView({
                     title="Have an agent read it again"
                     onClick={() => launch(prReviewTask, reviewPayload())}>
                     {reviewBusy ? "Reviewing…" : "Review again"}
-                  </Button>
-                  <Button size="sm" variant="ghost"
-                    title="Send this report to team chat as plain text"
-                    onClick={shareReport}>
-                    Share report
                   </Button>
                 </div>
                 <Markdown text={map ?? ""} />
@@ -2865,7 +2777,6 @@ export function PrView({
             onRef={onFileRef}
             renderExtendLine={renderExtendLine}
             onAddDraft={addDraft}
-            onShare={shareFileMenu}
           />
         ))}
 

@@ -1,23 +1,4 @@
-import { activeWorkspace } from "../../remoteExecution/workspace";
-import { takeSetupFollowUp, withSetupFollowUp } from "../../remoteExecution/setupFollowUp";
 import { publishAgentLives, type AgentLifeEntry } from "../../agentLifeRegistry";
-import { TELEPORT_CLI_ID } from "../../../shared/agentCliIdentity";
-import { effectivePreference } from "../../placement/balancer";
-import { getAgentPreference, getGlobalPreference, getProjectPreference } from "../../placement/preferences";
-import { remoteComponentFor } from "../../environments/remoteLaunch";
-import { prepareRemoteWorkspace } from "../../environments/remoteWorkspace";
-import { connectedMachines, liveEnvironments } from "../../environments/live";
-import { fetchMachineDigests } from "../../environments/remoteDigests";
-import { activeExecutionTarget, canLaunchOnActiveTarget, requestTargetTransition } from "../../placement/transitions";
-import { TELEPORT_TO_MAC, TeleportFlow } from "../TeleportFlow";
-import type { ForeignSession } from "../../environments/allProjects";
-import { connectMachine, type ConnectedMachine } from "../../environments/live";
-import { closedKey, rememberableTab, sessionsNeedingTabs, THIS_MAC_ENV, withoutClosed } from "../../environments/allWorkspaceTabs";
-import { routeOf } from "../../environments/ptyRoute";
-import { setPendingLaunch, takePendingLaunch, type PendingLaunch } from "../../placement/pendingLaunch";
-import { canonicalProjectId } from "../../placement/identity";
-import type { DisplayTarget, Preference, Target } from "../../placement/types";
-import { resolveProjectMachineLaunch } from "./placement";
 import { publishAwarenessRoster } from "../../awareness/roster";
 import {
   decideAttachedTabActivation,
@@ -40,11 +21,8 @@ import {
   recoverLiveGroups,
   withoutLiveSessions,
 } from "../../terminalRecovery";
-import {subscribeTeamUnread,getTeamUnread,getUnreadSummary} from "../../teamMessaging/session";
-import {isReadOnlyHost,isRemoteHost} from "../../host";
-import { reconnectDiagnostic } from "../../reconnectDiagnostic";
+import {isReadOnlyHost,} from "../../host";
 import { AgentIntegrationWarning } from "../AgentIntegrationWarning";
-import {AccountChatView,type AccountConversation} from "../AccountChatView";
 // One open project: icon rail + collapsible side panel (components / source
 // control / agents) + the main area where the AGENT is the hero. Agents and reference
 // docs are sub-tabs; plain shells and long-running commands sit in compact
@@ -63,26 +41,9 @@ import {
   type ReactNode,
 } from "react";
 import { Panel, PanelGroup } from "react-resizable-panels";
+import { ProjectList, PROJECT_LIST_W } from "../ProjectList";
 import { commitMessageWithSessions } from "../../sessionDoc/trailers";
 import * as ipc from "../../ipc";
-import {
-  forgetHandedOver,
-  handedState,
-  handOverToNative,
-  handoverMenuItem,
-  refreshHandoverStatus,
-  takeBackFromNative,
-  useHandoverStatus,
-  useNativeTermAvailable,
-} from "../../nativeTerm";
-import {
-  closeLink,
-  forgetLink,
-  linkForPty,
-  TAILNET_OPEN_EVENT,
-  useTailnetRemote,
-  type TailnetOpenDetail,
-} from "../../tailnetRemote";
 import { EditorDiskState } from "../../editorDiskState";
 import { format, matches, matchesModifierClick } from "../../shortcuts";
 import {
@@ -189,7 +150,7 @@ import {
 } from "../../tabSticky";
 import { clearActiveTab, setActiveTab } from "../../activeView";
 import { useFlipStrip } from "../../tabFlip";
-import { modelFor, monaco, languageForPath } from "../../monaco-setup";
+import { modelFor, monaco, } from "../../monaco-setup";
 import {
   closeEditorModelOwner,
   retainedEditorModelText,
@@ -201,9 +162,6 @@ import {
   getSnapshot as prWatchSnapshot,
   subscribe as prWatchSubscribe,
 } from "../../prWatchStore";
-import { GuestSession, OwnerSession } from "../../collab";
-import { CollabView } from "../CollabView";
-import { SharedProjectView } from "../SharedProjectView";
 import type { AgentCli, Project } from "../../projects";
 import {
   envReachesProfile,
@@ -330,7 +288,6 @@ import {
   type MicroRun,
 } from "../../microRuns";
 import { renderPtyText } from "../../ptyText";
-import { registerExecutionModeGuard } from "../../executionMode";
 import { scheduleReap } from "../../runReap";
 import {
   INITIAL_VIBE_SERVER_HEALTH,
@@ -485,9 +442,6 @@ import { ensureLanguageServer } from "../../lsp/client";
 import { Term, type TermHandle } from "../Term";
 import { ContextMenu, useContextMenu, type MenuItem } from "../ContextMenu";
 import { FileTree } from "../FileTree";
-import {useRemoteUpload} from "../../remoteExecution/useRemoteUpload";
-import {ProjectSetupDialog} from "../../remoteExecution/ProjectSetupDialog";
-import {SendToWorkspace, useHasSendTargets} from "../../remoteExecution/SendToWorkspace";
 import { FileView, hasDiffToolbar } from "../FileView";
 import { ChangesPanel, type ChangeGroup } from "../ChangesPanel";
 import { Dialog } from "../Dialog";
@@ -576,7 +530,6 @@ import { AgentBrowserPip, pipOwnerVisible } from "../AgentBrowserPip";
 import { listedForLaunch } from "../../agentCliVisibility";
 import { runCommitPushPr } from "../../commitPushPrIpc";
 import { diffOpenPrs, isMergedState } from "../../prMerged";
-import { isAliasPty } from "../../environments/ptyRoute";
 import { isPreviewUrl, stopServerFor } from "../../agentAssets";
 import { AgentDetailsCard } from "../AgentDetailsCard";
 import { BROWSER_INPUT_EVENT, PreviewView } from "../PreviewView";
@@ -594,11 +547,9 @@ import {
 import { pathInRepo, resolveGitLink, type GitLinkAction } from "../../gitLinks";
 import {
   OPEN_GIT_LINK_EVENT,
-  OPEN_SHARE_ACTION_EVENT,
   ipcGitLinkLookups,
   routeGitLinkElsewhere,
   type OpenGitLinkDetail,
-  type OpenShareActionDetail,
   type ShareOpen,
 } from "../../gitLinkRouting";
 import { previewAgentTarget, serverForUrl } from "../../preview";
@@ -657,14 +608,10 @@ import {
 } from "../../terminalMemory";
 import { PrView } from "../PrView";
 import { ErrorBoundary } from "../ErrorBoundary";
-import { TeamPanel } from "../TeamPanel";
-import { publishShareableTerminals, shareAvailability, shareTerminal, type ShareableTerminal } from "../shareTerminal";
-import { OPEN_TEAM_EVENT } from "../../readableLinks";
 import { McpToolsPanel } from "../McpToolsPanel";
 import { McpView } from "../McpView";
 import { ClaimView } from "../ClaimView";
 import { claimOwnerPty } from "../../claims";
-import { ChatView } from "../ChatView";
 import { Coachmark } from "../Coachmark";
 import { ClaudeDiffDock } from "../ClaudeDiffDock";
 import { noteActiveTerminal } from "../../claudeIde";
@@ -753,14 +700,13 @@ import {
   type InstructionsSubTab,
   type McpSubTab,
   type ClaimSubTab,
-  type ChatSubTab,
-  type CollabSubTab,
-  type SharedProjectSubTab,
   type PreviewSubTab,
   type DeviceSubTab,
   type RailChip,
   type ProjectViewProps,
   sidebarPrefs,
+  rememberSidebarOpen,
+  sidebarWasOpen,
   matchesVibeRun,
   pickBrowserTab,
   resolveVibeTarget,
@@ -770,13 +716,9 @@ import {
   statusContextRoot,
 } from "./helpers";
 import { Button } from "../ui";
-import { RemoteReconnect } from "../RemoteReconnect";
-import { NativeWindowHeld } from "../NativeWindowHeld";
-import { remoteTabReconnect, localTabReconnect, machineLabel } from "../../environments/remoteReconnect";
 import { dispatchWithPlan, restoreWaitingPlans, type PlanResumer } from "../../plans/planGate";
 import { PLAN_ENV, planEnvForCommand } from "../../plans/planLaunch";
 import { armPlanTracking, expectRun } from "../../plans/planStore";
-import {remoteRoot} from '../../remoteExecution/remoteRoot';
 import {
   documentResourceActive,
   shouldReuseInactiveDocumentPane,
@@ -784,8 +726,6 @@ import {
 
 /** Said when a workspace's host refuses a file outside its folder. An agent's
  *  scratch files are the exception a current host makes; an older one has none. */
-const OUTSIDE_WORKSPACE =
-  "it is outside this workspace's folder. An agent's scratch files open once canopy-host on that machine is up to date.";
 export { tabDisplayLabel, previewLabel, deviceLabel };
 export type {
   SideTab,
@@ -804,9 +744,6 @@ export type {
   InstructionsSubTab,
   McpSubTab,
   ClaimSubTab,
-  ChatSubTab,
-  CollabSubTab,
-  SharedProjectSubTab,
   PreviewSubTab,
   DeviceSubTab,
   RailChip,
@@ -899,7 +836,7 @@ function TermPorts({
         <button
           key={p}
           className="term-port"
-          title={`Preview http://localhost:${p} in Canopy — ${format(
+          title={`Preview http://localhost:${p} in ztide — ${format(
             "open-external",
           )}-click for your browser`}
           onClick={(e) => {
@@ -964,15 +901,12 @@ const ProjectViewBody = memo(function ProjectViewBody({
   onEdit,
   onNotice: onNoticeRaw,
   onShareContext,
-  onLinkProject,
   onSaveCustomTasks,
   onSaveIntegrations,
   onPersistVibeSetup,
-  relay,
   restore,
   onRestoreStep,
   onRestored,
-  allSessions,
   useWorktreeRef,
 }: ProjectViewProps & { useWorktreeRef: UseWorktreeRef }) {
   // Every notice raised inside a project speaks for that project. Stamped here
@@ -1015,10 +949,13 @@ const ProjectViewBody = memo(function ProjectViewBody({
         : [...prev.filter((p) => p.tabId !== tabId && p.ptyId !== ptyId), { tabId, ptyId }],
     );
   }, []);
-  // The side panel is a hover overlay, not a docked column. `pinned` is the
-  // click/Cmd+B latch that keeps it out; `peeking` is the transient hover state
-  // that the debounce below retracts. Either one shows it.
-  const [pinned, setPinned] = useState(false);
+  // `pinned` is the open/closed state set by the toggle button, Cmd/Ctrl+B and
+  // the rail icons, remembered between launches; `peeking` is the transient
+  // hover state that the debounce below retracts. Either one shows the panel.
+  const [pinned, setPinned] = useState(sidebarWasOpen);
+  useEffect(() => {
+    if (visible) rememberSidebarOpen(pinned);
+  }, [pinned, visible]);
   const [peeking, setPeeking] = useState(false);
   /** Close the side panel, whatever is holding it open. Kept in a ref because
    *  the thing that needs it most — opening a preview — is defined long before
@@ -1116,6 +1053,8 @@ const ProjectViewBody = memo(function ProjectViewBody({
     [],
   );
   const sideOpen = !zen && !vibe && (pinned || peeking);
+  /** Where the side panel starts: after the rail and, when shown, the projects. */
+  const sideLeft = RAIL_W + (sidePrefs.projectList ? PROJECT_LIST_W : 0);
 
   useEffect(() => {
     if (!vibe) setBuildSettingsOpen(false);
@@ -1131,7 +1070,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   useEffect(() => {
     if (!sidePrefs.overlay || !sideOpen) return;
     const release = suppressBrowserViewsOver({
-      x: RAIL_W,
+      x: sideLeft,
       y: 0,
       width: sideWidthRef.current,
       height: window.innerHeight,
@@ -1143,7 +1082,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       // reopens before this lands is still balanced.
       window.setTimeout(release, PEEK_EXIT_MS);
     };
-  }, [sidePrefs.overlay, sideOpen]);
+  }, [sidePrefs.overlay, sideOpen, sideLeft]);
   useEffect(() => {
     if (!vibe || !buildSettingsOpen) return;
     const release = suppressBrowserViewsOver({
@@ -1224,8 +1163,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
     value: string;
   } | null>(null);
   const [cliMenuOpen, setCliMenuOpen] = useState(false);
-  const [shareMenuOpen, setShareMenuOpen] = useState(false);
-  const [shareProjectMenuOpen, setShareProjectMenuOpen] = useState(false);
   const [shellMenuOpen, setShellMenuOpen] = useState(false);
   const [runMenuOpen, setRunMenuOpen] = useState(false);
   const [fleetLaunchNote, setFleetLaunchNote] = useState<{
@@ -1353,12 +1290,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
   const [palette, setPalette] = useState<PaletteMode | null>(null);
   /** The ⌘N launcher — the + menu as a type-and-Enter list. */
   const [launcherOpen, setLauncherOpen] = useState(false);
-  const nativeTermAvailable = useNativeTermAvailable();
-  // Which terminals can move to a native window, and which are in one. Read
-  // from Rust, which keeps who holds each session.
-  const handover = useHandoverStatus();
-  const handoverRef = useRef(handover);
-  handoverRef.current = handover;
   // ⌘⇧N asks for a workspace for this one opening; ⌘N leaves ↵ to the
   // agentWorkspaceByDefault setting. ⇧↵ and the row's side action are always
   // the other choice.
@@ -1541,9 +1472,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
    *  and sized through it: one rect for all of them, because every pane is the
    *  same box. */
   const contentRef = useRef<HTMLDivElement>(null);
-  const workspaceConnection = activeWorkspace()?.connection;
-  const terminalMemoryScope = workspaceConnection
-    ? `workspace:${workspaceConnection.workspaceId}` : "local";
+  const terminalMemoryScope = "local";
   const terminalMemoryScopeRef = useRef(terminalMemoryScope);
   terminalMemoryScopeRef.current = terminalMemoryScope;
   // Keep the pre-recovery snapshot until all live panes have committed. An
@@ -1561,9 +1490,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
   thisInstanceRef.current = thisInstance;
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
-  useEffect(() => registerExecutionModeGuard(
-    () => !tabsRef.current.some(tab => tab.type === "file" && tab.file.dirty),
-  ), []);
   const governorByPty = useMemo(
     () => terminalGovernorByPty(terminalGovernor),
     [terminalGovernor],
@@ -1595,17 +1521,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
   useEffect(() => {
     return () => onTerminalQuotaGroupsChange?.(project.id, []);
   }, [onTerminalQuotaGroupsChange, project.id]);
-  const accountTeamUnread = useSyncExternalStore(subscribeTeamUnread, getTeamUnread);
-  const accountUnreadSummary = useSyncExternalStore(subscribeTeamUnread, getUnreadSummary);
-  /** Unread count on an account conversation tab that is not in front. */
-  const accountTabUnread = (tab: SubTab) => {
-    if (tab.type !== "chat" || !tab.accountConversation) return 0;
-    if (visible && tab.id === activeTabId) return 0;
-    const {teamId, userId, peer} = tab.accountConversation;
-    const counts = accountUnreadSummary[`${userId}:${teamId}`];
-    if (!counts) return 0;
-    return (peer === null ? counts.channel : counts.peers[peer]) ?? 0;
-  };
   const showTerminalMemoryPrompts = useSyncExternalStore(
     subscribeTerminalMemoryPromptVisibility,
     terminalMemoryPromptsVisible,
@@ -1888,18 +1803,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
    *  asking (set where `activeContextRoot` is known, further down). */
   const activeContextRootRef = useRef<string | null>(null);
   componentsRef.current = components;
-  // Interactive agent launches always pass through this dialog, including a
-  // one-component project, because machine placement remains a real choice.
-  // Shells retain their old shortcut for a one-component project.
-  type ComponentLaunchPick = { component: PickerComponent; machine?: Preference; profileId?: string };
+  // Asked only when there is something to choose: more than one component, or
+  // an agent CLI with several accounts.
+  type ComponentLaunchPick = { component: PickerComponent; profileId?: string };
   const [componentPick, setComponentPick] = useState<{
     title: string;
-    machineTargets?: DisplayTarget[];
-    initialMachine?: Preference;
     /** Set when this agent has several accounts to choose between. */
     accounts?: { profiles: { id: string; label: string }[]; initial: string };
-    /** An agent launch starts in the component already in front; the picker then
-     *  asks only where to run and which account. */
+    /** The only component there is; the picker then asks just the account. */
     fixedComponent?: PickerComponent;
     /** The folder the person right-clicked: preselected in the list. */
     preferPath?: string;
@@ -1913,30 +1824,18 @@ const ProjectViewBody = memo(function ProjectViewBody({
           resolve(list[0] ? { component: list[0] } : null);
           return;
         }
-        const show = (machineTargets?: DisplayTarget[], accounts?: { profiles: { id: string; label: string }[]; initial: string }) => {
-          const initialMachine = agentKind
-            ? effectivePreference({
-                preference: getGlobalPreference(),
-                projectPref: getProjectPreference(project.id),
-                agentPref: getAgentPreference(agentKind),
-              })
-            : undefined;
-          // Choosing an agent is the question "which one", not "in which folder":
-          // it starts in the component in front (else the first). What may still
-          // need asking is where it runs and which account it uses, and only
-          // when there is more than one of either to choose between.
+        const show = (accounts?: { profiles: { id: string; label: string }[]; initial: string }) => {
           // With several components the question is a type-and-pick list, the one
           // in front first, so Enter alone still opens there and typing narrows
           // it: no mouse. With one component there is nothing to pick.
           const fixedComponent = agentKind && list.length === 1 ? list[0] : undefined;
-          const machineChoices = (machineTargets ?? []).filter((target) => target.online).length;
-          if (agentKind && fixedComponent && machineChoices <= 1 && !accounts) {
-            resolve({ component: fixedComponent, machine: initialMachine });
+          if (fixedComponent && !accounts) {
+            resolve({ component: fixedComponent });
             return;
           }
           setComponentPick((previous) => {
             previous?.resolve(null);
-            return { title, machineTargets, initialMachine, accounts, fixedComponent, preferPath, resolve };
+            return { title, accounts, fixedComponent, preferPath, resolve };
           });
         };
         if (!agentKind) {
@@ -1958,206 +1857,12 @@ const ProjectViewBody = memo(function ProjectViewBody({
             return undefined;
           }
         };
-        void loadAccounts().then((accounts) =>
-          import("../../placement/gather")
-            .then(({ gatherTargetInventory }) => gatherTargetInventory())
-            .then((inventory) => {
-              if (inventory.discoveryFailures.length)
-                onNotice(inventory.discoveryFailures.join(" "), "warn");
-              show(inventory.targets, accounts);
-            })
-            .catch((error) => {
-              onNotice(`Could not read connected machines: ${String(error)}`, "warn");
-              show([{ target: { kind: "local" }, name: "This Mac", online: true }], accounts);
-            }),
-        );
+        void loadAccounts().then(show);
       }),
-    [onNotice, project.id],
+    [],
   );
-  const [sendOpen, setSendOpen] = useState(false);
-  const hasSendTargets = useHasSendTargets(activeWorkspace()?.connection.workspaceId);
-  // A Claude agent being moved to a workspace (teleport): the tab it runs in
-  // and the session, folder and state it had when the person asked.
-  const [teleport, setTeleport] = useState<{ tabId: string; sessionId: string; cwd: string; idle: boolean } | null>(null);
-  /** What a teleport of this terminal tab would move, or null when it is not a
-   *  Claude session with a known conversation (those keep the project dialog). */
-  const teleportCandidate = (tab: TermSubTab) => {
-    if (tab.ptyId == null) return null;
-    if (agentIdForCommand(tab.command) !== TELEPORT_CLI_ID) return null;
-    const sessionId = liveSessionByPtyRef.current.get(tab.ptyId) ?? resumeSessionId(tab.command);
-    if (!sessionId) return null;
-    return { tabId: tab.id, sessionId, cwd: tab.cwd, idle: lifeForPtyRef.current(tab.ptyId)?.state !== "working" };
-  };
-  const teleportCandidateRef = useRef(teleportCandidate);
-  teleportCandidateRef.current = teleportCandidate;
-  type RemoteStart = { kind: "started" } | { kind: "failed" } | { kind: "not-set-up"; invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T>; target?: ConnectedMachine["target"]; root?: string };
-  const [machineTransition, setMachineTransition] = useState<{ target: Target; name: string; resumeAgent?: string; resumeLabel?: string; resumeThen?: PendingLaunch["then"] } | null>(null);
-  const [placementSetup, setPlacementSetup] = useState<{ name: string; resolve: (ready: boolean) => void; remoteInvoke?: <T>(command: string, args?: Record<string, unknown>) => Promise<T>; target?: ConnectedMachine["target"]; root?: string } | null>(null);
-  const [placementSetupReady, setPlacementSetupReady] = useState(false);
-  // The setup finished cleanly: start the launch that was waiting for it, with
-  // no further click. Launch stays as the manual route if this never fires.
-  useEffect(() => {
-    if (!placementSetupReady || !placementSetup) return;
-    const { resolve } = placementSetup;
-    setPlacementSetup(null);
-    resolve(true);
-  }, [placementSetupReady, placementSetup]);
-  /** Take back a remote terminal that survived the project's sleep. Called only
-   *  from the tab's Reconnect button. Resolves null on success, else why not. */
-  const reconnectRemoteTab = useCallback(
-    async (tabId: string): Promise<string | null> => {
-      const tab = tabsRef.current.find((t) => t.id === tabId);
-      if (!tab || tab.type !== "terminal" || !tab.machine || !tab.reconnect) return null;
-      const result = await remoteTabReconnect(tab.machine, tab.reconnect.sessionId);
-      if (result.kind === "gone") {
-        onNotice(`That session has ended on ${result.machineName}.`, "info");
-        return `That session is no longer running on ${result.machineName}.`;
-      }
-      if (result.kind === "failed") return result.reason;
-      setTabs((prev) =>
-        prev.map((t) =>
-          t.id === tabId && t.type === "terminal"
-            ? { ...t, ptyId: result.alias, attachId: result.alias, killAttachedOnClose: true, reconnect: undefined, launchedAt: t.launchedAt }
-            : t,
-        ),
-      );
-      return null;
-    },
-    [onNotice],
-  );
-  // "All workspaces": the strip also carries the live terminals of the running
-  // workspaces. Choosing the mode is the person's say-so to connect to them
-  // (running ones only; nothing is woken). Each terminal gets a tab attached
-  // through the same alias path as a launch; letting go of the mode removes
-  // those tabs without touching the sessions.
   // The agent card docked beside the terminal: the terminal narrows to leave its column.
   const [cardDocked, setCardDocked] = useState(false);
-  // The tabs come from App's one plan (environments/useAllWorkspacesPlan.ts),
-  // which reads every running machine and decides which of their terminals
-  // belong to this project; this view only gives each one a tab and attaches it.
-  const allWorkspaces = allSessions !== undefined;
-  // Sessions whose tab the person closed here. The next plan must not add
-  // them back while they keep running on their machine.
-  const closedViaAllRef = useRef(new Set<string>());
-  // Sessions being given a tab right now: a plan arriving before the next
-  // render must not add them a second time.
-  const joiningRef = useRef(new Set<string>());
-  useEffect(() => {
-    if (allWorkspaces) return;
-    closedViaAllRef.current.clear();
-    setTabs((prev) => {
-      const kept = prev.filter((t) => !(t.type === "terminal" && t.viaAll));
-      if (kept.length === prev.length) return prev;
-      for (const t of prev) if (t.type === "terminal" && t.viaAll) pendingAllDetach.current.push(t);
-      return kept;
-    });
-  }, [allWorkspaces]);
-  useEffect(() => {
-    if (!visible || !allSessions?.length) return;
-    const byEnv = new Map<string, ForeignSession[]>();
-    for (const s of allSessions) byEnv.set(s.env, [...(byEnv.get(s.env) ?? []), s]);
-    void (async () => {
-      for (const [env, list] of byEnv) {
-        const sessions = withoutClosed(env, list.map((s) => s.session), closedViaAllRef.current);
-        const need = sessionsNeedingTabs(env, sessions, tabsRef.current).filter(
-          (session) => !joiningRef.current.has(closedKey(env, session.id)),
-        );
-        if (need.length === 0) continue;
-        const added = need.map((session) => ({
-          id: tabId(),
-          type: "terminal" as const,
-          cwd: session.cwd ?? "",
-          ptyId: null,
-          machine: env,
-          machineName: list[0].machineName,
-          viaAll: true,
-          command: undefined,
-          icon: undefined,
-          name: session.title || `terminal ${session.id}`,
-          reconnect: { sessionId: session.id },
-        }));
-        for (const session of need) joiningRef.current.add(closedKey(env, session.id));
-        setTabs((prev) => [...prev, ...(added as unknown as SubTab[])]);
-        for (const tab of added) {
-          const sessionId = tab.reconnect.sessionId;
-          const result = await (env === THIS_MAC_ENV
-            ? localTabReconnect(sessionId)
-            : remoteTabReconnect(env, sessionId)
-          ).finally(() => joiningRef.current.delete(closedKey(env, sessionId)));
-          if (result.kind === "attached") {
-            setTabs((prev) =>
-              prev.map((t) =>
-                t.id === tab.id && t.type === "terminal"
-                  ? { ...t, ptyId: result.alias, attachId: result.alias, killAttachedOnClose: false, reconnect: undefined }
-                  : t,
-              ),
-            );
-          } else if (result.kind === "gone") {
-            setTabs((prev) => prev.filter((t) => t.id !== tab.id));
-          } else {
-            console.warn(`[all-workspaces] could not attach ${env}:${sessionId}: ${result.reason}`);
-          }
-        }
-      }
-    })();
-  }, [allSessions, visible]);
-  const pendingAllDetach = useRef<unknown[]>([]);
-
-  const prepareMachineLaunch = useCallback(async (agentKind: string, machine: Preference, resume: false | { label?: string; then?: PendingLaunch["then"] } = false,
-    /** Start the launch on that machine without switching the window to it.
-     *  Resolves true when it did; false falls back to the switch dialog. */
-    onRemote?: (target: Target, name: string) => Promise<RemoteStart>) => {
-    const outcome = await resolveProjectMachineLaunch({
-      project: { id: project.id, name: project.name },
-      agentKind,
-      requested: machine,
-    });
-    if (outcome.kind === "refusal") {
-      onNotice(outcome.reason, "warn");
-      return false;
-    }
-    if (outcome.kind === "transition") {
-      // Another workspace, from a window on this Mac or on a workspace: run it
-      // there, stay here.
-      // Only when that cannot be done (not reachable, project not set up there)
-      // does the old "switch to it" dialog come up.
-      if (onRemote && outcome.target.kind === "remote") {
-        const first = await onRemote(outcome.target, outcome.name);
-        if (first.kind === "started") return false;
-        if (first.kind === "not-set-up") {
-          // The project is not on that machine yet: set it up there (compact,
-          // everything pre-selected), then start. Never a switch dialog.
-          const ready = await new Promise<boolean>((resolve) => {
-            setPlacementSetupReady(false);
-            // Its credential and folder too: without them the setup would upload to
-            // this window's workspace and create folders under its root.
-            setPlacementSetup({ name: outcome.name, resolve, remoteInvoke: first.invoke, target: first.target, root: first.root });
-          });
-          if (ready) {
-            const second = await onRemote(outcome.target, outcome.name);
-            // Never silent: setup finished but the machine still does not list a
-            // complete copy of this project, so nothing could be started.
-            if (second.kind === "not-set-up")
-              onNotice(`${outcome.name} still doesn't list a complete copy of ${project.name}, so nothing was started. Run the setup again, or open ${project.name} there once.`, "warn");
-          }
-        }
-        // "failed" already said why; nothing else to ask.
-        return false;
-      }
-      setMachineTransition({ target: outcome.target, name: outcome.name, ...(resume ? { resumeAgent: agentKind, ...(resume.label ? { resumeLabel: resume.label } : {}), ...(resume.then ? { resumeThen: resume.then } : {}) } : {}) });
-      return false;
-    }
-    if (outcome.kind === "setup") {
-      setPlacementSetupReady(false);
-      return new Promise<boolean>((resolve) =>
-        setPlacementSetup({ name: outcome.name, resolve }),
-      );
-    }
-    // The launch goes ahead; a full machine or an unreadable workspace list is
-    // something to know, never a reason to refuse an agent.
-    if (outcome.decision.warning) onNotice(outcome.decision.warning, "warn");
-    return true;
-  }, [onNotice, project.id, project.name]);
   const rootsRef = useRef(roots);
   rootsRef.current = roots;
 
@@ -2179,9 +1884,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
   // actual PTY: timing this from addTerminal raced terminal mounting and could
   // silently leave a freshly opened agent with no context at all.
   const pendingTerminalPrompts = useRef(new Map<string, string>());
-  /** Prompt to type into the next agent started on another machine. */
-  const remoteSeedRef = useRef<string | undefined>(undefined);
-  const remotePrRef = useRef<{ number: number; branch: string } | undefined>(undefined);
   const pendingAgentSpawnOps = useRef(
     new Map<
       string,
@@ -2273,8 +1975,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
       paneGroup?: string,
       runIdentity?: { componentId: string; runCommandId: string },
       spawnedTask?: TermSubTab["spawnedTask"],
-      /** Run on this other machine ("remote:<workspaceId>", already connected). */
-      machine?: string,
     ) => {
       if(project.readOnly||isReadOnlyHost()){onNotice("This project is read-only. Terminal and agent execution is unavailable.");return "";}
       const id = tabId();
@@ -2288,16 +1988,13 @@ const ProjectViewBody = memo(function ProjectViewBody({
       // end up on the default login. An explicit `profile` still wins — a
       // resume or a wake reopens a conversation owned by a specific account.
       const launchedCli = agentIdForCommand(command);
-      // A terminal on another machine uses that machine's own logins: this
-      // Mac's account directories do not exist there.
-      const accountEnv = machine
-        ? []
-        : (extraEnv ?? (launchedCli ? launchEnvSync(launchedCli) : []));
+      const accountEnv =
+        extraEnv ?? (launchedCli ? launchEnvSync(launchedCli) : []);
       // Before the env is primed (the first launches after start-up) a named
       // account has no env to hand yet. Launching anyway put the CLI on the
       // Default login: it ran, renewed and was billed as an account the user
       // had not chosen. Hold the terminal until the account's env resolves.
-      const pendingAccount = machine ? null : unresolvedLaunchAccount({
+      const pendingAccount = unresolvedLaunchAccount({
         cli: launchedCli,
         extraEnv,
         profile,
@@ -2308,7 +2005,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       // A task's unattended mode, where its CLI needs environment as well as a
       // flag for it (opencode's permission pin, omp's approval overlay).
       const env = [
-        ...(machine ? [] : portEnv(portForPath(cwd))),
+        ...portEnv(portForPath(cwd)),
         ...managedEnv,
         ...accountEnv,
         ...unattendedEnvFor(command),
@@ -2342,7 +2039,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
           componentId: runIdentity?.componentId,
           runCommandId: runIdentity?.runCommandId,
           spawnedTask,
-          ...(machine ? { machine, launchedAt: Date.now() } : {}),
         },
       ]);
       if (activate) setActiveTabId(id);
@@ -2547,7 +2243,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
       });
       if (d.recovered && decision.markFallback) activatedRecoveredTerminalRef.current = true;
       if (d.recovered && decision.activate) suppressNextNewTabOpenerRef.current = true;
-      if (d.recovered) reconnectDiagnostic("tab-attached");
       attachTerminal(
         d.ptyId,
         d.cwd,
@@ -2560,38 +2255,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
       );
     });
   }, [project.id, attachTerminal, thisInstance, terminalRecoveryMemory]);
-  // Settings → Tailscale → Open: a terminal on another machine, proxied by a
-  // local pty. Only the visible project takes it; attachTerminal re-focuses a
-  // tab that is already open for the same pty.
-  useEffect(() => {
-    if (!visible) return;
-    const onOpen = (event: Event) => {
-      const d = (event as CustomEvent<TailnetOpenDetail>).detail;
-      if (d) attachTerminal(d.ptyId, d.cwd, d.title, "⇄", true);
-    };
-    window.addEventListener(TAILNET_OPEN_EVENT, onOpen);
-    return () => window.removeEventListener(TAILNET_OPEN_EVENT, onOpen);
-  }, [visible, attachTerminal]);
-  // Allow turned off over there, or Disconnect here: the tabs go with the link.
-  const tailnet = useTailnetRemote();
-  const tailnetSeen = useRef(new Set<number>());
-  useEffect(() => {
-    for (const tab of tabsRef.current) {
-      if (tab.type !== "terminal") continue;
-      const ptyId = tab.attachId ?? tab.ptyId;
-      if (ptyId == null) continue;
-      const link = linkForPty(ptyId);
-      if (link) {
-        tailnetSeen.current.add(ptyId);
-        if (link.phase.kind === "revoked") {
-          forgetLink(ptyId);
-          closeTabRef.current?.(tab.id, "automatic");
-        }
-      } else if (tailnetSeen.current.delete(ptyId)) {
-        closeTabRef.current?.(tab.id, "automatic");
-      }
-    }
-  }, [tailnet]);
   useEffect(() => {
     if (!thisInstance) return;
     const groups = recoverLiveGroups(
@@ -2758,7 +2421,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       // browser view cannot be drawn under it — so the page you just asked for
       // would be hidden by the thing you asked with. Closing it is what the user
       // was about to do anyway.
-      if (activate) dismissPeekRef.current();
+      if (activate && getSettings().sidebarOverlay) dismissPeekRef.current();
       return id;
     },
     [],
@@ -2787,277 +2450,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
       },
     ]);
     setActiveTabId(id);
-    dismissPeekRef.current();
+    if (getSettings().sidebarOverlay) dismissPeekRef.current();
     return id;
   }, []);
-
-  /** Open a relay conversation as its own tab — the everyone channel (peer
-   *  null) or a DM — reusing one already open for it. */
-  const openChat = useCallback((peer: string | null, name: string) => {
-    const existing = tabsRef.current.find(
-      (t): t is ChatSubTab => t.type === "chat" && !t.accountConversation && t.peer === peer,
-    );
-    if (existing) {
-      activateOpenedTab(existing.id);
-      return;
-    }
-    const id = tabId();
-    setTabs((prev) => [...prev, { id, type: "chat", peer, name }]);
-    setActiveTabId(id);
-  }, [activateOpenedTab]);
-
-  const openAccountChat = useCallback((conversation: AccountConversation) => {
-    const existing = tabsRef.current.find(t => t.type === "chat" && t.accountConversation?.teamId === conversation.teamId && t.accountConversation?.userId === conversation.userId && t.peer === conversation.peer);
-    if (existing) {
-      // A message link into an open conversation: carry the message to focus.
-      if (conversation.focusMessage) setTabs(prev => prev.map(t => t.id === existing.id && t.type === "chat" && t.accountConversation ? {...t, accountConversation:{...t.accountConversation, focusMessage:conversation.focusMessage}} : t));
-      activateOpenedTab(existing.id);
-      return;
-    }
-    const id = tabId();
-    setTabs(prev => [...prev, {id, type:"chat", peer:conversation.peer, name:conversation.name, accountConversation:conversation}]);
-    setActiveTabId(id);
-    dismissPeekRef.current();
-  }, [activateOpenedTab]);
-
-  // ---- live editing ----
-  // Owner-side sessions this project started, keyed by path. Outside React
-  // state on purpose: an OwnerSession holds a Monaco model subscription and
-  // per-keystroke state, and copying it on every render would break both.
-  const shared = useRef(new Map<string, OwnerSession>());
-  // closeTab is a stable callback but needs the manager, which arrives as a
-  // prop. The instance itself never changes; the ref is just how a [] callback
-  // reaches it.
-  const collabRef = useRef(relay.collab);
-  collabRef.current = relay.collab;
-  const ownerCursorAt = useRef(0);
-
-  // A normal project close unmounts this view directly (hibernation closes
-  // tabs first). Release collaboration owners here as the project boundary;
-  // FileView independently releases each project:tab Monaco owner.
-  useEffect(
-    () => () => {
-      for (const session of shared.current.values()) {
-        collabRef.current.close(session.doc);
-      }
-      shared.current.clear();
-      for (const tab of tabsRef.current) {
-        if (tab.type === "collab") {
-          collabRef.current.close(tab.doc);
-          monaco.editor
-            .getModels()
-            .find(
-              (model) =>
-                model.uri.scheme === "canopy-collab" &&
-                model.uri.path.startsWith(`/${tab.doc}/`),
-            )
-            ?.dispose();
-        } else if (tab.type === "shared-project") {
-          collabRef.current.leaveProject(tab.doc);
-        }
-      }
-    },
-    [project.id],
-  );
-
-  const sharedDocFor = useCallback(
-    (path: string) => shared.current.get(path),
-    [],
-  );
-
-  const sendOwnerCursor = useCallback(
-    (path: string, anchor: number, head: number) => {
-      const s = shared.current.get(path);
-      if (!s) return;
-      // Same 50ms floor the guest view uses: presence is droppable, and a caret
-      // dragged across a file must not become a frame per pixel.
-      const now = Date.now();
-      if (now - ownerCursorAt.current < 50) return;
-      ownerCursorAt.current = now;
-      s.sendCursor(anchor, head);
-    },
-    [],
-  );
-
-  /** Share the open file with a member, live. This is the ONLY place a path
-   *  becomes a shareable document, and it is reachable only from a click. */
-  const shareFileLive = useCallback(
-    (path: string, name: string, member: string, memberName: string) => {
-      let session = shared.current.get(path);
-      if (!session) {
-        const model = monaco.editor.getModel(monaco.Uri.file(path));
-        if (!model) {
-          onNotice(
-            "Open the file in the editor before sharing it live.",
-            "error",
-          );
-          return;
-        }
-        session = relay.collab.share(path, model);
-        shared.current.set(path, session);
-      }
-      session.offerTo(member, name, languageForPath(path) ?? null);
-      onNotice(
-        `Offered ${name} to ${memberName} — live once they accept.`,
-        "success",
-      );
-    },
-    [onNotice, relay],
-  );
-
-  /** Share the whole project with a member. The teammate browses the file tree
-   *  and opens any file on demand; each open resolves to the same live-edit
-   *  path as `shareFileLive`. Setting `onServeFile` here makes THIS project the
-   *  one that answers those opens. */
-  const shareProjectLive = useCallback(
-    (member: string, memberName: string) => {
-      const root = rootsRef.current[0];
-      if (!root) {
-        onNotice("This project has no folder to share.", "error");
-        return;
-      }
-      relay.collab.onServeFile = async (r, relPath, to) => {
-        const abs = r.endsWith("/") ? r + relPath : `${r}/${relPath}`;
-        // Open it in our own editor and bring it to the front, so the sharer
-        // sees and can follow whatever a teammate opens.
-        await openFileRef.current(abs);
-        let session = shared.current.get(abs);
-        if (!session) {
-          let model = monaco.editor.getModel(monaco.Uri.file(abs));
-          if (!model) {
-            try {
-              model = modelFor(abs, await ipc.fsReadText(abs, sizeLimitFor("code")));
-            } catch {
-              onNotice(`Couldn't open ${relPath} to share.`, "error");
-              return;
-            }
-          }
-          session = relay.collab.share(abs, model);
-          shared.current.set(abs, session);
-        }
-        session.offerTo(
-          to,
-          basename(relPath) || relPath,
-          languageForPath(abs) ?? null,
-        );
-        const opener =
-          relay.status.members.find((m) => m.id === to)?.name ?? "A teammate";
-        onNotice(`${opener} opened ${basename(relPath) || relPath}`);
-      };
-      relay.collab.shareProject(root, project.name, member);
-      onNotice(
-        `Sharing "${project.name}" with ${memberName} — they can open any file live.`,
-        "success",
-      );
-    },
-    [onNotice, relay, project.name],
-  );
-
-  // Keep our owned-file handles in step with the manager: when a share ends
-  // (the "Collaborating" cross, a closed tab, the relay dropping), drop the
-  // stale entry so the file's "Share live" button stops reading as "Sharing".
-  useEffect(() => {
-    for (const [path, session] of [...shared.current]) {
-      if (!relay.collab.get(session.doc)) shared.current.delete(path);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [relay.collabTick]);
-
-  // A guest session appears only when the owner answers our `open` with a
-  // snapshot, so the tab is opened from the manager's state rather than at the
-  // moment we accept — there is nothing to show until the text arrives.
-  // Guarded on `visible` so a guest session only opens in the active project
-  // instead of stealing the active tab in every backgrounded project.
-  useEffect(() => {
-    if (!visible) return;
-    const open = tabsRef.current.filter(
-      (t): t is CollabSubTab => t.type === "collab",
-    );
-    for (const [doc, meta] of relay.collab.liveGuests()) {
-      if (open.some((t) => t.doc === doc)) continue;
-      const id = tabId();
-      setTabs((prev) => [
-        ...prev,
-        { id, type: "collab", doc, name: meta.name, ownerName: meta.ownerName },
-      ]);
-      setActiveTabId(id);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [relay.collabTick, visible]);
-
-  // A teammate shared their whole project: open one browser for it in the
-  // project that's in front (guarding on `visible` keeps it from opening a
-  // duplicate in every other mounted project).
-  useEffect(() => {
-    if (!visible) return;
-    const open = tabsRef.current.filter(
-      (t): t is SharedProjectSubTab => t.type === "shared-project",
-    );
-    for (const [doc, meta] of relay.collab.joinedProjects) {
-      if (open.some((t) => t.doc === doc)) continue;
-      const id = tabId();
-      setTabs((prev) => [
-        ...prev,
-        {
-          id,
-          type: "shared-project",
-          doc,
-          name: meta.name,
-          ownerName: meta.fromName,
-        },
-      ]);
-      setActiveTabId(id);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [relay.collabTick, visible]);
-
-  // Tell App which conversation is in front so it can skip toasts for it —
-  // only the visible project speaks, or every mounted one would overwrite it.
-  const activeTabForChat = tabs.find((t) => t.id === activeTabId);
-  const activeChatPeer =
-    visible && activeTabForChat?.type === "chat"
-      ? activeTabForChat.peer
-      : undefined;
-  useEffect(() => {
-    if (!visible) return;
-    relay.reportActiveChat(activeChatPeer);
-    return () => relay.reportActiveChat(undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, activeChatPeer]);
-
-  // Ring chat tabs that received something while not in front.
-  //
-  // Identity, not position. This tracked a running index into the transcript,
-  // but App caps that transcript at 500 and empties it on disconnect — so once
-  // 500 messages had gone by, the length stopped growing, `slice(500)` was
-  // forever empty, and chat tabs never rang again for the rest of the session.
-  // Disconnecting broke it the other way: the index pointed past the end of a
-  // now-empty array, and nothing rang until 500 fresh messages had arrived.
-  // Comparing ids against what we've already seen survives both, because it
-  // never assumes the transcript only grows.
-  const chatSeen = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    const seen = chatSeen.current;
-    // First run seeds without ringing: history loaded before this view existed
-    // is not "new", it is just history.
-    chatSeen.current = new Set(relay.chat.map((m) => m.id));
-    if (seen === null) return;
-    const fresh = relay.chat.filter((m) => !seen.has(m.id));
-    if (fresh.length === 0) return;
-    const selfId = relay.status.self_id;
-    setTabs((prev) =>
-      prev.map((t) => {
-        if (t.type !== "chat" || (t.id === activeTabId && visible)) return t;
-        const mine = fresh.some((m) =>
-          t.peer === null
-            ? m.to === null && m.from !== selfId
-            : m.from === t.peer && m.to === selfId,
-        );
-        return mine ? { ...t, unread: true } : t;
-      }),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [relay.chat]);
 
   // Repo toplevels for this project's components, resolved once per component
   // set: the PR inbox needs them to tell one of this project's PRs (open it
@@ -3190,30 +2585,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
                 ),
             ),
           );
-          // Agents started on another machine from here: their digests live on
-          // that machine, re-keyed to the terminal's alias.
-          return connectedMachines()
-            .then((machines) => {
-              if (!machines.length) return [];
-              // When each remote tab started, by alias: an older digest under the
-              // same id on that machine is another terminal's.
-              const launchedAt = new Map<number, number>();
-              for (const t of tabsRef.current)
-                if (t.type === "terminal" && t.machine && t.ptyId != null && t.launchedAt) launchedAt.set(t.ptyId, t.launchedAt);
-              return fetchMachineDigests(machines, thisInstanceRef.current, launchedAt);
-            })
-            .catch(() => [])
-            .then((remote) => {
-              const all = remote.length ? [...mine, ...remote] : mine;
-              // Bail when unchanged — otherwise this was an unconditional full
-              // re-render of every open project, every 4 seconds, forever.
-              setWsDigests((prev) =>
-                prev.length === all.length &&
-                JSON.stringify(prev) === JSON.stringify(all)
-                  ? prev
-                  : all,
-              );
-            });
+          // Bail when unchanged — otherwise this was an unconditional full
+          // re-render of every open project, every 4 seconds, forever.
+          setWsDigests((prev) =>
+            prev.length === mine.length &&
+            JSON.stringify(prev) === JSON.stringify(mine)
+              ? prev
+              : mine,
+          );
         })
         .catch(() => {});
     load();
@@ -3278,8 +2657,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
     const open: RememberedTerminal[] = tabs
       .filter(
         (t): t is TermSubTab =>
-          t.type === "terminal" && !t.exited && !t.micro && !t.chore &&
-          rememberableTab(t),
+          t.type === "terminal" && !t.exited && !t.micro && !t.chore,
       )
       .map((t) => ({
         cwd: t.cwd,
@@ -3551,7 +2929,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         const tab = tabsRef.current.find(t => t.id === item.agent.tabId && t.type === "terminal") as TermSubTab | undefined;
         if (!tab) continue;
         if (item.action.kind === "resume" && item.action.sourceProfile === ask.profile) continue;
-        if (item.action.kind === "resume" && item.action.sourceProfile && !isRemoteHost() && canHandOver()) {
+        if (item.action.kind === "resume" && item.action.sourceProfile && canHandOver()) {
           const moved = await moveAgentRef.current(tab.id, ask.profile, { sessionId: item.action.sessionId });
           if (moved?.outcome === "restored") onNoticeRef.current(`${item.agent.label} stayed on its account: ${moved.reason}`, "error");
           if (moved?.outcome === "failed") onNoticeRef.current(`${item.agent.label} could not move: ${moved.reason}`, "error");
@@ -4267,7 +3645,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         !a.text ||
         !a.brief
       ) {
-        throw new Error("Canopy received an incomplete agent spawn request");
+        throw new Error("ztide received an incomplete agent spawn request");
       }
       const placement: AgentSpawnPlacement =
         a.placement === "hidden"
@@ -4321,7 +3699,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       const cli = target.cli;
       const launchOptions = target.options;
       const fleet = await gateManagedLaunch(cli, installed);
-      if (!fleet.allowed) throw new Error("Canopy's fleet gate refused this agent launch");
+      if (!fleet.allowed) throw new Error("ztide's fleet gate refused this agent launch");
       // autoClose = the micro-task contract, reused whole: the env below
       // exposes canopy_job_done to the child, and the protocol line tells it
       // to report and stop — after which the same teardown a Tasks run gets
@@ -4920,7 +4298,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           project.id,
           note.id,
           "doing",
-          "Canopy",
+          "ztide",
           "handed to an agent",
         ).catch(() => {});
       }
@@ -4975,7 +4353,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             project.id,
             entry.id,
             "blocked",
-            "Canopy",
+            "ztide",
             error ? `research setup failed — ${String(error)}` : "the agent never started",
           ),
           open: (entry) => openResearch(entry.id, entry.title),
@@ -4999,7 +4377,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   /** Forward a ticket to research instead of to an implementer: the same
    *  startResearch path — harness, stage rail, blocked-on-failure — with the
    *  question composed from the ticket and the entry linked back to it.
-   *  Nothing is written to the tracker; Canopy stays a reader of it. */
+   *  Nothing is written to the tracker; ztide stays a reader of it. */
   const researchTicket = useCallback(
     async (ticket: ipc.TicketInfo) => {
       await startResearch(ticketResearchQuestion(ticket), "", {
@@ -5539,9 +4917,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
     [onNotice, startMicroTask, switchTo, ticketRepo],
   );
 
-  // Plans that were waiting for approval when Canopy last closed come back
+  // Plans that were waiting for approval when ztide last closed come back
   // (tucked in the corner), and an approval — here or in team chat, even one
-  // given while Canopy was closed — still starts their agent.
+  // given while ztide was closed — still starts their agent.
   const planResumers = useRef<Record<string, PlanResumer>>({});
   planResumers.current = {
     adhoc: (brief, _planId, p) =>
@@ -5567,7 +4945,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
    *  re-explaining everything the last one already worked out.
    *
    *  This is the door out of the one-shot. The agent's own transcript survives
-   *  the teardown (session_forget only drops Canopy's digest), so resuming by
+   *  the teardown (session_forget only drops ztide's digest), so resuming by
    *  the recorded session id reopens the conversation with every file it read
    *  and every conclusion it reached still in context — as a normal terminal,
    *  restorable and persistent, not a task. It ends where the task ended, which
@@ -5981,15 +5359,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
   // ring without each one having to remember to.
   useEffect(() => {
     if (!visible || !activeTabId) return;
-    // Chat tabs keep their own unread flag — a message you have not read is not
-    // an agent lifecycle, and nothing about it was ever wrong.
-    setTabs((prev) =>
-      prev.some((t) => t.id === activeTabId && t.type === "chat" && t.unread)
-        ? prev.map((t) =>
-            t.id === activeTabId ? ({ ...t, unread: false } as SubTab) : t,
-          )
-        : prev,
-    );
     // A terminal's ring lives on the attention axis. Focus may clear `unseen`
     // and may never clear `blocked`: glancing at a tab does not answer the
     // question on it.
@@ -6565,7 +5934,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       // wait out the turn, then kill + forget, closing the tab if it had one.
       // Blocked → the agent wants the user: bring its tab forward, or mark the
       // Tasks row for a detached run, which is where the user goes to answer.
-      // Only ever acts on a run Canopy started: a normal session that somehow
+      // Only ever acts on a run ztide started: a normal session that somehow
       // calls the tool gets the notice and nothing else.
       if (a.kind === "job_done") {
         const tab = tabsRef.current.find(
@@ -6605,7 +5974,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             project.id,
             bound,
             a.status === "blocked" ? "blocked" : "researched",
-            "Canopy",
+            "ztide",
             a.summary || "the run reported it was finished",
           ).catch(() => {});
         }
@@ -6903,7 +6272,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
               ? `Started an agent in ${d.dir}.`
               : // startMicroTask has already told the user why on screen; the
                 // caller gets the fact, which is what it can act on.
-                `Couldn't start an agent in ${d.dir} — Canopy refused the launch (no agent CLI installed, or the workspace it needed could not be prepared).`,
+                `Couldn't start an agent in ${d.dir} — ztide refused the launch (no agent CLI installed, or the workspace it needed could not be prepared).`,
           ),
         (err) => answer(false, `Couldn't start an agent in ${d.dir}: ${String(err)}`),
       );
@@ -6945,8 +6314,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   //
   // Every step degrades on purpose, because a target is a description of the
   // world as it was when a notification went out. A terminal that has since
-  // exited falls back to the panel that still knows about the run; a peer who
-  // has left falls back to the Team panel. The user is already in the right
+  // exited falls back to the panel that still knows about the run. The user is already in the right
   // project by the time this runs, so the worst case is a short walk rather
   // than a dead end — but it says which fallback it took, so a click that
   // didn't do what the banner promised never looks like the app ignoring it.
@@ -6962,10 +6330,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
           .filter((t): t is TermSubTab => t.type === "terminal")
           .map((t) => ({ id: t.id, ptyId: t.ptyId, attachId: t.attachId })),
         detachedPtys: microRunsRef.current.map((r) => r.ptyId),
-        members: relay.status.members.map((m) => ({
-          key: m.key,
-          name: m.name,
-        })),
       });
       if (act.do === "tab") {
         setActiveTabId(act.tabId);
@@ -6980,10 +6344,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
             projectId: project.id,
             dedupe: `link-fallback:${project.id}:${act.panel}`,
           });
-      } else if (act.do === "chat") {
-        openChat(act.peer, act.name);
-      } else if (act.do === "account-chat") {
-        openAccountChat(act.conversation);
       } else if (act.do === "pr") {
         // Re-resolved against the live list: still open → its native tab,
         // merged or closed since → the URL in the browser.
@@ -7038,8 +6398,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
     return () => window.removeEventListener("canopy:deep-link", onLink);
   }, [
     project.id,
-    openChat,
-    openAccountChat,
     openNote,
     openResearch,
     openTaskHistory,
@@ -7047,7 +6405,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
     openPrByNumber,
     onNotice,
     repoPaths,
-    relay.status.members,
   ]);
 
   // A browser-control op (canopy_browser_*): pick the preview tab it targets —
@@ -7139,7 +6496,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   }, [project.id, project.components, openPreview, patchTabRaw, showBrowserPip]);
 
   /** A pull request, commit, issue or file on a git host, opened as the tab
-   *  Canopy already has for it rather than as a page of github.com. False for
+   *  ztide already has for it rather than as a page of github.com. False for
    *  everything that isn't openable *right now* — someone else's repository, a
    *  fork's PR, a commit never fetched, a path on a branch we don't have — and
    *  the caller shows the page instead. resolveGitLink decides; this only
@@ -7229,21 +6586,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
     return () => window.removeEventListener("canopy:open-file", onOpen);
   }, [project.id]);
 
-  // App routed a share card from team chat here: the card already resolved to
-  // a checkout in this project. Not gated on `visible`, like OPEN_GIT_LINK.
-  useEffect(() => {
-    const onShare = (e: Event) => {
-      const d = (e as CustomEvent<OpenShareActionDetail>).detail;
-      if (!d?.action || d.projectId !== project.id) return;
-      void openGitTarget(d.action).catch(() => false);
-    };
-    window.addEventListener(OPEN_SHARE_ACTION_EVENT, onShare);
-    return () => window.removeEventListener(OPEN_SHARE_ACTION_EVENT, onShare);
-  }, [project.id, openGitTarget]);
-
   // A link the user clicked, from anywhere in the app: main.tsx delegates every
   // anchor through links.ts, which asks here first when Settings → Browser says
-  // links open in Canopy.
+  // links open in ztide.
   //
   // Only the project in front answers — every open project has one of these
   // mounted, and a link clicked in the one you are looking at must not open a
@@ -7309,7 +6654,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       );
       // A staging failure (cwd outside the project) still opens the file itself.
       const ready =
-        !inside && cwd && !isRemoteHost()
+        !inside && cwd
           ? ipc
               .spotStageDropImages(cwd, [path])
               .then(([staged]) => staged ?? path, () => path)
@@ -7629,12 +6974,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
     // once here covers a finished task and an abandoned one alike. recordTaskEnd
     // ignores a run that already settled, so "stopped" can't clobber "done".
     const closingTab = tabsRef.current.find((t) => t.id === id);
-    // A tab opened from another machine over Tailscale: let go of the link (the
-    // process over there keeps running).
-    if (closingTab?.type === "terminal") closeLink(closingTab.attachId ?? closingTab.ptyId ?? -1);
-    // A terminal on another machine has no local folder to reap: its cwd is a
-    // path on that machine, and no git call here may be made from it.
-    if (closingTab?.type === "terminal" && closingTab.cwd && !closingTab.machine && origin !== "settle") {
+    if (closingTab?.type === "terminal" && closingTab.cwd && origin !== "settle") {
       const closingCwd = closingTab.cwd;
       // After the unmount's PTY kill, not during it: git won't remove a
       // folder a live process still holds open.
@@ -7653,25 +6993,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
     ) {
       terminalAttachmentQueue.forget(project.id, closingTab.attachId);
     }
-    if (origin === "user" && closingTab?.type === "terminal" && closingTab.viaAll) {
-      // Closing the tab lets go of the session; remember that, or the next
-      // refresh of "All workspaces" would add it straight back.
-      const route = closingTab.ptyId != null ? routeOf(closingTab.ptyId) : null;
-      const sessionId = closingTab.reconnect?.sessionId ?? route?.id;
-      const env = closingTab.machine ?? route?.env;
-      if (sessionId != null && env) closedViaAllRef.current.add(closedKey(env, sessionId));
-    }
     if (closingTab?.type === "preview") forgetBrowserTarget(id);
-    // A terminal open in a native window: this tab lets go of it, the window
-    // keeps it (nothing here stops it; see handover.rs).
-    if (
-      closingTab?.type === "terminal" &&
-      handedState(handoverRef.current, closingTab.ptyId) !== null
-    ) {
-      void forgetHandedOver(closingTab.ptyId as number)
-        .catch(() => {})
-        .then(() => refreshHandoverStatus());
-    }
     if (
       origin === "user" &&
       closingTab?.type === "terminal" &&
@@ -7770,34 +7092,12 @@ const ProjectViewBody = memo(function ProjectViewBody({
           setTimeout(() => void ipc.sessionForget(sid).catch(() => {}), 4000);
       }
       if (closing?.type === "file") {
-        // Closing the tab disposes the model the OwnerSession is subscribed
-        // to, so the share has to end first — otherwise it sits there holding
-        // a dead model and every remote edit throws.
-        const share = shared.current.get(closing.file.path);
-        if (share) {
-          collabRef.current.close(share.doc);
-          shared.current.delete(closing.file.path);
-        }
         const uri = monaco.Uri.file(closing.file.path);
         closeEditorModelOwner(
           `${project.id}:${closing.id}`,
           uri.toString(),
           monaco.editor.getModel(uri) ?? undefined,
         );
-      }
-      if (closing?.type === "collab") {
-        collabRef.current.close(closing.doc);
-        monaco.editor
-          .getModels()
-          .find(
-            (m) =>
-              m.uri.scheme === "canopy-collab" &&
-              m.uri.path.startsWith(`/${closing.doc}/`),
-          )
-          ?.dispose();
-      }
-      if (closing?.type === "shared-project") {
-        collabRef.current.leaveProject(closing.doc);
       }
       const closingIndex = prev.findIndex((t) => t.id === id);
       const next = prev
@@ -8039,10 +7339,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
    *  conversation. A day later the sweep below cleans up its worktree. */
   const settleTab = useCallback((id: string) => {
     const tab = tabsRef.current.find((t): t is TermSubTab => t.id === id && t.type === "terminal");
-    if (!tab || tab.machine) return;
-    // A terminal attached from elsewhere or handed to a native window keeps
+    if (!tab) return;
+    // A terminal attached from elsewhere keeps
     // running when this tab closes, so settling it would stop nothing.
-    if ((tab.attachId != null && !tab.killAttachedOnClose) || handedState(handoverRef.current, tab.ptyId) !== null) {
+    if (tab.attachId != null && !tab.killAttachedOnClose) {
       onNotice("This agent runs outside this tab. Close it where it runs, then settle.");
       return;
     }
@@ -8491,20 +7791,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
   }, [closeTerminalGroup]);
   closeActiveGroupRef.current = closeActiveGroup;
 
-  // The owner stopped sharing (or we left from elsewhere): close any shared
-  // -project tab whose project is no longer joined.
-  useEffect(() => {
-    for (const t of tabsRef.current) {
-      if (
-        t.type === "shared-project" &&
-        !relay.collab.joinedProjects.has(t.doc)
-      ) {
-        closeTabRef.current(t.id);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [relay.collabTick]);
-
   // ---------- files ----------
 
   // The file whose open is in flight. On a remote workspace the stat and read
@@ -8531,10 +7817,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
           // Outside every project folder: every open path asks for that one
           // file here, so no click site can forget to. Native code decides.
           if (!String(err).includes("outside")) throw err;
-          // On a workspace its host decides: it reads an agent's scratch files
-          // itself (scratch-files.mjs), and a grant made on this computer
-          // would be for a file that is not on it.
-          if (isRemoteHost()) throw new Error(OUTSIDE_WORKSPACE);
           await ipc.fsGrantLinkFile(path);
           return ipc.fsStat(path);
         });
@@ -8564,7 +7846,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         console.warn("open failed", path, err);
         // The grant's own refusal (setting off, credentials) says why; pass it on.
         const why = String(err).replace(/^Error:\s*/, "");
-        const refusal = /Settings → Privacy|credentials|private data/.test(why) || why === OUTSIDE_WORKSPACE;
+        const refusal = /Settings → Privacy|credentials|private data/.test(why);
         onNotice(
           `Can't open ${basename(path)} — ${
             refusal ? why : "it may have been moved or deleted."
@@ -9224,7 +8506,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
    *  as the CLI's first hook event reveals it.
    *
    *  Stamped while the run is alive because there is no later. When a task
-   *  ends, Canopy forgets its session (session_forget, so a one-shot never
+   *  ends, ztide forgets its session (session_forget, so a one-shot never
    *  turns up in restorables) and the pty dies, taking the pty→session binding
    *  with it — but the CLI's own transcript stays on disk, and this id is the
    *  only handle left on it. That is what "Continue as a session" resumes.
@@ -9372,27 +8654,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
               ...(t.pinned ? { pinned: true } : {}),
             });
           }
-          // A terminal that ran on another machine cannot be woken here: it
-          // would start on this one. Its session is still on that machine, so a
-          // placeholder holds its place and offers to reconnect. Nothing is
-          // connected until the person asks. Without the session's id there is
-          // nothing to reattach to, and the tab is dropped as before.
-          if (t.machine && t.machine !== "local") {
-            if (typeof t.machineSessionId !== "number") return null;
-            return push({
-              id: tabId(),
-              type: "terminal",
-              cwd: t.cwd,
-              ...adoptSnapshotNames(t),
-              ptyId: null,
-              command: t.command,
-              icon: t.icon,
-              machine: t.machine,
-              reconnect: { sessionId: t.machineSessionId },
-              ...(t.pinned ? { pinned: true } : {}),
-              ...(t.settled ? { settled: true } : {}),
-            });
-          }
+          // A terminal that ran on another machine (an older snapshot) cannot be
+          // woken here: it would start on this one.
+          if (t.machine && t.machine !== "local") return null;
           const { command } = terminalLaunch(t);
           // Back on the account it slept on, or the resume command is right
           // and the store it reads is wrong.
@@ -9499,13 +8763,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
           return push({ id: tabId(), type: "mcp", server: t.server });
         case "claim":
           return push({ id: tabId(), type: "claim", claimId: t.claim.id, claim: t.claim });
-        case "chat":
-          return push({
-            id: tabId(),
-            type: "chat",
-            peer: t.peer,
-            name: t.name,
-          });
       }
     },
     [addTerminal, patchFile, patchTabRaw, ticketRepo, restoreTerminalNames],
@@ -9713,7 +8970,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           note: "No live agent to receive the comments — open its terminal first.",
         };
       }
-      // Unattended: this resume is Canopy's doing, not the user's — there is
+      // Unattended: this resume is ztide's doing, not the user's — there is
       // nobody at the keyboard to answer a permission prompt, and a session that
       // reopens in its configured Manual mode reads the comments and then stops.
       const cmd = restoreCommand(agentId, sessionId, { unattended: true });
@@ -9895,27 +9152,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
     [changeGroups],
   );
   const changeCount = changeGroups.reduce((n, g) => n + g.files.length, 0);
-  // Files teammates are editing live in a project we're sharing — no git
-  // presence until saved, scoped to this project's roots.
-  const collabChanges = useMemo(
-    () =>
-      relay.collab
-        .ownerChanges()
-        .filter((c) =>
-          rootsRef.current.some(
-            (r) => c.path === r || c.path.startsWith(r + "/"),
-          ),
-        ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [relay.collabTick, rootsKey],
-  );
-  const collabEditedCount = collabChanges.filter((c) => c.edited).length;
-  const collabPaths = useMemo(
-    () => new Set(collabChanges.filter((c) => c.edited).map((c) => c.path)),
-    [collabChanges],
-  );
-  const teamBadge =
-    relay.inbox.length + Object.values(relay.unread).reduce((a, b) => a + b, 0);
   const sectionOpen = (path: string) => openSections[path] ?? true;
   const pending = useMemo(
     () =>
@@ -10055,7 +9291,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         // The docked grip is a sibling of the panel, not a child of it, so it
         // has to be named here too — pressing it is the start of a resize, not
         // a click past the panel.
-        target.closest(".side-peek, .side-dock, .side-dock-grip, .rail")
+        target.closest(".side-peek, .side-dock, .side-dock-grip, .rail, .project-list")
       )
         return;
       dismiss();
@@ -10073,16 +9309,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
       window.removeEventListener(BROWSER_INPUT_EVENT, dismiss);
     };
   }, [sideOpen, cancelPeekOpen, cancelPeekClose, sidePrefs.clickOutsideCloses]);
-
-  // A shared session link, or "Shared sessions are under Team", shows Team.
-  useEffect(() => {
-    const open = () => {
-      setSideTab("team");
-      setPinned(true);
-    };
-    window.addEventListener(OPEN_TEAM_EVENT, open);
-    return () => window.removeEventListener(OPEN_TEAM_EVENT, open);
-  }, []);
 
   // Click is the latch: it pins the panel open so it survives the pointer
   // leaving. Clicking the pinned tab again puts it away.
@@ -10102,6 +9328,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
   );
   const openSettings = useCallback(
     () => window.dispatchEvent(new CustomEvent("canopy:open-settings")),
+    [],
+  );
+  const toggleProjectList = useCallback(
+    () => void updateSettings({ projectListOpen: !getSettings().projectListOpen }),
     [],
   );
   const toggleSidebar = useCallback(() => {
@@ -10387,7 +9617,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   }, [activeTabId, visible, pending, onDismissPending]);
 
   // The session the tray's model control acts on: the terminal you are looking
-  // at, when it runs a CLI whose model Canopy knows how to change; otherwise
+  // at, when it runs a CLI whose model ztide knows how to change; otherwise
   // the first such terminal in the project, for the tabs that are not terminals
   // at all. One derivation feeds both the chip and the click, so the menu can
   // never describe one session while the keystrokes go to another — which is
@@ -10428,7 +9658,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         sw = { ...sw, choices: refinedModels[agent] };
       }
       if (!agent || !sw) return null;
-      // A bare binary Canopy ships no entry for (gemini) has no registry name
+      // A bare binary ztide ships no entry for (gemini) has no registry name
       // to borrow, so it is named by the id — which is its command anyway.
       const label = agentCliFor(agent)?.name ?? agent;
       return { tabId: t.id, ptyId: t.ptyId, agent, label, sw };
@@ -10446,7 +9676,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   modelTargetRef.current = modelTarget;
 
   // Which CLI the front terminal is running, resolved independently of
-  // modelTarget: that one is null for any CLI Canopy can't switch models on
+  // modelTarget: that one is null for any CLI ztide can't switch models on
   // (Codex among them), and the plan chip has to work there too.
   // The CLI *and* the account, resolved together off the same terminal. Read
   // separately they drift: this falls back to the first terminal when the front
@@ -10499,7 +9729,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
       // decides. Callers with an explicit gesture (⇧↵, the hover action, a
       // context-menu entry) still pass their own.
       where?: "workspace" | "current",
-      machine?: Preference,
       /** The account chosen in the picker. Absent: the one this CLI was last
        *  launched with. */
       profileId?: string,
@@ -10508,51 +9737,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (!cwd) return;
       const target =
         where ?? (getSettings().agentWorkspaceByDefault ? "workspace" : "current");
-      const startOnMachine = async (remote: Target, name: string): Promise<RemoteStart> => {
-        if (remote.kind !== "remote") return { kind: "failed" };
-        try {
-          onNotice(`Starting ${cli.name} on ${name}…`, "info");
-          const connected = await connectMachine(remote.workspaceId);
-          const component = componentsRef.current.find((c) => c.path === cwd) ?? componentsRef.current[0];
-          const found = await remoteComponentFor(
-            () => connected.invoke<string>("store_load"),
-            connected.env,
-            project,
-            component,
-          );
-          // No complete copy of the project there: the setup flow owns that.
-          if (found.kind !== "found") return { kind: "not-set-up", invoke: connected.invoke, target: connected.target, root: connected.root };
-          // The agent's own workspace on that machine, by the same setting the
-          // local launch honours, made through that machine's git.
-          const prepared = await prepareRemoteWorkspace({
-            invoke: connected.invoke,
-            cwd: found.path,
-            name: project.name,
-            cliId: cli.id,
-            cliName: cli.name,
-            isolate: target === "workspace",
-            bootstrap: getSettings().workspaceBootstrap,
-            pr: remotePrRef.current,
-          });
-          remotePrRef.current = undefined;
-          for (const note of prepared.notes) onNotice(note, "warn");
-          // The account: a workspace has its own sign-ins, and a profile is a
-          // config directory on THIS Mac, so none is carried. Said once, only
-          // when a non-default account was chosen.
-          if (profileId && profileId !== DEFAULT_PROFILE)
-            onNotice(`${cli.name} on ${name} uses that workspace's own sign-in, not the account chosen here.`, "info");
-          // A setup that left work behind there hands it to this agent first.
-          const seed = withSetupFollowUp(takeSetupFollowUp(remote.workspaceId, project.id), remoteSeedRef.current);
-          remoteSeedRef.current = undefined;
-          const terminalId = addTerminal(prepared.cwd, launchCommand(cli), cli.name, cli.icon, false, undefined, undefined, true, undefined, undefined, undefined, connected.env);
-          if (terminalId && seed) pendingTerminalPrompts.current.set(terminalId, seed);
-          return { kind: "started" };
-        } catch (error) {
-          onNotice(`Could not start ${cli.name} on ${name}: ${String((error as Error)?.message ?? error)}`, "warn");
-          return { kind: "failed" };
-        }
-      };
-      if (machine && !(await prepareMachineLaunch(cli.id, machine, { label: componentsRef.current.find((c) => c.path === cwd)?.label }, startOnMachine))) return;
       // `undefined` is a probe that hasn't answered, never "not installed".
       // Ask now; if it still can't say, launch anyway: a missing binary fails
       // visibly in its own terminal, while guessing "missing" would run the
@@ -10656,7 +9840,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         };
         if (pendingSplitRef.current) completePendingSplit(terminal);
         else {
-          const id = addTerminal(
+          addTerminal(
             launchCwd,
             terminal.command,
             terminal.title,
@@ -10665,10 +9849,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
             terminal.env,
             terminal.profile,
           );
-          // This window is on the machine a setup just left work on.
-          const machineId = activeWorkspace()?.connection.workspaceId;
-          const brief = machineId ? takeSetupFollowUp(machineId, project.id) : undefined;
-          if (id && brief) pendingTerminalPrompts.current.set(id, brief);
         }
       } else if (cli.rebound || !cli.install) {
         pendingSplitRef.current = null;
@@ -10694,48 +9874,12 @@ const ProjectViewBody = memo(function ProjectViewBody({
       addTerminal,
       completePendingSplit,
       onNotice,
-      prepareMachineLaunch,
       project.name,
       activeContextRoot,
       repoPaths,
       switchTo,
     ],
   );
-
-  // An agent start that waited for a machine switch: now that this project is
-  // open on that machine, start it.
-  const launchCliRef = useRef(launchCli);
-  launchCliRef.current = launchCli;
-  const addTerminalRef = useRef(addTerminal);
-  addTerminalRef.current = addTerminal;
-  const startPrAgentRef = useRef(startPrAgent);
-  startPrAgentRef.current = startPrAgent;
-  const startTicketWorkRef = useRef(startTicketWork);
-  startTicketWorkRef.current = startTicketWork;
-  const repoPathsRef = useRef(repoPaths);
-  repoPathsRef.current = repoPaths;
-  useEffect(() => {
-    if (!visible) return;
-    const intent = takePendingLaunch(activeExecutionTarget(), canonicalProjectId(project));
-    if (!intent) return;
-    const cli = AGENT_CLIS.find((c) => c.id === intent.agentId);
-    if (!cli) return;
-    onNotice(`Starting ${cli.name} here.`, "info");
-    const at = intent.componentLabel
-      ? componentsRef.current.find((c) => c.label === intent.componentLabel)?.path
-      : undefined;
-    const first = at ?? componentsRef.current[0]?.path;
-    const repo = [...repoPathsRef.current].sort((a, b) => b.length - a.length).find((r) => first && (first === r || first.startsWith(`${r}/`))) ?? repoPathsRef.current[0] ?? "";
-    if (intent.then?.kind === "resume") {
-      const { sessionId, cwd } = intent.then.payload as { sessionId: string; cwd: string };
-      addTerminalRef.current(cwd, restoreCommand(TELEPORT_CLI_ID, sessionId) || undefined, TELEPORT_CLI_ID, cli.icon);
-    } else if (intent.then?.kind === "pr-review") void startPrAgentRef.current("review", repo, intent.then.payload as ipc.PrInfo, cli.id);
-    else if (intent.then?.kind === "pr-resolve") void startPrAgentRef.current("resolve", repo, intent.then.payload as ipc.PrInfo, cli.id);
-    else if (intent.then?.kind === "ticket") void startTicketWorkRef.current(intent.then.payload as ipc.TicketInfo, repo, cli.id);
-    else void launchCliRef.current(cli, at);
-    // Once per mount of a visible project: the intent is removed as it is taken.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, project.id]);
 
   /** Run `cli`'s updater in a run tab. Its exit re-probes versions (see
    *  onExited), so the badge clears the moment the update lands — no timers. */
@@ -10758,13 +9902,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   /** The launcher list — shell plus every agent CLI — for a given directory.
    *  Shared by the + menu, the empty-state grid and the component right-click
    *  menu so the three can't drift apart. */
-  const upload = useRemoteUpload(onNotice,()=>setTreeRefreshRevision(v=>v+1));
-  const uploadItems = (dir:string,chooseDestination=false):MenuItem[] => upload.startUpload ? [
-    {label:"Upload files…",onClick:()=>void (chooseDestination?upload.chooseUploadDestination!:upload.startUpload!)(dir,"files")},
-    {label:"Upload folder…",onClick:()=>void (chooseDestination?upload.chooseUploadDestination!:upload.startUpload!)(dir,"folder")},
-  ] : [];
   const launcherItems = (cwd: string): MenuItem[] => [
-    ...uploadItems(cwd),
     {
       label: "Shell",
       icon: <TerminalIcon size={15} />,
@@ -10784,7 +9922,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             : undefined,
       onClick: () => {
         void pickComponent(`New ${cli.name}`, cli.id, cwd).then((selection) => {
-          if (selection) void launchCli(cli, selection.component.path, "current", selection.machine, selection.profileId);
+          if (selection) void launchCli(cli, selection.component.path, "current", selection.profileId);
         });
       },
     })),
@@ -12048,7 +11186,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   moveTabToProfileRef.current = moveTabToProfile;
 
   const onAccountLimit = useCallback(async (tabId: string, limit: { message: string; sessionId?: string }) => {
-    if (isRemoteHost() || !canHandOver() || !getSettings().accountRotation || movingTabs.current.has(tabId)) return;
+    if (!canHandOver() || !getSettings().accountRotation || movingTabs.current.has(tabId)) return;
     const tab = tabsRef.current.find(t => t.id === tabId && t.type === "terminal") as TermSubTab | undefined;
     const target = agentTargetsRef.current.find(a => a.tabId === tabId);
     const cli = target && agentCliFor(target.agentId);
@@ -12066,7 +11204,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
 
   // Claude reports a limit through its StopFailure hook, tagged by canopy-hook.
   useEffect(() => {
-    if (isRemoteHost()) return;
     let stale = false;
     let stop: (() => void) | undefined;
     void ipc.onAgentEvents(lines => {
@@ -12087,7 +11224,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
   // Working and idle agents are left alone: a spent window alone is no reason to
   // interrupt one, or to discard what someone is typing to the other.
   useEffect(() => {
-    if (isRemoteHost()) return;
     void ensureAccountIntegration();
     const look = async () => {
       if (!getSettings().accountRotation) return;
@@ -12407,7 +11543,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   }, [project.vibe, project.components, vibeComponent, vibeRun]);
   // What proves a Build turn is sound. Name-matching the component's
   // *configured* commands — which is all this used to do — finds nothing in a
-  // project Canopy set up from nothing, so `check` was `unknown` on every turn,
+  // project ztide set up from nothing, so `check` was `unknown` on every turn,
   // the turn was permanently `incomplete`, and `verified` was unreachable for
   // exactly the users who did the least setup. `inferVibeCheck` keeps that
   // configured-command pick (byte-identical regex, same array order) and falls
@@ -12679,7 +11815,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
     // Stopping it yourself ends the crash-loop story. The incident only ever
     // cleared when the server came back on a port — so a person who stopped
     // it deliberately was left staring at "The app server keeps stopping",
-    // with Canopy insisting on a fault they had just chosen. A deliberate
+    // with ztide insisting on a fault they had just chosen. A deliberate
     // stop is an answer, not a symptom.
     if (
       event.requested &&
@@ -13471,9 +12607,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
             sessionId,
             digest,
             ptyId: activeTab.ptyId as number,
-            machine: activeTab.machine
-              ? { env: activeTab.machine, name: liveEnvironments.get(activeTab.machine)?.name ?? "Workspace" }
-              : undefined,
           };
         })()
       : null;
@@ -13537,13 +12670,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
     onEscape: () => setWsDrawerOpen(false),
   });
 
-  const peerMembers = useMemo(
-    () => relay.status.members.filter((m) => m.id !== relay.status.self_id),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [relay.status.members, relay.status.self_id],
-  );
-  const isRelayConnectedWithPeers =
-    relay.status.role !== "off" && peerMembers.length > 0;
   const activeFileTab = useMemo(
     () => (activeTab?.type === "file" ? activeTab : null),
     [activeTab],
@@ -13582,17 +12708,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
 
   // Stable PaneBar callbacks — identity only changes when their actual deps change,
   // not on every 4s stats sample, so the memoized PaneBar stays put between samples.
-  const isSharedFile = useMemo(
-    () => activeFileTab != null && shared.current.has(activeFileTab.file.path),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeFileTab, relay.collabTick],
-  );
-  const isProjectShared = useCallback(
-    (memberId: string) =>
-      relay.collab.projectSharedWith(rootsRef.current[0] ?? "").has(memberId),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [relay.collabTick],
-  );
   const onSelectTab = useCallback(
     (id: string, clickCount?: number) => {
       const tab = tabsRef.current.find((t) => t.id === id);
@@ -13618,92 +12733,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
       else closeTab(id, "user");
     },
     [closeTab, closeTerminalGroup],
-  );
-  // Only the owner of the connected Canopy workspace can share, and there a
-  // tab's pty id is the workspace's session id (NativeWorkspaceHost).
-  const canShareTerminals = shareAvailability().ok;
-  const shareWorkspaceId = workspaceConnection?.workspaceId;
-  /** A terminal as the Share sheet names it: the tab's title, this project
-   *  and the branch of the worktree its cwd is in. */
-  const shareableOf = useCallback(
-    (tab: TermSubTab): ShareableTerminal | null => {
-      if (tab.ptyId == null) return null;
-      let branch: string | undefined, depth = -1;
-      for (const { trees } of allWorktrees)
-        for (const w of trees)
-          if (w.branch && (tab.cwd === w.path || tab.cwd.startsWith(`${w.path}/`)) && w.path.length > depth) {
-            branch = w.branch.replace(/^refs\/heads\//, "");
-            depth = w.path.length;
-          }
-      return {
-        sessionId: tab.ptyId,
-        title: tabName(tab, { agent: isAgentTabRef.current(tab) }),
-        projectId: project.id,
-        projectName: project.name,
-        cwd: tab.cwd,
-        ...(branch ? { branch } : {}),
-        ...(shareWorkspaceId ? { workspaceId: shareWorkspaceId } : {}),
-      };
-    },
-    [allWorktrees, project.id, project.name, shareWorkspaceId],
-  );
-  const shareTerminalTab = useCallback(
-    (tab: TermSubTab) => {
-      const terminal = shareableOf(tab);
-      if (terminal) shareTerminal(terminal);
-    },
-    [shareableOf],
-  );
-  // The Team panel's Share sheet lists these by name (only in a workspace,
-  // where a tab's pty id is the workspace's session id).
-  useEffect(() => {
-    if (!canShareTerminals || !shareWorkspaceId) {
-      publishShareableTerminals(project.id, []);
-      return;
-    }
-    publishShareableTerminals(
-      project.id,
-      tabs.flatMap((t) =>
-        t.type === "terminal" && !t.run && !t.exited && t.exitCode == null
-          ? (shareableOf(t) ?? [])
-          : [],
-      ),
-    );
-  }, [tabs, shareableOf, canShareTerminals, shareWorkspaceId, project.id]);
-  useEffect(() => () => publishShareableTerminals(project.id, []), [project.id]);
-  const handOverTab = useCallback(
-    async (tab: TermSubTab) => {
-      if (tab.ptyId == null) return;
-      try {
-        await handOverToNative(tab.ptyId);
-      } catch (error) {
-        onNotice(String((error as Error)?.message ?? error), "error");
-      }
-      await refreshHandoverStatus();
-    },
-    [onNotice],
-  );
-  /** Resolves with the reason when the terminal could not be taken back. */
-  const takeBackTab = useCallback(
-    async (tab: TermSubTab): Promise<string | null> => {
-      if (tab.ptyId == null) return "This terminal has no session.";
-      const ptyId = tab.ptyId;
-      // Once it is back the tab shows a viewer on the session that already
-      // exists, as a recovered tab does: a Term with no attach id would start a
-      // new shell instead. Set first, so no render between the two can.
-      const before = { attachId: tab.attachId, killAttachedOnClose: tab.killAttachedOnClose };
-      patchTab(tab.id, { attachId: ptyId, killAttachedOnClose: true });
-      try {
-        await takeBackFromNative(ptyId);
-        await refreshHandoverStatus();
-        return null;
-      } catch (error) {
-        patchTab(tab.id, before);
-        await refreshHandoverStatus();
-        return String((error as Error)?.message ?? error);
-      }
-    },
-    [patchTab],
   );
   const onTabContextMenu = useCallback(
     (e: React.MouseEvent, tab: SubTab) => {
@@ -13778,15 +12807,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
                     ),
                   ]
                 : [];
-      const nativeWindowItem =
-        tab.type === "terminal"
-          ? handoverMenuItem({
-              available: nativeTermAvailable,
-              status: handover,
-              ptyId: tab.ptyId,
-              onOpen: () => void handOverTab(tab),
-            })
-          : null;
       const items: MenuItem[] =
         tab.type === "terminal"
           ? [
@@ -13796,17 +12816,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
                   if (tab.type === "terminal") startRename(tab);
                 },
               },
-              ...(nativeWindowItem ? [nativeWindowItem] : []),
-              ...(canShareTerminals && tab.ptyId != null && !tab.run
-                ? [
-                    {
-                      label: "Share with team…",
-                      onClick: () => {
-                        if (tab.type === "terminal") shareTerminalTab(tab);
-                      },
-                    },
-                  ]
-                : []),
               ...(tab.run
                 ? []
                 : [
@@ -13850,7 +12859,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           onClick: () => patchTabRaw(tab.id, { pinned: !pinned } as Partial<SubTab>),
         },
         // Finished work: the tab retires, restorable from Agents → Settled.
-        ...(tab.type === "terminal" && isAgentTab(tab) && !pinned && !tab.machine
+        ...(tab.type === "terminal" && isAgentTab(tab) && !pinned
           ? [
               {
                 label: "Settle",
@@ -13861,7 +12870,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           : []),
         // The move a usage limit makes on its own, chosen by hand for this tab.
         ...(() => {
-          if (tab.type !== "terminal" || tab.ptyId == null || isRemoteHost() || !canHandOver()) return [];
+          if (tab.type !== "terminal" || tab.ptyId == null || !canHandOver()) return [];
           const cli = agentCliFor(agentTargetsRef.current.find((a) => a.tabId === tab.id)?.agentId ?? "");
           if (!cli?.capabilities?.conversationTransfer || !supportsProfiles(cli.id)) return [];
           const current = tab.profile || DEFAULT_PROFILE;
@@ -13885,18 +12894,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
             },
           ];
         })(),
-        ...(tab.type === "terminal" && teleportCandidateRef.current(tab)
-          ? [
-              {
-                label: "Teleport to a workspace…",
-                onClick: () => setTeleport(teleportCandidateRef.current(tab)),
-              },
-            ]
-          : []),
         ...items,
       ]);
     },
-    [startRename, closeTab, closeVisualTab, tabMenu.open, taskMenu, startMicroTask, canShareTerminals, shareTerminalTab, patchTabRaw, isAgentTab, nativeTermAvailable, handover, handOverTab],
+    [startRename, closeTab, closeVisualTab, tabMenu.open, taskMenu, startMicroTask, patchTabRaw, isAgentTab],
   );
   const onClearScrollback = useCallback(() => {
     if (activeTermTab)
@@ -13905,29 +12906,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
   const onHardReset = useCallback(() => {
     if (activeTermTab) termHandles.current.get(activeTermTab.id)?.hardReset();
   }, [activeTermTab]);
-  const onShareTerminal = useCallback(() => {
-    if (activeTermTab) shareTerminalTab(activeTermTab);
-  }, [activeTermTab, shareTerminalTab]);
   const onToggleView = useCallback(() => {
     if (activeFileTab) void toggleView(activeFileTab.file.path);
   }, [activeFileTab, toggleView]);
-  const onShareFile = useCallback(
-    (memberId: string, memberName: string) => {
-      if (activeFileTab)
-        shareFileLive(
-          activeFileTab.file.path,
-          activeFileTab.file.name,
-          memberId,
-          memberName,
-        );
-    },
-    [activeFileTab, shareFileLive],
-  );
-  const onShareProject = useCallback(
-    (memberId: string, memberName: string) =>
-      shareProjectLive(memberId, memberName),
-    [shareProjectLive],
-  );
   const onNewShell = useCallback(() => {
     if (pendingSplitRef.current) {
       completePendingSplit({ title: "shell" });
@@ -13938,7 +12919,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
   const onLaunchCli = useCallback(
     async (cli: AgentCli, where?: "workspace" | "current") => {
       const selection = await pickComponent(`New ${cli.name}`, cli.id);
-      if (selection) await launchCli(cli, selection.component.path, where, selection.machine, selection.profileId);
+      if (selection) await launchCli(cli, selection.component.path, where, selection.profileId);
     },
     [launchCli, pickComponent],
   );
@@ -14191,12 +13172,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
       case "branch":
         return (
           <BranchView
-            relay={relay}
             repo={tab.repo}
             branch={tab.branch}
             onOpenCommit={openCommit}
             onOpenTerminal={(cwd, label) => addTerminal(cwd, undefined, label)}
-            onNotice={onNotice}
             onMicroTask={startMicroTask}
           />
         );
@@ -14275,59 +13254,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             worktree={ticketWorktree(tab.ticket, ticketWorktrees)}
             agentTargets={agentTargets}
             installed={installed}
-            placement={{
-              project: {
-                id: project.id,
-                name: project.name,
-                components: project.components.map((c) => ({ componentId: c.id, label: c.label })),
-              },
-            }}
-            onStartNew={(agentId, decision) => {
-              if (decision?.target && decision.target.kind === "remote" && !canLaunchOnActiveTarget(decision.target)) {
-                // Just start it there, seeded with the ticket. No switch dialog.
-                const remoteCli = AGENT_CLIS.find((c) => c.id === agentId);
-                if (remoteCli) {
-                  const remoteTarget = decision.target;
-                  void (async () => {
-                    // Planned first, like every dispatched ticket; the plan runs
-                    // against this Mac's checkout and folds into the seed.
-                    let seed = ticketContext(tab.ticket);
-                    let proceed = false;
-                    const dir = tab.repo || (await ticketRepo());
-                    if (dir) {
-                      await dispatchWithPlan(
-                        {
-                          request: seed,
-                          dir,
-                          label: `${tab.ticket.id} · ${remoteCli.name}`,
-                          source: "ticket",
-                          mode: "interactive",
-                          ticketId: tab.ticket.id,
-                        },
-                        (planned) => {
-                          seed = planned;
-                          proceed = true;
-                        },
-                      );
-                    } else proceed = true;
-                    if (!proceed) return;
-                    remoteSeedRef.current = seed;
-                    await launchCliRef.current(remoteCli, undefined, "workspace", { mode: "target", target: remoteTarget });
-                  })();
-                  return;
-                }
-              }
-              if (decision?.target && !canLaunchOnActiveTarget(decision.target)) {
-                setMachineTransition({
-                  target: decision.target,
-                  name: decision.targetName ?? "the selected machine",
-                  resumeAgent: agentId,
-                  resumeThen: { kind: "ticket", payload: tab.ticket },
-                });
-                return;
-              }
-              void startTicketWork(tab.ticket, tab.repo ?? "", agentId);
-            }}
+            onStartNew={(agentId) => void startTicketWork(tab.ticket, tab.repo ?? "", agentId)}
             onStartTask={() => startTicketTask(tab.ticket, tab.repo)}
             // The run's identity is its label (one adhoc task looks like any
             // other), so the live state the button shows is "a run with this
@@ -14355,13 +13282,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
             researchId={tab.researchId}
             agentTargets={agentTargets}
             installed={installed}
-            placement={{
-              project: {
-                id: project.id,
-                name: project.name,
-                components: project.components.map((c) => ({ componentId: c.id, label: c.label })),
-              },
-            }}
             onImplement={(entry, agentId) =>
               void implementResearch(entry, "", agentId)
             }
@@ -14398,13 +13318,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
             id={tab.noteId}
             agentTargets={agentTargets}
             installed={installed}
-            placement={{
-              project: {
-                id: project.id,
-                name: project.name,
-                components: project.components.map((c) => ({ componentId: c.id, label: c.label })),
-              },
-            }}
             onStartNew={(note, agentId) => void workOnNote(note, "", agentId)}
             onSendToAgent={(note, target) =>
               sendTicketToAgent(target, noteContext(note, note.dir))
@@ -14421,39 +13334,16 @@ const ProjectViewBody = memo(function ProjectViewBody({
             repo={tab.repo}
             pr={tab.pr}
             onNotice={onNotice}
-            relay={relay}
             agentTargets={agentTargets}
             installed={installed}
             onStartReview={(agentId) => {
-              void pickComponent(`Review PR with an agent`, agentId).then(async (selection) => {
-                const remoteTarget = selection?.machine?.mode === "target" && selection.machine.target.kind === "remote" ? selection.machine : undefined;
-                const remoteCli = remoteTarget ? AGENT_CLIS.find((c) => c.id === agentId) : undefined;
-                if (remoteTarget && remoteCli && !canLaunchOnActiveTarget(remoteTarget.target)) {
-                  remoteSeedRef.current = prReviewContext(tab.pr);
-                  remotePrRef.current = { number: tab.pr.number, branch: tab.pr.branch };
-                  void launchCliRef.current(remoteCli, undefined, "workspace", remoteTarget);
-                  return;
-                }
-                if (selection?.machine && await prepareMachineLaunch(agentId, selection.machine, { then: { kind: "pr-review", payload: tab.pr } }))
-                  await startPrReview(tab.repo, tab.pr, agentId);
-              });
+              void startPrReview(tab.repo, tab.pr, agentId);
             }}
             onSendToAgent={(target) =>
               sendTicketToAgent(target, prReviewContext(tab.pr))
             }
             onStartResolve={(agentId) => {
-              void pickComponent(`Resolve conflicts with an agent`, agentId).then(async (selection) => {
-                const remoteTarget = selection?.machine?.mode === "target" && selection.machine.target.kind === "remote" ? selection.machine : undefined;
-                const remoteCli = remoteTarget ? AGENT_CLIS.find((c) => c.id === agentId) : undefined;
-                if (remoteTarget && remoteCli && !canLaunchOnActiveTarget(remoteTarget.target)) {
-                  remoteSeedRef.current = prConflictContext(tab.pr);
-                  remotePrRef.current = { number: tab.pr.number, branch: tab.pr.branch };
-                  void launchCliRef.current(remoteCli, undefined, "workspace", remoteTarget);
-                  return;
-                }
-                if (selection?.machine && await prepareMachineLaunch(agentId, selection.machine, { then: { kind: "pr-resolve", payload: tab.pr } }))
-                  await startPrConflictResolve(tab.repo, tab.pr, agentId);
-              });
+              void startPrConflictResolve(tab.repo, tab.pr, agentId);
             }}
             onSendResolve={(target) =>
               sendTicketToAgent(target, prConflictContext(tab.pr))
@@ -14510,13 +13400,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
               serverForUrl(tab.url, previewServers),
             )}
             installed={installed}
-            placement={{
-              project: {
-                id: project.id,
-                name: project.name,
-                components: project.components.map((c) => ({ componentId: c.id, label: c.label })),
-              },
-            }}
             onSendToAgent={sendTicketToAgent}
             onStartNew={(agentId, text, cwd) => {
               // The serving component's checkout when the page is linked to
@@ -14548,13 +13431,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
             onPatch={(patch) => patchTabRaw(tab.id, patch as Partial<SubTab>)}
             agentTargets={agentTargets}
             installed={installed}
-            placement={{
-              project: {
-                id: project.id,
-                name: project.name,
-                components: project.components.map((c) => ({ componentId: c.id, label: c.label })),
-              },
-            }}
             onSendToAgent={sendTicketToAgent}
             onStartNew={(agentId, text, cwd) => {
               const dir = cwd ?? componentsRef.current[0]?.path;
@@ -14615,7 +13491,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         );
       case "prs-list":
         return (
-          <PrsPanel page localRepos={repoPaths} onOpen={(repo, pr) => openPr(repo, pr)} onQuickTask={startPrQuickTask} relay={relay} onNotice={onNotice} onOpenChat={openChat} />
+          <PrsPanel page localRepos={repoPaths} onOpen={(repo, pr) => openPr(repo, pr)} onQuickTask={startPrQuickTask} onNotice={onNotice} />
         );
       case "issues-list":
         return (
@@ -14682,41 +13558,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
             onNotice={onNotice}
           />
         );
-      case "chat":
-        if (tab.accountConversation) return <AccountChatView conversation={tab.accountConversation} active={active && visible}/>;
-        return (
-          <ChatView
-            peer={tab.peer}
-            title={tab.name}
-            relay={relay}
-            onNotice={onNotice}
-          />
-        );
-      case "collab": {
-        const session = relay.collab.get(tab.doc);
-        return session instanceof GuestSession ? (
-          <CollabView
-            session={session}
-            ownerName={tab.ownerName}
-            active={active}
-            onNotice={onNotice}
-          />
-        ) : (
-          <div className="editor-empty">
-            <h2>{tab.name}</h2>
-            <p>Ended</p>
-          </div>
-        );
-      }
-      case "shared-project":
-        return (
-          <SharedProjectView
-            name={tab.name}
-            ownerName={tab.ownerName}
-            paths={relay.collab.joinedProjects.get(tab.doc)?.paths ?? []}
-            onOpen={(relPath) => relay.collab.openProjectFile(tab.doc, relPath)}
-          />
-        );
       case "file": {
         // Only markdown, and only a file that is not already an entry: loose
         // notes in the repo are research that predates the store, and this is
@@ -14747,13 +13588,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
             onReleaseBytes={() => patchFile(tab.file.path, { bytes: null })}
             onNeedBytes={async () =>
               Boolean(await reloadViewerBytes(tab.file.path))
-            }
-            onCursor={
-              // Only a shared file broadcasts a caret; every other tab passes
-              // undefined and the subscription in MonacoEditor short-circuits.
-              sharedDocFor(tab.file.path)
-                ? (anchor, head) => sendOwnerCursor(tab.file.path, anchor, head)
-                : undefined
             }
             onSave={() => void saveFile(tab.file.path)}
             onDirty={(dirty) => {
@@ -14979,7 +13813,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
         }
         renamingTabId={renamingTabId}
         renameDraft={renameDraft}
-        collabPaths={collabPaths}
         isAgentTab={isAgentTab}
         tabState={tabState}
         tabMemoryWarning={(tab) => Boolean(terminalMemoryWarning(tab))}
@@ -14993,7 +13826,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
               ringFor(attention.get(member.ptyId) ?? NO_ATTENTION),
           )
         }
-        tabUnread={accountTabUnread}
         account={accountBanner}
         profileLabels={profileLabels}
         shellChips={shellChips}
@@ -15007,18 +13839,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
         activeSection={activeSection}
         activeFileKind={activeFileTab?.file.kind}
         activeFileView={activeFileTab?.file.view}
-        isSharedFile={isSharedFile}
-        isRelayConnectedWithPeers={isRelayConnectedWithPeers}
         cliMenuOpen={cliMenuOpen}
         setCliMenuOpen={setCliMenuOpen}
         installed={installed}
         cliUpdates={cliUpdates}
-        shareMenuOpen={shareMenuOpen}
-        setShareMenuOpen={setShareMenuOpen}
-        shareProjectMenuOpen={shareProjectMenuOpen}
-        setShareProjectMenuOpen={setShareProjectMenuOpen}
-        relayMembers={peerMembers}
-        isProjectShared={isProjectShared}
         isTerminalTab={activeTermTab !== null}
         onSelectTab={onSelectTab}
         onTabContextMenu={onTabContextMenu}
@@ -15030,14 +13854,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         onNewShell={onNewShell}
         onClearScrollback={onClearScrollback}
         onHardReset={onHardReset}
-        onShareTerminal={
-          canShareTerminals && activeTermTab?.ptyId != null && !activeTermTab.run
-            ? onShareTerminal
-            : undefined
-        }
         onToggleView={onToggleView}
-        onShareFile={onShareFile}
-        onShareProject={onShareProject}
         onOpenPreview={openPreview}
         onLaunchCli={onLaunchCli}
         onRunCliUpdate={onRunCliUpdate}
@@ -15247,22 +14064,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
                 stats={stats}
                 onPreview={openPreview}
               />
-              {tab.reconnect && tab.machine ? (
-                <RemoteReconnect
-                  machineName={machineLabel(tab.machine)}
-                  onReconnect={() => reconnectRemoteTab(tab.id)}
-                  onClose={() => closeTab(tab.id)}
-                />
-              ) : tab.accountPending ? (
+              {tab.accountPending ? (
                 <div className="term-account-pending" role="status">
                   Starting under {profileLabels[tab.profile ?? ""] ?? tab.profile}…
                 </div>
-              ) : handedState(handover, tab.ptyId) !== null ? (
-                <NativeWindowHeld
-                  state={handedState(handover, tab.ptyId) ?? "in_window"}
-                  onTakeBack={() => takeBackTab(tab)}
-                  onClose={() => closeTab(tab.id, "user")}
-                />
               ) : (
               <Term
                 // epoch remounts the Term (fresh PTY) when a run tab restarts
@@ -15284,7 +14089,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
                 streaming={shown}
                 attachId={tab.attachId}
                 killAttachedOnClose={tab.killAttachedOnClose}
-                machine={tab.machine}
                 // A run tab hands its command to the shell to run-and-exit
                 // (runCommand) so the pty's exit code is the command's own —
                 // one-shot runs (build, install) report truthfully instead of
@@ -15867,22 +14671,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
                 repo={agentTermWs.repo}
                 cwd={agentTermWs.cwd}
                 digest={agentTermWs.digest}
-                machine={agentTermWs.machine}
                 ports={projectStats.find((s) => s.id === agentTermWs.ptyId)?.ports}
-                // A terminal on another machine reports pids of that machine.
-                onStopServer={isAliasPty(agentTermWs.ptyId) ? undefined : stopServerFor(projectStats.find((s) => s.id === agentTermWs.ptyId), ipc.killProcess)}
+                onStopServer={stopServerFor(projectStats.find((s) => s.id === agentTermWs.ptyId), ipc.killProcess)}
                 life={lifeForPty(agentTermWs.ptyId)}
                 lineageThreads={activeLineageThreads}
                 onSelectLineageThread={selectUserTab}
                 onOpenWorkspace={() => setWsDrawerOpen(true)}
                 onDockChange={setCardDocked}
-                onSendToWorkspace={isRemoteHost() || !hasSendTargets ? undefined : () => {
-                  const tab = tabs.find((t): t is TermSubTab => t.type === "terminal" && t.ptyId === agentTermWs.ptyId);
-                  const candidate = tab ? teleportCandidate(tab) : null;
-                  if (candidate) setTeleport(candidate);
-                  else setSendOpen(true);
-                }}
-                onSettle={agentTermWs.machine ? undefined : () => {
+                onSettle={() => {
                   const tab = tabs.find((t) => t.type === "terminal" && t.ptyId === agentTermWs.ptyId);
                   if (tab) settleTab(tab.id);
                 }}
@@ -16058,8 +14854,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
       loading={changesLoading}
       onOpen={(p) => void openFile(p, { diff: true })}
       onRefresh={() => void refreshChanges()}
-      collab={collabChanges}
-      onOpenCollab={(p) => void openFile(p, { diff: true })}
       onStage={(repo, paths) =>
         void ipc
           .gitStage(repo, paths)
@@ -16094,13 +14888,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
             onNotice(String(err), "error");
             throw err;
           })
-      }
-      onSaveCollab={(p) =>
-        void saveFile(p).then((saved) => {
-          if (!saved) return;
-          relay.collab.markOwnerSaved(p);
-          void refreshChanges();
-        })
       }
     />
   );
@@ -16144,7 +14931,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
           />
         </Dialog>
       )}
-      {upload.uploadDialog}
       {sidePane("files", () => (
         <div
           className="components-panel"
@@ -16155,7 +14941,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
             const dir = components[components.length - 1]?.path;
             if (!dir) return;
             compMenu.open(e, [
-              ...uploadItems(dir),
               {
                 label: "New File…",
                 onClick: () => setRootCreate({ dir, kind: "file", value: "" }),
@@ -16170,7 +14955,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
           <div className="side-panel-head">
             <span>Components & files</span>
             <span className="side-head-actions">
-              {upload.startUpload&&<Button size="sm" variant="ghost" disabled={upload.busy} onClick={e=>compMenu.open(e,uploadItems(components[0]?.path??remoteRoot(),true))}>Upload…</Button>}
               <Button icon size="sm" variant="ghost" title="Refresh files" onClick={() => setTreeRefreshRevision(v => v + 1)}><RestartIcon size={14}/></Button>
               <Button icon size="sm" variant="ghost" title="Edit project" onClick={onEdit}><SettingsIcon size={14}/></Button>
             </span>
@@ -16369,8 +15153,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
                   )}
                   <FileTree
                     readOnly={readOnly}
-                    onUpload={readOnly?undefined:upload.startUpload}
-                    onDownload={upload.startDownload}
                     refreshRevision={treeRefreshRevision}
                     roots={[c.path]}
                     changedPaths={changedPaths}
@@ -16410,7 +15192,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         <GitPanel
           visible={sideTab === "git" && visible && sideOpen}
           changes={sessionChangesPanel}
-          changeCount={changeCount + collabEditedCount}
+          changeCount={changeCount}
           components={project.components.map((c) => ({
             label: c.label,
             path: c.path,
@@ -16453,9 +15235,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           onOpen={(repo, pr) => openPr(repo, pr)}
           onOpenAll={() => openCollectionPage("prs-list")}
           onQuickTask={startPrQuickTask}
-          relay={relay}
           onNotice={onNotice}
-          onOpenChat={openChat}
         />
       ))}
       {sidePane("trackers", () => (
@@ -16479,14 +15259,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
             );
           }}
           onOpenAll={() => openCollectionPage("issues-list")}
-        />
-      ))}
-      {sidePane("team", () => (
-        <TeamPanel
-          onOpenAccountChat={openAccountChat}
-          visible={sideTab === "team"}
-          relay={relay}
-          onNotice={onNotice}
         />
       ))}
       {sidePane("tasks", () => (
@@ -16605,23 +15377,23 @@ const ProjectViewBody = memo(function ProjectViewBody({
             open={sideOpen}
             pinned={pinned}
             hoverPeeks={sidePrefs.hover}
-            changeBadge={changeCount + collabEditedCount}
+            changeBadge={changeCount}
             serversBadge={serversRunning}
             prsBadge={prsBadge}
             tasksBadge={runningMicro.length}
             pendingCount={pending.length}
             urgentCount={urgentCount}
-            teamBadge={teamBadge}
-            teamUnread={accountTeamUnread}
-            relayRole={relay.status.role}
             onSelectTab={selectSideTab}
             onHoverTab={hoverSideTab}
             onHoverCancel={cancelPeekOpen}
             onHoverLeave={leaveSideHover}
             onOpenSettings={openSettings}
             onToggleSidebar={toggleSidebar}
+            projectListOpen={sidePrefs.projectList}
+            onToggleProjectList={toggleProjectList}
           />
         )}
+        {!zen && !vibe && sidePrefs.projectList && <ProjectList />}
         {!zen && vibe && (
           <div className={`vibe-settings-peek ${buildSettingsOpen ? "open" : ""}`}>
             {buildSettingsOpen && (
@@ -16702,10 +15474,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         )}
         {/* Docked (Appearance → "Sidebar as overlay", off): the panel takes a
             column of its own and the main area moves over for it, instead of
-            floating above it. It costs a reflow of the main area every time it
-            opens — which is what re-wraps the terminals in it — so it is the
-            non-default, but it's the right trade for anyone who wants the panel
-            up while they work. Same `sidePanel` element either way; only one of
+            floating above it. This is the default. Same `sidePanel` element either way; only one of
             the two branches renders it. */}
         {!zen && !vibe && !sidePrefs.overlay && (
           <div
@@ -16730,7 +15499,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         {!zen && !vibe && !sidePrefs.overlay && sideOpen && (
           <div
             className="side-dock-grip"
-            style={{ left: RAIL_W + sideWidth - 4 }}
+            style={{ left: sideLeft + sideWidth - 4 }}
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize side panel"
@@ -16786,7 +15555,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             Always mounted, slid out of frame when closed, for the same reason
             the panes inside it are display-toggled. */}
         {!zen && !vibe && sidePrefs.overlay && (
-          <div className="side-peek-layer">
+          <div className="side-peek-layer" style={{ left: sideLeft }}>
             <div
               className={`side-peek ${sideOpen ? "open" : ""}`}
               style={{ width: sideWidth }}
@@ -16840,7 +15609,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         <Dialog
           variant="accent"
           title="All subscriptions are exhausted"
-          body={`Every signed-in ${poolExhausted.name} account has reached a limit. Canopy will retry around ${new Date(poolExhausted.until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}.`}
+          body={`Every signed-in ${poolExhausted.name} account has reached a limit. ztide will retry around ${new Date(poolExhausted.until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}.`}
           dismissLabel="OK"
           onDismiss={() => setPoolExhausted(current => (current ? { ...current, dismissed: true } : current))}
           actions={[{ label: "Retry now", primary: true, onClick: () => retryExhausted(true) }]}
@@ -16921,113 +15690,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
           ]}
         />
       )}
-      {machineTransition && visible && (
-        <Dialog
-          title={`Run on ${machineTransition.name}`}
-          body={`Switch to ${machineTransition.name}, then start the agent there. Nothing was started yet.`}
-          dismissLabel="Cancel"
-          onDismiss={() => setMachineTransition(null)}
-          actions={[{
-            label: machineTransition.target.kind === "local" ? "Switch to This Mac" : `Open ${machineTransition.name}`,
-            primary: true,
-            onClick: () => {
-              const target = machineTransition.target;
-              // Carry the start across the switch: it happens by itself once
-              // this project is open on that machine.
-              if (machineTransition.resumeAgent) {
-                setPendingLaunch({
-                  agentId: machineTransition.resumeAgent,
-                  projectId: canonicalProjectId(project),
-                  ...(machineTransition.resumeLabel ? { componentLabel: machineTransition.resumeLabel } : {}),
-                  ...(machineTransition.resumeThen ? { then: machineTransition.resumeThen } : {}),
-                  target,
-                });
-              }
-              setMachineTransition(null);
-              void requestTargetTransition(target);
-            },
-          }]}
-        />
-      )}
-      {teleport && visible && (
-        <TeleportFlow
-          project={project}
-          direction={isRemoteHost() ? "toMac" : "toWorkspace"}
-          agent={{ sessionId: teleport.sessionId, cwd: teleport.cwd, idle: teleport.idle }}
-          onClose={() => setTeleport(null)}
-          onNotice={onNotice}
-          stopAgent={async () => {
-            // Closing the tab ends the process; give the CLI a moment to flush
-            // its conversation before the transcript is read.
-            closeTab(teleport.tabId);
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-          }}
-          restoreAgent={async () => {
-            addTerminal(teleport.cwd, restoreCommand(TELEPORT_CLI_ID, teleport.sessionId) || undefined, TELEPORT_CLI_ID, agentCliFor(TELEPORT_CLI_ID)?.icon);
-          }}
-          continueOnDestination={async (workspaceId, sessionId, cwd) => {
-            setPendingLaunch({
-              agentId: TELEPORT_CLI_ID,
-              projectId: canonicalProjectId(project),
-              target: workspaceId === TELEPORT_TO_MAC ? { kind: "local" } : { kind: "remote", workspaceId },
-              then: { kind: "resume", payload: { sessionId, cwd } },
-            });
-            await requestTargetTransition(workspaceId === TELEPORT_TO_MAC ? { kind: "local" } : { kind: "remote", workspaceId });
-          }}
-          onLinkProject={(env, id) => onLinkProject?.(env, id)}
-        />
-      )}
-      {sendOpen && visible && (
-        <Dialog
-          title={`Send ${project.name} to a workspace`}
-          size="md"
-          dismissLabel="Close"
-          onDismiss={() => setSendOpen(false)}
-          body={
-            <SendToWorkspace
-              projectId={project.id}
-              projectName={project.name}
-              components={project.components.map((component) => ({ componentId: component.id, label: component.label }))}
-              here={activeWorkspace()?.connection.workspaceId}
-            />
-          }
-        />
-      )}
-      {placementSetup && visible && (
-        <Dialog
-          title={`Set up ${project.name} on ${placementSetup.name}`}
-          size="lg"
-          dismissLabel="Cancel"
-          onDismiss={() => {
-            const { resolve } = placementSetup;
-            setPlacementSetup(null);
-            resolve(false);
-          }}
-          actions={[{
-            label: "Launch",
-            primary: true,
-            disabled: !placementSetupReady,
-            onClick: () => {
-              const { resolve } = placementSetup;
-              setPlacementSetup(null);
-              resolve(true);
-            },
-          }]}
-          body={
-            <ProjectSetupDialog
-              projectId={project.id}
-              projectName={project.name}
-              workspaceName={placementSetup.name}
-              components={project.components.map((component) => ({ componentId: component.id, label: component.label }))}
-              onComplete={setPlacementSetupReady}
-              remoteInvoke={placementSetup.remoteInvoke}
-              target={placementSetup.target}
-              root={placementSetup.root}
-              autoStart
-            />
-          }
-        />
-      )}
       {componentPick && visible && (
         <ComponentPicker
           title={componentPick.title}
@@ -17037,15 +15699,13 @@ const ProjectViewBody = memo(function ProjectViewBody({
           // falls back to the first component, which is not "this tab".
           activePath={activeTab ? activeContextRoot : null}
           preferPath={componentPick.preferPath}
-          machineTargets={componentPick.machineTargets}
-          initialMachine={componentPick.initialMachine}
           accounts={componentPick.accounts}
           fixedComponent={componentPick.fixedComponent}
-          onPick={(component, machine, profileId) => {
+          onPick={(component, profileId) => {
             const { resolve } = componentPick;
             setComponentPick(null);
             recordRecentComponent(project.id, component.id);
-            resolve({ component, machine, profileId });
+            resolve({ component, profileId });
           }}
           onCancel={() => {
             const { resolve } = componentPick;
@@ -17077,7 +15737,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
               const path = pendingSplitRef.current
                 ? activeContextRoot ?? selection.component.path
                 : selection.component.path;
-              void launchCli(cli, path, where, selection.machine, selection.profileId).finally(() => {
+              void launchCli(cli, path, where, selection.profileId).finally(() => {
                 // A successful split consumes this itself. Clear only a launch
                 // that stopped before it reached completePendingSplit.
                 if (pendingSplitRef.current) {

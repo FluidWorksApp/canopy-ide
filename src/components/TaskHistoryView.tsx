@@ -630,7 +630,7 @@ export function TaskHistoryView({
                           )}
 
                           {/* The terminal tail above is what the agent SAID.
-                              This is what Canopy independently observed: the
+                              This is what ztide independently observed: the
                               route each attempt actually ran on, what was
                               checked, what the verdict was, and the artifacts
                               kept to back it up. All of it was being written

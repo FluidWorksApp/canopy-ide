@@ -86,7 +86,7 @@ pub struct Life {
 
 /// What the terminal says. `live: false` is the authoritative "this session's
 /// terminal is gone", and may only be constructed by a caller that owns the
-/// binding — a session running outside Canopy has no terminal of ours and must
+/// binding — a session running outside ztide has no terminal of ours and must
 /// simply not have `PtyEvidence` at all.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PtyEvidence {

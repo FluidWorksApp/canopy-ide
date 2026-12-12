@@ -336,7 +336,7 @@ function remoteUnreachableDialog(
 ): SwitchDialog {
   return {
     title: "Couldn't get that from GitHub",
-    body: out.summary || "Canopy couldn't reach GitHub just now.",
+    body: out.summary || "ztide couldn't reach GitHub just now.",
     detail: out.detail,
     choices: [
       {

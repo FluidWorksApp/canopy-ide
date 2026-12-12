@@ -1,5 +1,5 @@
 import { NO_ATTENTION, agentLife, bucketFor } from './agentLife'
-// Shared domain model for Canopy's agent views — the single source of truth
+// Shared domain model for ztide's agent views — the single source of truth
 // used by BOTH shells: the desktop app (src/, over Tauri IPC) and the mobile
 // portal (portal/, over WebSocket). It is pure TypeScript: no React, no
 // transport, no DOM beyond the small theme helper. Each shell feeds it the same
@@ -446,7 +446,7 @@ export function agentsForProject(
 
 /** Per-agent brand identity: a monochrome glyph (inherits the hue, so it tints
  *  the badge) and a signature colour. The colour is the ONE place the portal
- *  steps outside the pushed Canopy theme — it's the agent's identity, not the
+ *  steps outside the pushed ztide theme — it's the agent's identity, not the
  *  app's chrome — which is what makes a list of agents read as distinct faces
  *  rather than one grey column. Unknown agents fall back to the app accent. */
 export interface AgentMeta {
@@ -496,8 +496,8 @@ export function basename(p?: string): string {
 
 // ---- theme ----------------------------------------------------------------
 
-/** Apply Canopy theme tokens (pushed from the desktop) onto CSS variables. The
- *  portal uses the same variable names Canopy uses, so it just inherits. */
+/** Apply ztide theme tokens (pushed from the desktop) onto CSS variables. The
+ *  portal uses the same variable names ztide uses, so it just inherits. */
 export function applyTheme(theme?: Record<string, string>): void {
   if (!theme || typeof document === 'undefined') return
   const root = document.documentElement

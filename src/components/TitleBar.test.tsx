@@ -12,7 +12,7 @@ const project = (id: string, name: string, build = false): Project => ({
   vibe: build ? { version: 1, enabled: true } : undefined,
 });
 
-const renderTitleBar = (active: Project, projects: Project[], collabActive = true) => {
+const renderTitleBar = (active: Project, projects: Project[]) => {
   const onOpenProject = vi.fn();
   const onSelectProject = vi.fn();
   const { unmount } = render(
@@ -21,7 +21,6 @@ const renderTitleBar = (active: Project, projects: Project[], collabActive = tru
       openProjects={[active]}
       activeId={active.id}
       pendingCount={() => 0}
-      collabActive={collabActive}
       tabDragId={null}
       tabDragOffsetX={0}
       tabDragItemProps={(id) => ({
@@ -40,7 +39,6 @@ const renderTitleBar = (active: Project, projects: Project[], collabActive = tru
       onTogglePinProject={() => {}}
       onWakeProject={() => {}}
       onEditProject={() => {}}
-      onStopCollab={() => {}}
       onNewProject={() => {}}
       onManageProjects={() => {}}
     />,
@@ -68,7 +66,6 @@ describe("TitleBar Build shell", () => {
 
     expect(document.querySelector(".project-tabs")).not.toBeNull();
     expect(document.querySelector(".build-browser-location")).toBeNull();
-    expect(document.querySelector(".collab-live")).not.toBeNull();
   });
 
   it("centres live preview controls on the title bar itself", () => {
@@ -120,7 +117,6 @@ describe("TitleBar project icons", () => {
         openProjects={open}
         activeId={open[0].id}
         pendingCount={() => 0}
-        collabActive={false}
         tabDragId={null}
         tabDragOffsetX={0}
         tabDragItemProps={(id) => ({ "data-drag-id": id, onPointerDown: () => {} })}
@@ -136,7 +132,6 @@ describe("TitleBar project icons", () => {
         onTogglePinProject={() => {}}
         onWakeProject={() => {}}
         onEditProject={() => {}}
-        onStopCollab={() => {}}
         onNewProject={() => {}}
         onManageProjects={() => {}}
         projectIcons={opts.icons}
@@ -204,69 +199,5 @@ describe("TitleBar project icons", () => {
     expect(css).toMatch(/\.project-tab-icon\s*{[^}]*flex:\s*0 0 auto;[^}]*width:\s*14px;[^}]*height:\s*14px;/s);
     renderTabs([project("a", "Acme Widgets")], { icons: { a: FOUND } });
     expect(tab("Acme Widgets").querySelectorAll(":scope > span:not([class])")).toHaveLength(1);
-  });
-});
-
-describe("TitleBar in All workspaces", () => {
-  const base = {
-    pendingCount: () => 0,
-    collabActive: false,
-    tabDragId: null,
-    tabDragOffsetX: 0,
-    tabDragItemProps: (id: string) => ({ "data-drag-id": id, onPointerDown: () => {} }),
-    showHints: false,
-    notifCount: 0,
-    notifUrgency: "low" as const,
-    onOpenNotifications: () => {},
-    onOpenProject: () => {},
-    onCloseProject: () => {},
-    onHibernateProject: () => {},
-    onTogglePinProject: () => {},
-    onWakeProject: () => {},
-    onEditProject: () => {},
-    onStopCollab: () => {},
-    onNewProject: () => {},
-    onManageProjects: () => {},
-  };
-
-  it("shows another machine's project with its machine, and selects it", () => {
-    const own = project("own", "Own");
-    const onSelectProject = vi.fn();
-    const { unmount } = render(
-      <TitleBar
-        {...base}
-        projects={[own]}
-        openProjects={[own]}
-        activeId="own"
-        hibernated={{}}
-        visiting={[{ id: "all:x", name: "Elsewhere", machines: ["This Mac"] }]}
-        onSelectProject={onSelectProject}
-      />,
-    );
-    const pill = screen.getByText("Elsewhere").closest(".project-tab")!;
-    expect(pill.textContent).toContain("This Mac");
-    expect(pill.querySelector(".tab-close")).toBeNull();
-    fireEvent.click(pill);
-    expect(onSelectProject).toHaveBeenCalledWith("all:x");
-    unmount();
-  });
-
-  it("does not draw a project frozen while another machine runs it", () => {
-    const asleep = project("zz", "Sleeper");
-    const { unmount } = render(
-      <TitleBar
-        {...base}
-        projects={[asleep]}
-        openProjects={[asleep]}
-        activeId={null}
-        hibernated={{ zz: {} }}
-        liveElsewhere={new Set(["zz"])}
-        onSelectProject={() => {}}
-      />,
-    );
-    const pill = screen.getByText("Sleeper").closest(".project-tab")!;
-    expect(pill.className).not.toContain("project-tab-asleep");
-    expect(pill.querySelector(".project-tab-frost")).toBeNull();
-    unmount();
   });
 });

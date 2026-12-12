@@ -277,7 +277,7 @@ describe("settling a note whose PR merged", () => {
       "p1",
       "0007-tier-donations",
       "done",
-      "Canopy",
+      "ztide",
       "every linked pull request merged",
     );
   });

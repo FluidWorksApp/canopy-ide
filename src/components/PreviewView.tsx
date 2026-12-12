@@ -1,5 +1,9 @@
+import {
+  StreamSurface,
+  type StreamSurfaceHandle,
+} from "./StreamSurface";
+import type { PreviewStreamFileChooser } from "../browserStream";
 import { PreviewLauncher } from "./PreviewLauncher";
-import { activeWorkspace } from "../remoteExecution/workspace";
 // The in-app browser: a page, a URL bar, and an annotate mode. In annotate mode
 // the injected picker highlights elements in the live page; each click lands
 // here as an annotation the user comments on, and the collected feedback goes
@@ -53,11 +57,6 @@ import {
   startPreviewHost,
   subscribePreviewHost,
 } from "../previewHost";
-import {
-  StreamSurface,
-  type StreamSurfaceHandle,
-} from "../remoteExecution/StreamSurface";
-import type { PreviewStreamFileChooser } from "../remoteExecution/browserStream";
 import { type BrowserTransport } from "../browserTransport";
 import {
   browserPageChanged,
@@ -104,7 +103,7 @@ import {
   publishVibePreviewContext,
   removeVibePreviewContext,
 } from "../vibePreviewContext";
-import { AgentLaunchButton, type LaunchPlacement } from "./AgentLaunchButton";
+import { AgentLaunchButton } from "./AgentLaunchButton";
 import { ContextMenu, useContextMenu } from "./ContextMenu";
 import { CameraIcon } from "./icons";
 import type { AgentTarget } from "./TicketsPanel";
@@ -164,7 +163,6 @@ interface PreviewViewProps {
    *  agent working in the component that serves this page. */
   primaryTarget?: AgentTarget;
   installed: Record<string, boolean>;
-  placement?: LaunchPlacement;
   onSendToAgent: (target: AgentTarget, text: string) => void;
   /** `cwd` is the serving component's directory when the URL is linked to one. */
   onStartNew: (
@@ -221,7 +219,6 @@ export function PreviewView({
   agentTargets,
   primaryTarget,
   installed,
-  placement,
   onSendToAgent,
   onStartNew,
   onRunOneOff,
@@ -244,14 +241,13 @@ export function PreviewView({
   // until the proxy's origin became project-scoped and stable, because its
   // cookies were host-shared and its port ephemeral; that is what preview.rs
   // now provides.
-  const remoteWorkspace = activeWorkspace();
   const previewChrome = useSyncExternalStore(
     subscribeSettings,
     () => getSettings().previewChrome,
   );
   // The Chrome engine runs on this computer only. A workspace keeps the proxy
   // until its forwarded ports are mapped for Chrome (workspace_forward.rs).
-  const wantChrome = !remoteWorkspace && previewChrome;
+  const wantChrome = previewChrome;
   const hostState = useSyncExternalStore(subscribePreviewHost, previewHostState);
   // Started on demand, and again if the host went away (forget() publishes "starting").
   useEffect(() => {
@@ -267,7 +263,7 @@ export function PreviewView({
   const browser = useSyncExternalStore(subscribePreviewHost, previewBrowserState);
   const offerDismissed = useSyncExternalStore(subscribePreviewHost, browserOfferDismissed);
   const needsBrowser = wantChrome && hostState.status === "ready" && browser?.executable === "";
-  const proxyOrWebview = previewEngine({ remote: !!remoteWorkspace, buildMode, chosen: chosenEngine });
+  const proxyOrWebview = previewEngine({ remote: false, buildMode, chosen: chosenEngine });
   const engine: "webview" | "proxy" | "chrome" | null =
     wantChrome && !chromeFailed && !needsBrowser ? (hostState.status === "ready" ? "chrome" : null) : proxyOrWebview;
   const native = engine === "webview";
@@ -1719,7 +1715,6 @@ export function PreviewView({
                       agentTargets={agentTargets}
                       primaryTarget={primaryTarget}
                       installed={installed}
-                      placement={placement}
                       newAgentLabel={
                         linked?.componentLabel
                           ? `New agent in ${linked.componentLabel}`
@@ -1806,7 +1801,6 @@ export function PreviewView({
                     agentTargets={agentTargets}
                     primaryTarget={primaryTarget}
                     installed={installed}
-                    placement={placement}
                     newAgentLabel={
                       linked?.componentLabel
                         ? `New agent in ${linked.componentLabel}`

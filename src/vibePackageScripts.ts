@@ -13,7 +13,7 @@ const join = (root: string, name: string) => {
  *  sound?" for `inferVibeCheck`. Narrowing to the first two — which this did —
  *  meant a fact could never carry a check, so `verified` was unreachable for a
  *  project whose only check lives in package.json, which is every project
- *  Canopy set up from nothing. */
+ *  ztide set up from nothing. */
 type VibeScriptKey = "dev" | "start" | VibeCheckScript;
 
 const SCRIPT_KEYS: readonly VibeScriptKey[] = [

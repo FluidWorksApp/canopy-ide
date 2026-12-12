@@ -21,7 +21,7 @@ export interface RegistryLaunch {
   command: string;
   args: string[];
   env?: Record<string, string>;
-  /** Binary distributions are not installed by Canopy: the command must
+  /** Binary distributions are not installed by ztide: the command must
    *  already be on PATH. */
   needsInstall: boolean;
 }
@@ -113,7 +113,7 @@ function parseLaunch(dist: unknown, platform: string): RegistryLaunch[] {
       /* not a URL */
     }
     // Last path segment, extension kept: the archive is not unpacked by
-    // Canopy, so this names the executable the person installs on PATH.
+    // ztide, so this names the executable the person installs on PATH.
     const name = cmd?.split(/[\\/]/).pop();
     if (name && name !== "." && name !== ".." && !isShellCommand(name) && args && env !== null && https)
       out.push({ kind: "binary", command: name, args, env, needsInstall: true });

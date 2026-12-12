@@ -83,6 +83,6 @@ describe("runAbstractionPlan", () => {
     const result = await runAbstractionPlan(["stripe", "listen"], "/project", deps);
 
     expect(result.output).not.toContain(credential);
-    expect(result.output).toContain("[redacted by Canopy: stripe-secret-key]");
+    expect(result.output).toContain("[redacted by ztide: stripe-secret-key]");
   });
 });

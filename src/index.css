@@ -257,8 +257,7 @@
    and a 999px pill is a circle that exists only in the antialiasing. Squared
    here rather than in the token block for exactly that reason. */
 :root[data-theme="pixel"] .rail-badge,
-:root[data-theme="pixel"] .rail-btn-pinned::after,
-:root[data-theme="pixel"] .rail-conn {
+:root[data-theme="pixel"] .rail-btn-pinned::after {
   border-radius: 0;
 }
 
@@ -581,57 +580,6 @@ body,
 .titlebar-overlay.titlebar-fullscreen {
   padding-left: 10px;
 }
-
-.app-name {
-  font-weight: 700;
-  color: var(--accent);
-  margin-right: 6px;
-}
-
-/* Always-visible "live collaboration in progress" indicator. Sits in the
-   titlebar so it shows on every tab and project, not just the shared file. */
-.collab-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  margin-right: 4px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 13%, transparent);
-  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
-  user-select: none;
-  white-space: nowrap;
-}
-.collab-live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--danger);
-  animation: collab-blink 1.15s ease-in-out infinite;
-}
-.collab-live-stop {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-left: 2px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--danger) 22%, transparent);
-  color: var(--danger);
-  font-size: 10px;
-  line-height: 1;
-  cursor: pointer;
-}
-.collab-live-stop:hover {
-  background: var(--danger);
-  color: #fff;
-}
 @keyframes collab-blink {
   0%,
   100% {
@@ -642,28 +590,6 @@ body,
     opacity: 0.3;
     box-shadow: 0 0 0 5px transparent;
   }
-}
-
-/* A button carrying a leading icon next to its label. */
-.btn-icon-text {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.root-chip {
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  corner-shape: squircle;
-  padding: 2px 10px;
-  font-size: 11px;
-  color: var(--text-dim);
-}
-
-.main-split {
-  flex: 1;
-  min-height: 0;
 }
 
 .app-body {
@@ -733,41 +659,6 @@ body,
 .titlebar .project-manage-btn.btn-icon:hover {
   background: var(--bg-raised);
   border-color: var(--accent);
-}
-
-.project-mode-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 2px 5px;
-  color: var(--text-dim);
-  background: var(--bg-alt);
-  border: 1px solid var(--border);
-  border-radius: var(--r-xs);
-  corner-shape: squircle;
-  font: 600 var(--fs-xs) / 1 var(--font-sans);
-  cursor: pointer;
-}
-
-.project-mode-toggle:hover {
-  border-color: var(--border-strong);
-}
-
-.project-mode-toggle > span:not(.project-mode-arrow) {
-  padding: 4px 6px;
-  border-radius: calc(var(--r-xs) - 2px);
-  corner-shape: squircle;
-}
-
-.project-mode-toggle > .active {
-  color: var(--text);
-  background: var(--bg-raised);
-  box-shadow: var(--shadow-1);
-}
-
-.project-mode-arrow {
-  color: var(--text-faint);
 }
 
 /* Build's top edge is browser chrome, not an IDE tab shelf. One calm location
@@ -916,11 +807,6 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.titlebar-build .project-mode-toggle {
-  height: 28px;
-  border-radius: 999px;
 }
 
 .titlebar-build .notif-bell {
@@ -1632,6 +1518,80 @@ body,
   overflow: hidden;
 }
 
+/* Every registered project, between the rail and the side panel. */
+.project-body > .project-list {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-alt);
+  border-right: 1px solid var(--border);
+}
+.project-list-rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 6px;
+}
+.project-list-row {
+  display: flex;
+  align-items: center;
+  border-radius: var(--r-sm);
+  color: var(--text-dim);
+}
+.project-list-row:hover {
+  background: var(--bg-raised);
+}
+.project-list-row.is-open {
+  color: var(--text);
+}
+.project-list-row.is-active {
+  background: var(--bg-raised);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.project-list-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 4px 7px 9px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.project-list-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-list-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-overlay);
+  font-size: 9px;
+  font-weight: 700;
+}
+.project-list-pending {
+  color: var(--warn);
+  font-size: 11px;
+  font-weight: 700;
+}
+.project-list-edit {
+  opacity: 0;
+}
+.project-list-row:hover .project-list-edit,
+.project-list-edit:focus-visible {
+  opacity: 1;
+}
+
 /* Closed is width 0, not gone: the panel stays mounted so reopening it doesn't
    re-run every panel's first fetch. Nothing of it may show. */
 .side-dock:not(.open) {
@@ -1682,72 +1642,6 @@ body.resizing-side * {
   .side-peek.open .side-peek-frost {
     transition: opacity var(--dur-fast) linear;
   }
-}
-
-/* ---------- appearance panel ---------- */
-
-.personalize-section {
-  margin: 14px 0 4px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-dim);
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
-}
-
-.personalize-section-first {
-  border-top: none;
-  padding-top: 0;
-  margin-top: 4px;
-}
-
-.personalize-bg-row {
-  display: flex;
-  gap: 8px;
-  margin: 4px 0;
-}
-
-.personalize-accent-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.personalize-accent-row input[type="color"] {
-  width: 36px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--r-xs);
-  corner-shape: squircle;
-  background: none;
-}
-
-.personalize-accent-row small {
-  color: var(--text-dim);
-  font-size: 11px;
-}
-
-.personalize-cursor-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.personalize-blink {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--text-dim);
-  white-space: nowrap;
-}
-
-.personalize-note {
-  margin: 12px 0 0;
-  font-size: 11px;
-  color: var(--text-dim);
 }
 
 /* ---------- status bar ---------- */
@@ -1824,15 +1718,6 @@ body.resizing-side * {
 
 .status-dirty {
   color: var(--warn);
-}
-
-/* Agent lifecycle dot — solid ok-green while a session runs. */
-.status-agent-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-  background: var(--ok);
 }
 
 .status-agent {
@@ -2165,28 +2050,6 @@ body.resizing-side * {
 .status-stats-btn:hover,
 .status-stats-btn.is-open {
   color: var(--accent);
-}
-
-/* Support: the same quiet chip as its neighbours until you reach for it, and
-   then it fills, which is the one bit of warmth the status bar earns. */
-.status-support {
-  display: inline-flex;
-  align-items: center;
-  background: none;
-  border: none;
-  padding: 0 2px;
-  color: var(--text-dim);
-  cursor: pointer;
-  transition: color var(--dur-fast) var(--ease-out);
-}
-/* Sponsor pink, not --danger. The palette's red is what a failed check and a
-   destructive button wear, and a heart in that colour reads as an alert rather
-   than an invitation. */
-.status-support:hover {
-  color: #db61a2;
-}
-.status-support:hover svg {
-  fill: currentColor;
 }
 
 /* The usage panel rendered inside a tray popup: a fixed-width card. StatusBar
@@ -2601,7 +2464,7 @@ body.resizing-side * {
 }
 
 /* A chip that explains why a row is not ticked reads as a warning, because that
-   is what it is: the reason Canopy is not offering to delete this. */
+   is what it is: the reason ztide is not offering to delete this. */
 .cln-chip-hold {
   color: var(--warn);
   border-color: color-mix(in oklab, var(--warn) 45%, transparent);
@@ -2824,13 +2687,6 @@ body.resizing-side * {
 }
 
 .stats-dim {
-  color: var(--text-dim);
-}
-
-.bd-core {
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-  margin-top: 2px;
   color: var(--text-dim);
 }
 
@@ -4300,16 +4156,6 @@ body.resizing-side * {
   color: var(--on-accent);
 }
 
-/* dialog command rows */
-
-.component-block {
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  corner-shape: squircle;
-  padding: 8px;
-  margin-bottom: 8px;
-}
-
 .command-row {
   display: flex;
   gap: 6px;
@@ -4429,19 +4275,6 @@ body.resizing-side * {
 
 .cli-item:hover {
   background: var(--bg-alt);
-}
-
-.cli-item-done {
-  cursor: default;
-  opacity: 0.6;
-}
-.cli-item-done:hover {
-  background: transparent;
-}
-.cli-item-tick {
-  color: var(--accent);
-  font-size: 11px;
-  white-space: nowrap;
 }
 
 .cli-install {
@@ -4639,27 +4472,6 @@ body.resizing-side * {
   border-color: var(--accent);
 }
 
-.component-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.component-label {
-  width: 130px;
-  flex: 0 0 130px;
-}
-
-.component-path {
-  flex: 1;
-  color: var(--text-dim);
-  font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  direction: rtl;
-}
-
 .modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -4706,49 +4518,6 @@ body.resizing-side * {
   background: none;
   border-color: transparent;
   color: var(--text-faint);
-}
-
-/* A wide, transparent grab zone with a hairline 1px line drawn down its centre,
-   so the divider reads as thin but stays easy to grab. The line + hover accent
-   live on a pseudo-element; the handle itself is invisible. */
-.resize-handle {
-  width: 7px;
-  background: transparent;
-  position: relative;
-  flex: 0 0 auto;
-}
-
-.resize-handle::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 1px;
-  transform: translateX(-50%);
-  background: var(--border);
-  transition: background var(--dur-fast) var(--ease-out);
-}
-
-.resize-handle-h {
-  width: auto;
-  height: 7px;
-}
-
-/* Horizontal handle: the hairline runs left-to-right instead. */
-.resize-handle-h::before {
-  top: 50%;
-  bottom: auto;
-  left: 0;
-  right: 0;
-  width: auto;
-  height: 1px;
-  transform: translateY(-50%);
-}
-
-.resize-handle:hover::before,
-.resize-handle[data-resize-handle-active]::before {
-  background: var(--accent);
 }
 
 /* ---------- buttons ---------- */
@@ -5306,29 +5075,6 @@ body.resizing-side * {
   background: var(--bg-alt);
 }
 
-.side-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--border);
-  flex: 0 0 auto;
-}
-
-.side-tab {
-  flex: 1;
-  background: none;
-  border: none;
-  color: var(--text-dim);
-  padding: 7px 4px;
-  font-size: 11px;
-  text-transform: capitalize;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-}
-
-.side-tab-active {
-  color: var(--text);
-  border-bottom-color: var(--accent);
-}
-
 .badge {
   background: var(--accent);
   color: var(--on-accent);
@@ -5548,10 +5294,6 @@ body.resizing-side * {
   .tab-harbor-blob {
     transition: none;
   }
-}
-
-.tab-exited {
-  opacity: 0.5;
 }
 
 /* Drag to reorder — the tab in hand lifts above its siblings and follows the
@@ -5876,29 +5618,6 @@ body.dragging-tab * {
 .tab-doc {
   font-size: 11px;
   opacity: 0.85;
-}
-
-/* A program in this terminal asked for attention (OSC 9/99/777) and nobody has
-   looked yet. Deliberately not animated: several agents can be waiting at once,
-   and a row of blinking tabs is a slot machine, not a signal. The dot carries
-   the message in its title attribute. */
-.tab-unread {
-  color: var(--text);
-}
-
-.tab-unread::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex: 0 0 auto;
-}
-
-/* Active wins: if you are already looking at it, it is read, and the dot is
-   about to clear anyway. */
-.tab-active.tab-unread::before {
-  display: none;
 }
 
 /* A proper square slot for the CloseIcon SVG — grid-centered so the 12px glyph
@@ -7570,43 +7289,6 @@ body.dragging-tab * {
   opacity: 1;
   transform: scale(1);
 }
-
-.workspace-overlay-head {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 12px 12px 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-  background: color-mix(in srgb, var(--bg-raised) 46%, transparent);
-}
-.workspace-overlay-title {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-width: 0;
-}
-.workspace-overlay-titletext {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.25;
-  min-width: 0;
-}
-.workspace-overlay-name {
-  font-weight: 650;
-  font-size: 13px;
-  letter-spacing: 0.01em;
-  color: var(--text);
-}
-.workspace-overlay-sub {
-  font-size: 11px;
-  color: var(--text-dim);
-  font-family: ui-monospace, monospace, var(--glyph-fallback);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .workspace-overlay-body {
   flex: 1;
   min-height: 0;
@@ -7804,20 +7486,6 @@ body.dragging-tab * {
   .workspace-overlay {
     transition: none;
   }
-}
-
-/* ---------- editor ---------- */
-
-.editor-pane {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-.editor-body {
-  flex: 1;
-  min-height: 0;
-  position: relative;
 }
 
 .editor-empty {
@@ -8078,7 +7746,7 @@ body.dragging-tab * {
   border-bottom: 1px solid var(--border);
 }
 
-/* The terminal tab's "Claude Code is connected to Canopy" mark. */
+/* The terminal tab's "Claude Code is connected to ztide" mark. */
 .claude-ide-badge {
   margin-left: 4px;
   font-size: 10px;
@@ -8163,21 +7831,6 @@ body.dragging-tab * {
   margin-top: 8px;
 }
 
-/* ---------- terminal ---------- */
-
-.terminal-pane {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: var(--bg-alt);
-}
-
-.terminal-body {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-}
-
 .term-container {
   position: relative; /* anchors the link hint below */
   width: 100%;
@@ -8188,7 +7841,7 @@ body.dragging-tab * {
 
 /* Shown only if neither terminal engine could draw this tab. */
 .term-container[data-engine-failed="true"]::before {
-  content: "This terminal stopped drawing. The program is still running: quit and reopen Canopy to see it again.";
+  content: "This terminal stopped drawing. The program is still running: quit and reopen ztide to see it again.";
   position: absolute;
   inset: 8px 12px auto 12px;
   z-index: 400;
@@ -8701,12 +8354,6 @@ body.dragging-tab * {
   justify-content: space-between;
 }
 
-/* ---------- collaborated (live, unsaved) changes ---------- */
-
-.changes-collab .change-group-head {
-  color: var(--accent);
-}
-
 .change-collab-row .change-dir {
   flex: 1;
 }
@@ -8737,11 +8384,6 @@ body.dragging-tab * {
   visibility: visible;
 }
 
-/* A live-collaborated file tab: a teammate is editing it. */
-.tab-collab-icon {
-  color: var(--accent);
-}
-
 /* ---------- Ash, the mascot ---------- */
 /* One character across every surface. Motion is deceleration only and nothing
    overshoots rest except Celebrating; every loop is stopped by reduced-motion
@@ -8758,11 +8400,6 @@ body.dragging-tab * {
   animation-iteration-count: infinite;
 }
 
-.ash-anim-idle {
-  animation-name: ash-idle;
-  animation-duration: 3.6s;
-  animation-timing-function: ease-in-out;
-}
 .ash-anim-thinking {
   animation-name: ash-think;
   animation-duration: 2.4s;
@@ -8806,9 +8443,6 @@ body.dragging-tab * {
   animation: agent-pulse 1.4s ease-in-out infinite;
 }
 
-.ash-blink {
-  animation: ash-blink 5.2s ease-in-out infinite;
-}
 /* The terminal's own cadence — Ash borrows it rather than inventing one. */
 .ash-cursor {
   animation: ash-cursor 1.1s steps(1, end) infinite;
@@ -8826,15 +8460,6 @@ body.dragging-tab * {
   animation: ash-z 2.6s ease-out infinite;
 }
 
-@keyframes ash-idle {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-2.5%);
-  }
-}
 @keyframes ash-think {
   0%,
   100% {
@@ -8920,16 +8545,6 @@ body.dragging-tab * {
   }
   50% {
     transform: translateX(3%) rotate(2.4deg);
-  }
-}
-@keyframes ash-blink {
-  0%,
-  92%,
-  100% {
-    opacity: 1;
-  }
-  95% {
-    opacity: 0.12;
   }
 }
 @keyframes ash-cursor {
@@ -9180,11 +8795,6 @@ body.dragging-tab * {
 .task-label-dim {
   color: var(--text-dim);
 }
-.task-note {
-  flex: 0 0 auto;
-  color: var(--text-dim);
-  font-size: 10px;
-}
 
 /* A task with no tab says everything about itself here: what it is doing under
    its name while it runs, what it reported once it's done. Two lines, so the
@@ -9386,7 +8996,6 @@ body.dragging-tab * {
   corner-shape: squircle;
   background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
 }
-.workflow-editor-toolbar .select-wrap { min-width: 210px; }
 .workflow-run-request {
   flex: 0 1 260px;
   min-width: 140px;
@@ -10330,7 +9939,7 @@ body.dragging-tab * {
 
 /* ---------------------------------------------------------------- evidence
 
-   What Canopy independently observed, under the row that shows what the agent
+   What ztide independently observed, under the row that shows what the agent
    said. One block per ATTEMPT — a failover is two attempts on two models, and
    the whole point of the layout is that the switch is visible as a switch. */
 .task-evidence {
@@ -10595,12 +10204,6 @@ body.dragging-tab * {
   font-size: var(--fs-lg);
   font-weight: 600;
 }
-.task-history-empty-note {
-  max-width: 52ch;
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-  line-height: 1.6;
-}
 
 .task-history-pager {
   flex: 0 0 auto;
@@ -10785,17 +10388,6 @@ body.dragging-tab * {
   corner-shape: squircle;
   font-size: 9px;
   letter-spacing: 0.02em;
-}
-.instr-chip {
-  flex: 0 0 auto;
-  background: var(--bg-raised);
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  border-radius: var(--r-xs);
-  corner-shape: squircle;
-  color: var(--text-dim);
-  font-size: 10px;
-  padding: 0 5px;
-  white-space: nowrap;
 }
 .instr-chip-more {
   flex: 0 0 auto;
@@ -11179,8 +10771,7 @@ body.dragging-tab * {
   border-bottom: 1px solid var(--border);
 }
 
-.hook-path,
-.hook-snippet {
+.hook-path {
   display: block;
   background: var(--bg-raised);
   border-radius: var(--r-xs);
@@ -11248,8 +10839,7 @@ body.dragging-tab * {
   margin: 14px 0 6px;
 }
 
-.pd-section-head,
-.pd-cmds-head {
+.pd-section-head {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -11263,8 +10853,7 @@ body.dragging-tab * {
   color: var(--text-dim);
 }
 
-.pd-section-head > small,
-.pd-cmds-head > small {
+.pd-section-head > small {
   font-size: 11px;
   color: var(--text-dim);
   font-weight: 400;
@@ -11426,10 +11015,6 @@ body.dragging-tab * {
   color: var(--text-dim);
 }
 
-.pd-add-dir {
-  align-self: stretch;
-}
-
 /* Two equal ways to add a directory: browse for one, or clone a repo. */
 .pd-add-row {
   display: flex;
@@ -11560,7 +11145,7 @@ body.dragging-tab * {
   width: min(520px, 92vw);
   max-width: min(520px, 92vw);
   max-height: var(--dialog-max-h);
-  /* Column layout so the "Canopy Help" heading and the Done button stay put
+  /* Column layout so the "ztide Help" heading and the Done button stay put
      while only the body scrolls — scrolling the whole dialog used to carry the
      header off the top. */
   display: flex;
@@ -11753,13 +11338,6 @@ body.dragging-tab * {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-/* Settings → Browser → Playwright: one compact row for the extension token. */
-.set-pw-token {
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 12px;
 }
 
 /* A callsign deck, not another settings form row: names are the thing being
@@ -11996,10 +11574,6 @@ input[type="radio"]:disabled {
 .set-wide {
   width: 320px;
   max-width: 100%;
-}
-
-.set-slider {
-  width: 260px;
 }
 
 .set-hexcode {
@@ -12298,16 +11872,6 @@ input[type="radio"]:disabled {
   color: var(--text-dim);
 }
 
-.about-links {
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.about-links a {
-  color: var(--accent);
-}
-
 .about-dialog .confirm-actions {
   justify-content: center;
 }
@@ -12582,22 +12146,9 @@ input[type="radio"]:disabled {
   color: #1a56db;
 }
 
-.event-row {
-  display: flex;
-  gap: 8px;
-  padding: 3px 10px;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
 .event-time {
   color: var(--text-dim);
   flex: 0 0 auto;
-}
-
-.event-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* ---------- palette (Cmd+P quick open / Cmd+Shift+F find in files) ---------- */
@@ -13593,71 +13144,6 @@ input[type="radio"]:disabled {
   color: var(--text-dim);
 }
 
-.git-section-conflict {
-  color: var(--danger);
-}
-
-/* fixed height + reserved action slot: hovering must not reflow the list */
-.git-file {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 8px 0 10px;
-  font-size: 12px;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.git-file:hover {
-  background: var(--bg-raised);
-  color: var(--text);
-}
-
-.git-file-status {
-  flex: 0 0 18px;
-  font-family: ui-monospace, monospace, var(--glyph-fallback);
-  font-size: 10px;
-  color: var(--warn);
-}
-
-.git-file-staged .git-file-status {
-  color: var(--ok);
-}
-.git-file-untracked .git-file-status {
-  color: var(--accent);
-}
-.git-file-conflicted .git-file-status {
-  color: var(--danger);
-}
-
-.git-file-name {
-  white-space: nowrap;
-}
-
-.git-file-dir {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  direction: rtl;
-  text-align: left;
-  font-size: 10px;
-  opacity: 0.55;
-}
-
-.git-file-actions {
-  display: inline-flex;
-  align-items: center;
-  visibility: hidden;
-  flex: 0 0 auto;
-}
-
-.git-file:hover .git-file-actions {
-  visibility: visible;
-}
-
 .git-commit-box {
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
@@ -13706,57 +13192,6 @@ input[type="radio"]:disabled {
   outline: none;
 }
 
-.git-branch-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
-  font-size: 12px;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.git-branch-row:hover {
-  background: var(--bg-raised);
-  color: var(--text);
-}
-.git-branch-current {
-  color: var(--ok);
-}
-/* Remote-only branches are secondary — dimmer, cloud mark. */
-.git-branch-remote {
-  opacity: 0.7;
-}
-.git-branch-mark {
-  flex: 0 0 10px;
-  font-size: 8px;
-}
-.git-branch-name {
-  white-space: nowrap;
-}
-
-/* Small state chips: "not pushed" (local-only) / "on GitHub" (remote-only). */
-.git-branch-tag {
-  flex: 0 0 auto;
-  font-size: 9px;
-  padding: 0 5px;
-  border-radius: var(--r-xs);
-  corner-shape: squircle;
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-  opacity: 0.8;
-}
-.git-branch-tag-remote {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-/* Held by another workspace — clicking still works, it just asks first. */
-.git-branch-tag-busy {
-  border-color: var(--warn);
-  color: var(--warn);
-}
-
 /* Detached HEAD, explained where the way out of it is. */
 .git-snapshot-note {
   margin: 6px 8px 2px;
@@ -13768,16 +13203,6 @@ input[type="radio"]:disabled {
   color: var(--text);
   font-size: 11px;
   line-height: 1.4;
-}
-
-.git-branch-subject {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
-  opacity: 0.5;
 }
 
 .git-commit-row {
@@ -13810,103 +13235,6 @@ input[type="radio"]:disabled {
   flex: 0 0 auto;
   font-size: 10px;
   opacity: 0.6;
-}
-
-.git-pr-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  padding: 4px 10px;
-  font-size: 12px;
-  color: var(--text-dim);
-  cursor: pointer;
-  border-bottom: 1px solid var(--border);
-}
-
-.git-pr-row:hover {
-  background: var(--bg-raised);
-}
-.git-pr-num {
-  color: var(--accent);
-  flex: 0 0 auto;
-  font-size: 11px;
-  align-self: flex-start;
-  margin-top: 1px;
-}
-.git-pr-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.git-pr-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-}
-.git-pr-refs {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
-  color: var(--text-dim);
-}
-.git-pr-refs code {
-  font-size: 10px;
-  color: var(--text);
-  background: var(--bg-raised);
-  padding: 0 3px;
-  border-radius: var(--r-xs);
-  corner-shape: squircle;
-}
-.git-pr-age {
-  color: var(--text-dim);
-}
-.git-pr-mergeable {
-  color: var(--ok);
-  margin-left: 2px;
-}
-.git-pr-checks {
-  margin-left: 2px;
-}
-.git-pr-ok {
-  color: var(--ok);
-}
-.git-pr-bad {
-  color: var(--danger);
-}
-.git-pr-pending {
-  color: var(--warn, var(--accent));
-}
-.git-pr-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  font-size: 10px;
-  align-self: flex-start;
-  margin-top: 1px;
-}
-.git-pr-approved {
-  color: var(--ok);
-}
-.git-pr-changes {
-  color: var(--danger);
-}
-
-.git-pr-draft {
-  margin-right: 5px;
-  padding: 0 4px;
-  border: 1px solid var(--text-dim);
-  border-radius: var(--r-xs);
-  corner-shape: squircle;
-  font-size: 9px;
-  opacity: 0.7;
 }
 
 /* ---------- Dialog component (Dialog.tsx) ----------
@@ -16031,36 +15359,6 @@ input[type="radio"]:disabled {
   font-size: 10px;
 }
 
-/* ---------- shared context (cross-session) ---------- */
-
-.share-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10px;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-/* One line, and it has to read as a switch rather than as another section
-   heading — hence the mark, which none of the headings around it carry. */
-.share-head {
-  gap: 8px;
-}
-.share-head-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.share-head-title > svg {
-  flex: 0 0 auto;
-  opacity: 0.8;
-}
-
 /* The header's right-hand cluster: what's shared, the explanation on hover,
    then the switch. */
 .side-head-actions {
@@ -16106,26 +15404,6 @@ input[type="radio"]:disabled {
   font-size: 11px;
   line-height: 1.4;
   margin-top: 2px;
-}
-
-.share-hint {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 13px;
-  height: 13px;
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-  border-radius: 50%;
-  color: var(--text-dim);
-  font-size: 9px;
-  line-height: 1;
-  text-transform: none;
-  cursor: help;
-  opacity: 0.7;
-}
-.share-hint:hover {
-  opacity: 1;
-  color: var(--text);
 }
 
 .share-none {
@@ -16501,8 +15779,7 @@ textarea,
 .docx-body,
 .json-view,
 .sheet-view,
-.notebook,
-.account-chat-transcript {
+.notebook {
   -webkit-user-select: text;
   user-select: text;
   cursor: auto;
@@ -16632,120 +15909,6 @@ textarea,
   box-shadow:
     var(--shadow-2),
     inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
-.update-head {
-  margin-bottom: 6px;
-}
-
-.update-notes {
-  max-height: 96px;
-  overflow-y: auto;
-  margin-bottom: 10px;
-  color: var(--text-dim);
-  font-size: 12px;
-  white-space: pre-wrap;
-}
-
-.update-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.update-progress {
-  position: relative;
-  margin-top: 4px;
-}
-
-.update-bar {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--accent);
-  transition: width var(--dur-med) var(--ease-out);
-}
-
-.update-pct {
-  display: block;
-  margin-top: 6px;
-  color: var(--text-dim);
-  font-size: 11px;
-}
-
-/* Restore sessions — agent sessions that outlived their terminal. */
-.restore-help {
-  padding: 0 10px 8px;
-  color: var(--text-dim);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.restore-row {
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-}
-
-.restore-main {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-/* The last prompt is what makes a session recognisable; give it room to be
-   read but never let it push the panel wide. */
-.restore-prompt {
-  margin: 3px 0 5px;
-  color: var(--text-dim);
-  font-size: 11px;
-  line-height: 1.35;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.restore-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* ---------- issue trackers panel ---------- */
-
-.tracker-section {
-  border-top: 1px solid var(--border);
-}
-
-.tracker-connect {
-  padding: 4px 12px 10px;
-  font-size: 11px;
-  color: var(--text-dim);
-}
-
-.tracker-connect-row {
-  display: flex;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.tracker-connect-row input {
-  flex: 1;
-  min-width: 0;
-}
-
-.ticket-repo-select {
-  margin: 0 12px 4px;
-  background: none;
-  border: none;
-  color: var(--text-dim);
-  font-size: 11px;
-  padding: 2px 0;
-  width: fit-content;
-  cursor: pointer;
-}
-
-.ticket-repo-select:hover {
-  color: var(--text);
 }
 
 .ticket-state-head {
@@ -16955,13 +16118,6 @@ textarea,
 
 .ticket-refreshing {
   opacity: 0.5;
-}
-
-.ticket-state-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 90px;
 }
 
 /* ---------- commit opened as a tab ---------- */
@@ -18053,13 +17209,6 @@ textarea,
 .resume-head .badge {
   flex: 0 0 auto;
 }
-
-.resume-subhead {
-  padding: 8px 12px 3px;
-  border-top: 1px solid var(--border);
-  font-size: 10px;
-  color: var(--text-dim);
-}
 .resume-group {
   margin: 8px 0;
   border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
@@ -18169,8 +17318,7 @@ textarea,
 /* The actions are the fixed end of the row: whatever the text does, these keep
    their size and stay on screen. */
 .resume-row > .btn,
-.resume-row > .btn-sm,
-.resume-row > .resume-forget {
+.resume-row > .btn-sm {
   flex: 0 0 auto;
 }
 
@@ -18276,20 +17424,6 @@ textarea,
   outline-offset: -1px;
 }
 
-/* Per-row forget: stays out of the way until the row is hovered. */
-.resume-forget {
-  flex: 0 0 auto;
-  opacity: 0;
-  color: var(--text-dim);
-}
-.resume-row:hover .resume-forget {
-  opacity: 0.6;
-}
-.resume-forget:hover {
-  opacity: 1 !important;
-  color: var(--danger);
-}
-
 /* Anchors styled as buttons (open-on-remote actions). */
 a.btn,
 a.btn-sm {
@@ -18312,38 +17446,6 @@ a.btn-sm {
   corner-shape: squircle;
   border: 1px solid var(--border);
   background: var(--bg);
-}
-
-/* Ticket footer: two labelled action groups, not one ambiguous row. */
-.ticket-action-group {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.ticket-action-label {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-}
-
-.ticket-action-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.ticket-action-row .btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.ticket-action-dir {
-  font-size: 10px;
-  opacity: 0.7;
 }
 
 .ticket-view-actions {
@@ -18446,305 +17548,6 @@ a.btn-sm {
   margin-left: 7px;
   font-weight: 400;
   opacity: 0.75;
-}
-
-/* ---------- agents panel: grouped, indented sections ---------- */
-
-.ap-section {
-  border-top: 1px solid var(--border);
-  padding: 0 0 4px;
-}
-
-.ap-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 12px 4px;
-}
-
-/* A collapsible header is the hit target for the whole section. */
-.ap-head-toggle {
-  cursor: pointer;
-  user-select: none;
-}
-.ap-head-toggle:hover .ap-title {
-  color: var(--text);
-}
-
-.ap-title {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-}
-
-.ap-head-spacer {
-  flex: 1;
-}
-
-/* The body is indented under its header with a rule, so a row visibly
-   belongs to a group rather than floating in one long column. */
-.ap-body {
-  margin-left: 12px;
-  padding-left: 10px;
-  border-left: 1px solid var(--border);
-}
-
-.ap-section-quiet .ap-title {
-  color: var(--text-dim);
-  opacity: 0.85;
-}
-
-.ap-section-quiet .ap-body {
-  opacity: 0.92;
-}
-
-/* Rows inside a section: the group already carries the left rule and the
-   padding, so rows drop their own frames. */
-.ap-body .agent-row,
-.ap-body .restore-row {
-  position: relative;
-  padding: 5px 10px 5px 8px;
-  border: none;
-  border-top: 1px solid var(--border);
-  line-height: 1.35;
-}
-
-.ap-body > div:first-child.agent-row,
-.ap-body > div:first-child.restore-row {
-  border-top: none;
-}
-
-.ap-mark {
-  flex: 0 0 auto;
-  color: var(--text-dim);
-}
-
-.ap-body .agent-main,
-.ap-body .restore-main {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.ap-body .agent-name {
-  font-weight: 600;
-  font-size: 12px;
-}
-
-.ap-body .restore-help {
-  font-size: 10px;
-  color: var(--text-dim);
-  line-height: 1.45;
-  padding: 2px 10px 6px 8px;
-}
-
-/* Corner actions: the row's right edge was empty space, and two full-width
-   buttons per row made a list of four sessions read as a form.
-   They float over the row, so they carry the row's own background plus a
-   fade on the leading edge — otherwise the labels land on top of the text
-   underneath and both become unreadable. */
-.ap-body .agent-row:hover,
-.ap-body .restore-row:hover,
-/* Keyboard focus reveals the band too (see the :focus-within rules below), so
-   the row has to be raised for it as well — the band is painted to match a
-   raised row, and on an unraised one it reads as a chip floating in mid-air. */
-.ap-body .agent-row:focus-within,
-.ap-body .restore-row:focus-within {
-  background: var(--bg-raised);
-}
-
-/* The row whose terminal tab is currently in front. A left accent bar (inset
-   shadow, so it adds no width and never shifts the row) plus the raised
-   background ties "the tab I'm on" to "this entry in the list". */
-.ap-body .agent-row-active {
-  background: var(--bg-raised);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-/* What both bands are: pinned to the row's right edge, covering the row's own
-   text from the leading fade rightwards. */
-.ap-body .restore-actions,
-.ap-body .agent-stats {
-  position: absolute;
-  top: 3px;
-  right: 4px;
-  /* The row's full height, not just its first line. Sized to its contents the
-     band ended part-way down the second line, and the halves of the letters it
-     covered went on showing under its edge. */
-  bottom: 3px;
-  display: flex;
-  align-items: center;
-  margin: 0;
-  /* visibility, not opacity: an opacity:0 box still reserves its line, which
-     is why every row carried an empty fourth line. */
-  visibility: hidden;
-  border-radius: var(--r-sm);
-  corner-shape: squircle;
-  /* --bg-raised is the hovered row's own surface, so on the opaque skins the
-     band disappears into the row it sits on. It cannot hide ink by itself
-     though — Vitrine's surfaces are alpha (this one is a 5% white wash), and
-     there the stats landed straight on top of the title with both left
-     readable. So the wash goes over a base that is solid on every skin: the
-     opaque mirror a glass skin declares for the consumers that can't
-     composite (see :root[data-theme="vitrine"]), and on the three opaque
-     skins the wash is already opaque and the base never shows. Not a tint and
-     a blur: this engine drops backdrop-filter in snapshots and under an
-     ancestor that has one, and a band that hides the row's text only
-     sometimes is the bug itself. */
-  background:
-    linear-gradient(var(--bg-raised), var(--bg-raised)),
-    var(--bg-raised-opaque, var(--bg-overlay));
-  /* The fade on the leading edge, so the text the band covers dissolves under
-     it rather than being cut off mid-word. Masking the element fades the whole
-     background stack at once; the contents start past 30px and stay solid. */
-  mask-image: linear-gradient(to right, transparent 0, #000 30px);
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 30px);
-}
-
-.ap-body .restore-actions {
-  gap: 2px;
-  padding: 2px 2px 2px 34px;
-}
-
-.ap-body .agent-stats {
-  gap: 7px;
-  font-size: 10px;
-  padding: 2px 4px 2px 34px;
-}
-
-/* Corner controls, not standalone buttons: at their default 26px they stand
-   taller than the band on a row with no task line, so they hang over its edge
-   with nothing behind them. */
-.ap-body .agent-stats .btn-icon {
-  min-width: 20px;
-  height: 20px;
-}
-
-.ap-body .agent-row:hover .agent-stats,
-.ap-body .agent-row:focus-within .agent-stats {
-  visibility: visible;
-}
-
-.row-act {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 5px;
-  border-radius: var(--r-xs);
-  corner-shape: squircle;
-  border: 1px solid transparent;
-  background: none;
-  color: var(--text-dim);
-  cursor: pointer;
-  font-size: 10px;
-}
-
-/* The label appears on hover of the button itself — the icons carry the
-   meaning, the words confirm it before a destructive click. */
-.row-act-label {
-  display: none;
-}
-
-.row-act:hover .row-act-label {
-  display: inline;
-}
-
-.row-act-go:hover {
-  color: var(--ok);
-  border-color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
-}
-
-.row-act-del:hover {
-  color: var(--danger);
-  border-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
-}
-
-/* Four stacked restore rows meant eight always-on buttons; reveal on the
-   row you're actually pointing at. Keyboard focus reveals them too. */
-.ap-body .restore-row:hover .restore-actions,
-.ap-body .restore-row:focus-within .restore-actions {
-  visibility: visible;
-}
-
-.ap-body .restore-prompt,
-.ap-body .agent-task {
-  font-size: 11px;
-  color: var(--text-dim);
-  line-height: 1.35;
-  margin: 1px 0 0;
-  /* One line: these identify a session, they are not the content. The full
-     text is in the row's title. */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Meta chips: the row is a summary, so nothing in it needs 12px. */
-.ap-body .agent-dir,
-.ap-body .agent-branch,
-.ap-body .share-branch,
-.ap-body .agent-session,
-.ap-body .agent-port {
-  font-size: 10px;
-}
-
-.ap-body .agent-main,
-.ap-body .restore-main {
-  /* Keep the summary on one line and let it truncate, rather than wrapping
-     into a second and third row of chips. */
-  flex-wrap: nowrap;
-  overflow: hidden;
-}
-
-.ap-body .agent-main > *,
-.ap-body .restore-main > * {
-  flex: 0 0 auto;
-}
-
-/* The chips whose text comes from a repo and a filesystem. `flex: 0 0 auto`
-   above is right for a dot, a glyph and a stopwatch; on these it meant a long
-   branch kept every pixel it asked for and the row clipped what came after it
-   at its own edge — which is where the workspace button and the port chip are,
-   so on a row with a long branch they were not reachable at any panel width.
-   They shrink twice as fast as the name beside them: two chips at four
-   characters each tell you less than one name at twelve. */
-.ap-body .agent-dir,
-.ap-body .agent-branch,
-.ap-body .share-branch {
-  flex: 0 2 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 40%;
-}
-
-/* The name is capped at 60% by .agent-name; what the rule above took from it
-   was the right to give any of that back when the row runs out of room. */
-.ap-body .agent-name {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.ap-body .restore-actions .btn-sm,
-.ap-body .agent-stats .btn-sm {
-  margin-top: 0;
-}
-
-/* Section head for the plain (non-grouped) rows below the sections. */
-.ap-plain-head {
-  border-top: 1px solid var(--border);
-  margin-top: 4px;
-  padding-top: 10px;
-}
-
-.ap-section-urgent {
-  border-left: 2px solid var(--warn);
 }
 
 /* Message kinds. Ash carries the severity now — the stripe that used to is
@@ -19050,185 +17853,6 @@ a.btn-sm {
   font-size: var(--fs-sm);
 }
 
-/* ---------- chat tab ---------- */
-
-.chat-view {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: var(--bg);
-}
-
-.chat-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text);
-}
-
-.chat-title {
-  font-weight: 600;
-}
-
-.chat-scope,
-.chat-gone {
-  color: var(--text-dim);
-  font-size: 12px;
-}
-
-.chat-gone {
-  color: var(--warn);
-}
-
-.chat-log {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.chat-empty {
-  color: var(--text-dim);
-  text-align: center;
-  margin-top: 24px;
-}
-
-.chat-msg {
-  max-width: 72%;
-  align-self: flex-start;
-}
-
-.chat-msg-own {
-  align-self: flex-end;
-}
-
-.chat-msg-meta {
-  display: flex;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--text-dim);
-  padding: 0 2px 2px;
-}
-
-.chat-msg-own .chat-msg-meta {
-  justify-content: flex-end;
-}
-
-.chat-msg-text {
-  background: var(--bg-alt);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  corner-shape: squircle;
-  border-top-left-radius: 3px;
-  padding: 7px 10px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.chat-msg-own .chat-msg-text {
-  background: var(--bg-raised);
-  border-top-left-radius: 10px;
-  border-top-right-radius: 3px;
-}
-
-.chat-compose {
-  display: flex;
-  gap: 8px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--border);
-}
-
-.chat-input {
-  flex: 1;
-  background: var(--bg-alt);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  corner-shape: squircle;
-  color: var(--text);
-  padding: 8px 10px;
-  font-size: 13px;
-  outline: none;
-}
-
-.chat-input:focus {
-  border-color: var(--accent);
-}
-
-.tab-chat-icon {
-  color: var(--accent);
-}
-
-.chat-view {
-  position: relative;
-}
-
-.chat-drop-overlay {
-  position: absolute;
-  inset: 6px;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px dashed var(--accent);
-  border-radius: var(--r-md);
-  corner-shape: squircle;
-  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
-  color: var(--text);
-  font-weight: 600;
-  pointer-events: none;
-}
-
-/* Unread count: the one thing a member row needs to shout. */
-.team-unread {
-  flex: 0 0 auto;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: var(--r-sm);
-  corner-shape: squircle;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 11px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.team-unread-total {
-  margin-left: 6px;
-}
-
-/* Attach lives in the composer, a quiet icon beside what you're typing —
-   not a button competing with the person's name in the member list. */
-.chat-attach {
-  flex: 0 0 auto;
-  font-size: 15px;
-  line-height: 1;
-  padding: 6px 8px;
-  border-radius: var(--r-sm);
-  corner-shape: squircle;
-  background: none;
-  border: 1px solid transparent;
-  cursor: pointer;
-  opacity: 0.7;
-}
-
-.chat-attach:hover:not(:disabled) {
-  opacity: 1;
-  background: var(--bg-raised);
-}
-
-.chat-attach:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
-
 /* ---------- shared project browser (a teammate's whole project) ---------- */
 .shared-project {
   display: flex;
@@ -19236,125 +17860,6 @@ a.btn-sm {
   height: 100%;
   min-height: 0;
 }
-.shared-project-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
-  color: var(--accent);
-}
-.shared-project-title {
-  font-weight: 700;
-  color: var(--fg);
-}
-.shared-project-sub {
-  font-size: 12px;
-  color: var(--fg-dim);
-}
-.shared-tree {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 6px 0 10px;
-}
-
-/* ---------- live collaborative editing ---------- */
-/* Remote carets are Monaco decorations rather than overlay widgets: a widget
-   needs pixel coordinates and re-measuring on every scroll and font change,
-   and a caret that lags the text it is pointing at is worse than none. */
-.collab-cursor-caret::before {
-  content: "";
-  position: absolute;
-  width: 2px;
-  height: 1.2em;
-  background: var(--accent);
-  z-index: 5;
-}
-.collab-selection {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  border-radius: 2px;
-}
-
-.collab-view {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.collab-editor {
-  flex: 1;
-  min-height: 0;
-}
-.collab-banner {
-  padding: 6px 12px;
-  font-size: 12px;
-  color: var(--text-dim);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border-bottom: 1px solid var(--border);
-}
-/* The owner leaving is the one state the user must not misread as "still
-   shared" — their edits stop going anywhere and nothing will be saved. */
-.collab-banner-orphaned {
-  background: color-mix(in srgb, var(--warn) 18%, transparent);
-  color: var(--text);
-}
-.tab-collab-icon {
-  opacity: 0.8;
-}
-
-/* A file that moved through a conversation, shown inline in its transcript —
-   clicking reveals a received file in Finder. */
-.chat-file {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-radius: var(--r-sm);
-  corner-shape: squircle;
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  cursor: pointer;
-  font-size: 12px;
-}
-.chat-file:hover {
-  border-color: var(--accent);
-}
-.chat-file-icon {
-  flex: 0 0 auto;
-}
-.chat-file-name {
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 220px;
-}
-.chat-file-dir {
-  flex: 0 0 auto;
-  color: var(--text-dim);
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.chat-pr-request {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  width: min(480px, 100%);
-  padding: 11px 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--accent) 8%, var(--bg-raised));
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.chat-pr-request span:nth-child(2) { display: grid; gap: 2px; min-width: 0; }
-.chat-pr-request span:nth-child(2):not(strong) { overflow: hidden; text-overflow: ellipsis; }
-.chat-pr-open { color: var(--accent); font-size: 11px; white-space: nowrap; }
 
 .collection-page {
   height: 100%;
@@ -19411,11 +17916,6 @@ a.btn-sm {
 }
 .collection-page > .prs-empty strong {
   font-size: 15px;
-}
-.collection-page > .prs-empty .prs-empty-copy {
-  max-width: 340px;
-  color: var(--text-dim);
-  font-size: 12px;
 }
 .collection-page > .prs-empty .prs-empty-actions {
   display: flex;
@@ -19485,20 +17985,6 @@ a.btn-sm {
 .oneoff-hint kbd {
   font: inherit;
   color: var(--text-dim);
-}
-
-.rail-conn {
-  position: absolute;
-  /* Bottom-right so it never collides with the team count badge (top-right). */
-  bottom: 6px;
-  right: 8px;
-  z-index: 2;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ok, #3fb950);
-  border: 2px solid var(--bg-deep);
-  box-shadow: 0 0 4px color-mix(in srgb, var(--ok, #3fb950) 70%, transparent);
 }
 
 /* ---- voice dictation ---- */
@@ -20237,43 +18723,6 @@ a.btn-sm {
   text-overflow: ellipsis;
   max-width: 140px;
 }
-.preview-setup {
-  width: min(480px, 82%);
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  corner-shape: squircle;
-  padding: 16px 18px;
-  text-align: left;
-}
-.preview-setup-lead {
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-.preview-setup-note {
-  color: var(--text-dim);
-  font-size: 12px;
-  line-height: 1.5;
-  margin-bottom: 10px;
-}
-.preview-setup-steps {
-  margin: 0;
-  padding-left: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.preview-setup-steps code {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--r-xs);
-  corner-shape: squircle;
-  padding: 0 5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace, var(--glyph-fallback);
-  font-size: 11px;
-}
 
 /* ---- Settings → Agents ---------------------------------------------------
    The CLI picker was a card grid that spent half the page on seven names.
@@ -20815,14 +19264,6 @@ a.btn-sm {
   padding: 6px 8px;
 }
 
-.acp-badge {
-  font-size: 10px;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text-dim);
-}
-
 .cli-bin-login {
   font-size: 11px;
   color: var(--text-dim);
@@ -20989,7 +19430,7 @@ a.btn-sm {
   width: 90px;
 }
 
-/* ---- A file Canopy refused to load (binary / too large) ------------------ */
+/* ---- A file ztide refused to load (binary / too large) ------------------ */
 .blocked-file {
   max-width: 460px;
   padding: 24px;
@@ -21039,15 +19480,6 @@ a.btn-sm {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-}
-
-.assoc-input {
-  width: 140px;
-  font-family: var(--font-mono, monospace), var(--glyph-fallback);
-}
-
-.assoc-search {
-  width: 100%;
 }
 
 .assoc-arrow {
@@ -21196,50 +19628,6 @@ a.btn-sm {
 .ask-form input {
   flex: 1;
   min-width: 0;
-}
-
-/* ---- Advisory file claims, in the Agents panel --------------------------- */
-.claim-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px 8px;
-  border-top: 1px solid var(--border);
-}
-
-.claim-row {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 11px;
-}
-
-.claim-owner {
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 40%;
-}
-
-.claim-paths {
-  color: var(--text-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-}
-
-.claim-row-open {
-  cursor: pointer;
-  margin: 0 -4px;
-  padding: 2px 4px;
-  border-radius: var(--r-xs);
-  corner-shape: squircle;
-}
-
-.claim-row-open:hover {
-  background: var(--bg-raised);
 }
 
 /* A contested claim: how many other agents were turned away from these files.
@@ -22044,12 +20432,6 @@ a.btn-sm {
   gap: 6px;
   padding: 3px 10px;
 }
-.task-blurb {
-  font-size: 10px;
-  color: var(--fg-dim);
-  line-height: 1.35;
-  grid-column: 2 / -1;
-}
 
 /* ---------- Tooltip ---------- */
 /* Hover tooltip on the overlay surface (src/components/Tooltip.tsx). The bubble
@@ -22214,21 +20596,10 @@ a.btn-sm {
   gap: 9px;
   position: relative;
 }
-.cnp-tooltip-dot {
-  width: 6px;
-  height: 6px;
-  flex: 0 0 6px;
-  border-radius: 999px;
-  background: var(--accent);
-  align-self: center;
-}
 .cnp-tooltip-label {
   flex: 1;
   font-weight: 600;
   line-height: var(--lh-tight);
-}
-.cnp-tooltip-accent .cnp-tooltip-label {
-  color: var(--accent);
 }
 .cnp-tooltip-hint {
   flex: 0 0 auto;
@@ -22259,14 +20630,6 @@ a.btn-sm {
   color: var(--text-dim);
   line-height: var(--lh-ui);
   text-wrap: pretty;
-}
-.cnp-tooltip-meta {
-  margin-top: 2px;
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
-  white-space: pre-wrap;
 }
 
 /* ---- Fixed variant: the `title` layer (src/components/TooltipLayer.tsx) ----
@@ -22351,15 +20714,6 @@ a.btn-sm {
     animation: none;
     opacity: 0.9;
   }
-}
-
-/* The panel's two actions are a pair — one floating between the title and the
-   other read as decoration nobody could explain. */
-.side-panel-head .task-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
 }
 
 .pr-next-running {
@@ -22490,12 +20844,6 @@ a.btn-sm {
 .device-picker-card h3 {
   margin: 0 0 6px;
   font-size: 15px;
-}
-.device-picker-lead {
-  margin: 0 0 18px;
-  color: var(--fg-dim);
-  font-size: 12px;
-  line-height: 1.55;
 }
 .device-block {
   margin-bottom: 16px;
@@ -23004,10 +21352,6 @@ a.btn-sm {
 .research-crud .btn-icon:hover {
   color: var(--text);
   background: var(--bg-raised);
-}
-
-.btn-icon-danger:hover {
-  color: var(--danger) !important;
 }
 
 .research-steer {
@@ -24153,30 +22497,6 @@ a.btn-sm {
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
-/* Chromium engine: the page arrives as JPEG frames from a headless browser, so
-   the "page" is an <img>. Contained rather than stretched — Chrome scales to
-   the box it was given, and a resize in flight would otherwise letterbox with
-   the wrong aspect for a frame or two. */
-.preview-cast-host {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  background: var(--bg);
-}
-.preview-cast {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  /* The stream is the page; a drag on it should not peel off a ghost image. */
-  user-select: none;
-  -webkit-user-drag: none;
-}
-.preview-cast-waiting {
-  color: var(--fg-dim);
-  font-size: 13px;
-}
-
 /* ---------------------------------------------------------------- companion
 
    Ash with a session behind it: one draggable mark that floats over every
@@ -24671,6 +22991,11 @@ a.btn-sm {
   color: var(--text-dim);
 }
 
+.companion-head .companion-model {
+  max-width: 150px;
+  text-overflow: ellipsis;
+}
+
 .companion-esc {
   flex: none;
   padding: 0 2px;
@@ -24888,7 +23213,7 @@ a.btn-sm {
 }
 
 /* The block cursor from the mark's own tail, reused: what says "still being
-   written" everywhere else in Canopy. */
+   written" everywhere else in ztide. */
 .companion-caret {
   display: inline-block;
   width: 6px;
@@ -25028,7 +23353,7 @@ a.btn-sm {
   /* A recess, not a raise. --bg-raised is the panel's own surface on the light
      skins, which put a white field inside a white panel and left the border
      doing all the work; --bg-deep is a step under every skin's overlay, which
-     is what an input is. (It was var(--bg-elev, …) — a token Canopy has never
+     is what an input is. (It was var(--bg-elev, …) — a token ztide has never
      had, so every skin fell through to a 5% white wash.) */
   background: var(--bg-deep);
   border: 1px solid var(--border);
@@ -27444,8 +25769,7 @@ a.btn-sm {
    the style reads as a terminal instead of as a form with thin borders. */
 
 /* ---- 1 & 2: the box, and its label on the edge ---- */
-:root[data-theme="lattice"] .agv-section,
-:root[data-theme="lattice"] .ap-section {
+:root[data-theme="lattice"] .agv-section {
   margin-top: 26px;
   padding: 6px 14px 12px;
   border: 1px solid var(--border-strong);
@@ -27453,18 +25777,10 @@ a.btn-sm {
   corner-shape: squircle;
 }
 
-/* The side panel's sections are stacked with a rule between them; a box needs
-   the rule gone or it draws two lines a pixel apart. */
-:root[data-theme="lattice"] .ap-section {
-  border-top: 1px solid var(--border-strong);
-  margin: 26px 10px 0;
-}
-
 /* The heading rides the top edge, with the surface behind it breaking the
    line. Pulled up by its own height rather than a magic number, so it stays
    centred on the border whatever the heading's line-height is. */
-:root[data-theme="lattice"] .agv-section-head,
-:root[data-theme="lattice"] .ap-head {
+:root[data-theme="lattice"] .agv-section-head {
   position: relative;
   top: -0.85em;
   left: 2px;
@@ -27476,19 +25792,13 @@ a.btn-sm {
   border-radius: 0;
 }
 
-:root[data-theme="lattice"] .ap-head {
-  background: var(--bg-alt);
-}
-
 /* ---- 3: the lit border ---- */
 :root[data-theme="lattice"] .agv-section:focus-within,
-:root[data-theme="lattice"] .ap-section:focus-within,
 :root[data-theme="lattice"] .agv-card:focus-within {
   border-color: var(--accent);
 }
 
-:root[data-theme="lattice"] .agv-section:focus-within .agv-section-head h2,
-:root[data-theme="lattice"] .ap-section:focus-within .ap-title {
+:root[data-theme="lattice"] .agv-section:focus-within .agv-section-head h2 {
   color: var(--accent);
 }
 
@@ -28013,8 +26323,7 @@ a.btn-sm {
 /* A count on a box's label is text on a line, not a pill. Everywhere else the
    badge is a filled lozenge and should stay one — this is only the ones that
    sit on the border, where a fill breaks the very line the label is cut into. */
-:root[data-theme="lattice"] .agv-section-head .badge,
-:root[data-theme="lattice"] .ap-head .badge {
+:root[data-theme="lattice"] .agv-section-head .badge {
   padding: 0;
   margin-left: 2px;
   background: transparent;
@@ -28395,8 +26704,6 @@ a.btn-sm {
 .status-breakdown .bd-resource-table thead th {color:var(--text-muted);font-size:var(--fs-xs);}
 .status-breakdown .bd-resource-you th[scope=row] {font-weight:600;}
 
-.workspace-startup{padding:20px;border:1px solid var(--border);border-radius:8px;margin:16px 0}.workspace-startup ol{list-style:none;padding:0;display:grid;gap:16px;margin:20px 0}.workspace-startup li{display:flex;align-items:center;gap:12px;opacity:.5}.workspace-startup li.current,.workspace-startup li.complete{opacity:1}.workspace-startup li.current{font-weight:700}.workspace-startup li span{display:inline-grid;place-items:center;width:24px;height:24px;border:1px solid currentColor;border-radius:50%}.workspace-startup p{line-height:1.5}
-
 .component-servers { border-bottom: 1px solid var(--border); margin-bottom: 8px; }
 .component-servers > summary { cursor: pointer; padding: 12px; font-weight: 600; }
 .component-servers > summary > span { float: right; font-size: 11px; color: var(--muted); font-weight: 400; }
@@ -28427,99 +26734,6 @@ a.btn-sm {
   color: var(--text-dim, inherit);
   font-size: 12px;
 }
-
-/* Unread count on a team conversation tab (replaces the plain unread dot). */
-.tab-unread:has(.tab-unread-count)::before {
-  display: none;
-}
-.tab-unread-count {
-  flex: 0 0 auto;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  display: inline-grid;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 9.5px;
-  font-weight: 700;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Mesh jobs from another account, waiting on approval (MeshJobInbox.tsx). A
-   corner stack, not a modal: nobody here is blocked on the answer, but the
-   card stays until it is given. */
-.mesh-job-inbox {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 900;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: min(440px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
-  overflow-y: auto;
-}
-
-.mesh-job-card {
-  padding: 14px 16px;
-  overflow-wrap: anywhere;
-  border-radius: var(--r-sm);
-  corner-shape: squircle;
-  background: var(--bg-alt);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-3);
-}
-
-.mesh-job-title {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.4;
-  margin-bottom: 8px;
-}
-
-/* The whole brief, verbatim: it is what the receiving agent will be told. */
-.mesh-job-brief {
-  max-height: 180px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  font-size: 12px;
-  line-height: 1.5;
-  padding: 8px 10px;
-  border-radius: var(--r-sm);
-  background: var(--bg);
-  border: 1px solid var(--border);
-}
-
-.mesh-job-where {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.mesh-job-where select {
-  flex: 1;
-  min-width: 0;
-}
-
-.mesh-job-note,
-.mesh-job-error {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.mesh-job-error {
-  color: var(--danger);
-}
-.chat-msg-text .linkified-link {color:inherit;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;cursor:pointer;}
-.chat-msg-text .linkified-link:hover {color:var(--accent);}
 
 /* ---------- turn rollback timeline (TurnTimeline.tsx) ---------- */
 .aw-turns {
@@ -28710,7 +26924,7 @@ a.btn-sm {
   overflow: hidden;
 }
 
-/* A CLI installed below the version Canopy's launches assume. */
+/* A CLI installed below the version ztide's launches assume. */
 .cli-floor {
   font-size: 10px;
   color: var(--warn);
@@ -28996,78 +27210,6 @@ a.btn-sm {
   border-top: 1px solid var(--border);
 }
 
-/* Remote desktop (docs/remote-desktop.md). The banner is the controlled-side
-   indicator: it sits above everything and cannot be dismissed, only stopped. */
-.desk-banner {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 400;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 6px 12px;
-  background: var(--danger);
-  color: var(--on-danger);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-.desk-banner .btn {
-  border-color: var(--on-danger);
-  color: var(--on-danger);
-}
-.desk-banner .btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--on-danger) 14%, transparent);
-}
-.desk-viewer {
-  position: fixed;
-  inset: 48px 24px 24px;
-  z-index: 300;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-overlay);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-  box-shadow: var(--shadow-2);
-  overflow: hidden;
-}
-.desk-viewer-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
-  font-size: var(--fs-sm);
-}
-.desk-spacer { flex: 1; }
-.desk-badge {
-  padding: 1px 8px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong);
-}
-.desk-badge.control { border-color: var(--danger); color: var(--danger); }
-.desk-status { color: var(--text-muted); }
-.desk-canvas {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  object-fit: contain;
-  background: var(--bg-deep);
-  outline: none;
-}
-.desk-canvas:focus-visible { box-shadow: inset var(--ring); }
-.desk-members { padding: 8px 12px; }
-.desk-member-row { align-items: center; }
-.desk-member-actions { display: flex; gap: 6px; flex: 0 0 auto; }
-.desk-request-status,
-.desk-inline-error,
-.desk-trust { display: block; margin-top: 3px; font-size: var(--fs-xs); }
-.desk-request-status,
-.desk-trust { color: var(--text-muted); }
-.desk-inline-error,
-.desk-trust.changed { color: var(--danger); }
-
 /* Frosted preview: the card's translucency, with enough blur that the terminal
    text behind it never bleeds through. */
 @supports (backdrop-filter: blur(1px)) {
@@ -29103,83 +27245,6 @@ a.btn-sm {
   color: var(--danger, #e5534b);
 }
 
-/* Teleport dialog: compact checklist and one linear step bar. */
-.tp { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
-.tp-head { margin: 0; font-size: 10px; letter-spacing: 0.08em; color: var(--text-dim, #9aa3ad); }
-.tp-list { list-style: none; margin: 0; padding: 0; max-height: min(320px, 40vh); overflow-y: auto; }
-.tp-item {
-  display: flex; align-items: center; gap: 8px; padding: 5px 0;
-  border-bottom: 1px dashed color-mix(in srgb, var(--text) 12%, transparent);
-}
-.tp-item:last-child { border-bottom: 0; }
-.tp-item > :first-child { flex: 1; min-width: 0; }
-.tp-detail { color: var(--text-dim, #9aa3ad); font-size: 11px; }
-.tp-reasons { margin: 0; padding: 8px 10px 8px 24px; border-radius: 8px; color: var(--danger, #e5534b); background: color-mix(in srgb, var(--danger, #e5534b) 10%, transparent); }
-.tp-error { margin: 0; color: var(--danger, #e5534b); }
-.tp-steps { list-style: none; margin: 4px 0 0; padding: 0; display: flex; align-items: flex-start; }
-.tp-step { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; position: relative; font-size: 10px; color: var(--text-dim, #9aa3ad); }
-.tp-step + .tp-step::before { content: ""; position: absolute; top: 10px; right: 50%; width: 100%; height: 2px; background: color-mix(in srgb, var(--text) 14%, transparent); z-index: 0; }
-.tp-step-done + .tp-step::before, .tp-step-now::before, .tp-step-failed::before { background: var(--ok, #3fb950); }
-.tp-dot { position: relative; z-index: 1; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; background: var(--bg-raised); border: 1px solid color-mix(in srgb, var(--text) 25%, transparent); }
-.tp-step-done .tp-dot { background: var(--ok, #3fb950); border-color: var(--ok, #3fb950); color: #0a0d12; }
-.tp-step-now .tp-dot { border-color: var(--accent, #f4b13d); color: var(--accent, #f4b13d); }
-.tp-step-now .tp-step-label { color: var(--accent, #f4b13d); }
-.tp-step-failed .tp-dot { border-color: var(--danger, #e5534b); color: var(--danger, #e5534b); }
-
-/* A file from another machine: read-only, with the machine named. */
-.remote-file {
-  width: min(780px, 92vw);
-  max-height: 80vh;
-  display: flex;
-  flex-direction: column;
-  border-radius: 14px;
-  background: var(--bg-raised);
-  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
-  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.8);
-  overflow: hidden;
-}
-.remote-file-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
-}
-.remote-file-machine {
-  font-size: 11px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent, #f4b13d) 22%, transparent);
-  color: var(--accent, #f4b13d);
-}
-.remote-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.remote-file-ro, .remote-file-dim, .remote-file-foot { font-size: 11px; color: var(--text-dim, #9aa3ad); }
-.remote-file-close { background: none; border: 0; color: inherit; font-size: 18px; cursor: pointer; }
-.remote-file-body { overflow: auto; padding: 12px 14px; min-height: 80px; }
-.remote-file-body pre { margin: 0; font: 12px/1.5 var(--mono, ui-monospace, monospace), var(--glyph-fallback); white-space: pre-wrap; word-break: break-word; }
-.remote-file-body img { max-width: 100%; }
-.remote-file-foot { padding: 7px 14px; border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* A remote terminal waiting for the person to reconnect to its machine. */
-.term-reconnect {
-  display: grid;
-  gap: 10px;
-  justify-items: start;
-  padding: 16px;
-  font-size: 12px;
-  color: var(--text-dim, inherit);
-}
-.term-reconnect p {
-  margin: 0;
-}
-.term-reconnect-problem {
-  color: var(--danger, #e5534b);
-}
-.term-reconnect-actions {
-  display: flex;
-  gap: 8px;
-}
-
 /* Sign-in state beside a CLI's name: a dot, not a line of its own. */
 .cli-login-dot {
   display: inline-block;
@@ -29197,32 +27262,9 @@ a.btn-sm {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 40%, transparent);
 }
-
-/* A terminal that runs on another machine says so on its tab. */
-.tab-machine {
-  margin-left: 4px;
-  padding: 0 5px;
-  border-radius: 5px;
-  font-size: 9px;
-  letter-spacing: 0.04em;
-  color: var(--accent, #f4b13d);
-  background: color-mix(in srgb, var(--accent, #f4b13d) 16%, transparent);
-  flex: none;
-  max-width: 90px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* A terminal opened from another machine over Tailscale: a link glyph in front,
-   and, while its link is down, what is happening and what can be done. */
-.tab-tailnet-glyph{display:inline-flex;flex:none;color:var(--accent, #f4b13d)}
-.tab-tailnet-state{display:inline-flex;align-items:center;gap:8px;flex:none;padding:0 8px;font-size:11px;color:var(--text-dim);white-space:nowrap}
 /* In "All workspaces", a coloured left edge tells the machines apart. */
 :root[data-all-workspaces="on"] .tabs .tab {
   box-shadow: inset 3px 0 0 #6e9fff;
-}
-:root[data-all-workspaces="on"] .tabs .tab.tab-remote {
-  box-shadow: inset 3px 0 0 #f4b13d;
 }
 
 /* ---------- Agents panel: a flat, keyboard-first list ----------
@@ -29696,21 +27738,6 @@ a.btn-sm {
   color: var(--danger, #e5484d);
 }
 
-.desk-perms {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.desk-perm {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-
 .pr-check-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
 .pr-check-list li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .pr-check-state { flex: none; width: 56px; opacity: 0.7; }
@@ -30138,79 +28165,15 @@ a.btn-sm {
   background: color-mix(in srgb, var(--warn, #f5a524) 14%, transparent);
 }
 
-/* "All workspaces": a project only another machine has. Its machine rides
-   beside the name, the way a joined terminal tab carries its machine. */
-.project-tab-visiting {
-  border-style: dashed;
-}
-.project-tab-machine {
-  margin-left: 6px;
-  font-size: 10px;
-  color: var(--text-faint);
-  max-width: 14ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.all-workspaces-view {
-  min-height: 0;
-}
-.all-workspaces-head {
+.startup-recovery {
+  height: 100vh;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-}
-.all-workspaces-where {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-faint);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.all-workspaces-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 4px 8px 0;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--border);
-}
-.all-workspaces-tab {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 6px 4px 10px;
-  border-radius: 6px 6px 0 0;
-  font-size: 12px;
-  color: var(--text-faint);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.all-workspaces-tab.active {
+  justify-content: center;
+  gap: 16px;
+  padding: 32px;
+  background: var(--bg);
   color: var(--text);
-  background: var(--bg-raised);
 }
-.all-workspaces-tab-close {
-  border: 0;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  padding: 0 4px;
-}
-.all-workspaces-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-.all-workspaces-term {
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-}
-.all-workspaces-empty {
-  margin: auto;
-  color: var(--text-faint);
-}
+.startup-recovery p { margin: 0; }

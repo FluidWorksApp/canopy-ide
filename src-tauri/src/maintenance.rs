@@ -20,7 +20,7 @@
 //!
 //! What does NOT belong here: anything that deletes user work. `cleanup.rs`
 //! is a dialog on purpose — reclaim is never automatic — and this framework
-//! only ever maintains Canopy's own bookkeeping.
+//! only ever maintains ztide's own bookkeeping.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

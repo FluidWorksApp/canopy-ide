@@ -205,7 +205,7 @@ export function createVibeSelftestFixture(projectDir: string): {
         components: [{
           key: "web",
           root,
-          label: "Canopy selftest",
+          label: "ztide selftest",
           role: "web",
           commands: [
             {

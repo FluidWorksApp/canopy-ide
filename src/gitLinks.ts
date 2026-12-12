@@ -1,5 +1,5 @@
 // A link to a pull request, a commit, an issue or a file, pointed at a git
-// host — and what Canopy already has a native tab for.
+// host — and what ztide already has a native tab for.
 //
 // Every one of these arrived as a URL and left as a web page: a "#1363" in a
 // PR body, a commit URL in a review comment, a blob link in an agent's report
@@ -19,13 +19,6 @@
 // that lands on the wrong thing is worse than one that opens a web page.
 import type * as ipc from "./ipc";
 import { repoLabel } from "./prs";
-import {
-  cardUrl,
-  validCardPath,
-  validRepo,
-  type Card,
-  type RepoRef,
-} from "./teamMessaging/cardSchema";
 
 /** What a git-host URL is about. `slug` is the host's own `owner/name` —
  *  matched against a checkout's origin, never used as a path. */
@@ -259,13 +252,17 @@ export async function resolveGitLink(
   }
 }
 
-// ---------- share cards ----------
-// A teammate's share card (teamMessaging/cardSchema.ts) names a repository by
-// host and `owner/name`, never by a path, and its subject by number, full
-// commit id and repo-relative path. Resolving one is the same question as a
-// link — is that thing here? — asked a little more strictly: the whole slug and
-// the host must match, and a file must survive a Rust containment check that
-// follows symlinks before anything is offered.
+// ---------- repository identity ----------
+
+export interface RepoRef {
+  host: string;
+  slug: string;
+}
+
+/** A host with an optional web port, and an owner/name path of plain segments. */
+const validRepo = (ref: RepoRef): boolean =>
+  /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(ref.host) &&
+  /^[\w.-]+(?:\/[\w.-]+)+$/.test(ref.slug);
 
 /** `{host, slug}` for an origin URL — ssh, scp-style or https, with or without
  *  `.git` — or null when it is not a URL a card can name (no origin, a local
@@ -308,105 +305,4 @@ export function remoteMatchesRepo(remoteUrl: string, repo: RepoRef): boolean {
   if (!here) return false;
   if (here.slug.toLowerCase() !== repo.slug.toLowerCase()) return false;
   return here.host === repo.host || !here.host.includes(".");
-}
-
-/** What a card's buttons do here. `web` means no checkout (or nothing in it)
- *  answers: open the canonical page on the host. `none` means the card is its
- *  own content (terminal output, a report about no PR). */
-export type ShareAction =
-  | { do: "pr"; repo: string; pr: ipc.PrInfo }
-  | { do: "commit"; repo: string; commit: ipc.CommitDetail }
-  | {
-      do: "file";
-      repo: string;
-      path: string;
-      line?: number;
-      /** The commit the card was shared at. */
-      rev: string;
-      /** This checkout's HEAD ("" when unknown). */
-      head: string;
-      /** The working copy has the file, inside the repo. */
-      exists: boolean;
-    }
-  | { do: "web"; url: string; host: string; repo?: string }
-  | { do: "none" };
-
-export interface ShareCardLookups extends GitLinkLookups {
-  /** This checkout's HEAD, full id. */
-  head(repo: string): Promise<string>;
-  /** The file's real path when it exists and stays inside the repo after
-   *  every symlink (fs_repo_path); rejects otherwise. */
-  containedPath(repo: string, path: string): Promise<string>;
-}
-
-/** The checkout whose origin is the card's repo, or null. */
-export async function repoForRef(
-  ref: RepoRef,
-  look: Pick<GitLinkLookups, "repos" | "remoteUrl">,
-): Promise<string | null> {
-  for (const repo of look.repos) {
-    if (remoteMatchesRepo(await or(look.remoteUrl(repo), ""), ref)) return repo;
-  }
-  return null;
-}
-
-/** What to open for a share card, having checked it is really here. Never
- *  opens anything itself; the card's buttons act on the answer. */
-export async function resolveShareCard(
-  card: Card,
-  look: ShareCardLookups,
-): Promise<ShareAction> {
-  const ref = "repo" in card ? card.repo : undefined;
-  const web = (repo?: string): ShareAction => {
-    const url = cardUrl(card);
-    return url && ref ? { do: "web", url, host: ref.host, ...(repo ? { repo } : {}) } : { do: "none" };
-  };
-  if (!ref) return { do: "none" };
-  const repo = await repoForRef(ref, look);
-  if (!repo) return web();
-  const asPr = async (number: number): Promise<ShareAction | null> => {
-    const pr = (await or(look.prs(repo), [])).find((p) => p.number === number);
-    return pr ? { do: "pr", repo, pr } : null;
-  };
-  switch (card.type) {
-    case "pr":
-    case "review-request":
-    case "review-outcome":
-      return (await asPr(card.number)) ?? web(repo);
-    case "report":
-      return card.pr ? ((await asPr(card.pr)) ?? web(repo)) : { do: "none" };
-    case "handoff":
-    case "live-session":
-    case "layer-approval":
-      // These name their repo for context only; their own buttons ("Take
-      // over", "Join", "Approve") are their actions.
-      return { do: "none" };
-    case "diff": {
-      if (card.pr) {
-        const pr = await asPr(card.pr);
-        if (pr) return pr;
-      }
-      const commit = await look.commit(repo, card.head).catch(() => null);
-      return commit ? { do: "commit", repo, commit } : web(repo);
-    }
-    case "file": {
-      // cardSchema validated the path on arrival; check again before the disk
-      // is touched, then let Rust resolve symlinks and hold it to the repo.
-      if (!validCardPath(card.path) || !pathInRepo(repo, card.path)) return web(repo);
-      const exists = await look
-        .containedPath(repo, card.path)
-        .then(() => true)
-        .catch(() => false);
-      const head = await or(look.head(repo), "");
-      return { do: "file", repo, path: card.path, line: card.lines?.start, rev: card.rev, head, exists };
-    }
-    case "terminal":
-    case "plan":
-    case "plan-outcome":
-    case "layer-approval-outcome":
-    case "relay-offer":
-    case "relay-offer-ended":
-    case "relay-request":
-      return { do: "none" };
-  }
 }

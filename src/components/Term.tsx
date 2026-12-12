@@ -7,13 +7,10 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
-  useReducer,
   useRef,
   type MouseEvent as ReactMouseEvent,
   useState,
 } from "react";
-import { DropUploadProgress } from "./DropUploadProgress";
-import { dropUploadErrorText, dropUploadReducer } from "../dropUpload";
 import "@xterm/xterm/css/xterm.css";
 import { createTerminal, type CreatedTerminal, type TerminalStats, type TermLike } from "../terminalEngine";
 import { TerminalEngineStats } from "./TerminalEngineStats";
@@ -21,19 +18,18 @@ import { openFileLink, openLink } from "../links";
 
 /** Link detection runs on every pointer move over a row. A window's answer is
  *  kept for a few seconds, so moving across it does not ask the file system
- *  again for each step (each ask is a round trip on a remote workspace). */
+ *  again for each step. */
 const pathLinkCache = new Map<string, { at: number; links: Promise<PathLink[]> }>();
-/** On another machine the paths are that machine's: ask it, not this Mac. */
-const probePaths = (env?: string): PathProbe => async (paths) => {
-  const found = env ? await remoteLinkProbe(env, paths) : await ipc.fsLinkProbe(paths);
+const probePaths: PathProbe = async (paths) => {
+  const found = await ipc.fsLinkProbe(paths);
   return new Map(found.map((entry) => [entry.path, { isDir: entry.is_dir }]));
 };
 
-function cachedPathLinks(text: string, before: number, env?: string) {
-  const key = `${env ?? ""}\n${before}\n${text}`;
+function cachedPathLinks(text: string, before: number) {
+  const key = `${before}\n${text}`;
   const hit = pathLinkCache.get(key);
   if (hit && Date.now() - hit.at < 5000) return hit.links;
-  const links = findPathLinks(text, probePaths(env), { before });
+  const links = findPathLinks(text, probePaths, { before });
   pathLinkCache.set(key, { at: Date.now(), links });
   if (pathLinkCache.size > 200) pathLinkCache.delete(pathLinkCache.keys().next().value as string);
   return links;
@@ -41,11 +37,6 @@ function cachedPathLinks(text: string, before: number, env?: string) {
 
 import { matchesModifierClick } from "../shortcuts";
 import * as ipc from "../ipc";
-import { holdsInput } from "../tailnetRemote";
-import { isRemoteHost } from "../host";
-import { liveEnvironments } from "../environments/live";
-import { openRemoteFile, remoteLinkProbe } from "../environments/remoteFiles";
-import { remoteDiagnostic } from "../remoteExecution/remoteDiagnostic";
 import { getSettings, type Settings } from "../settings";
 import { terminalTheme } from "../terminalThemes";
 import {
@@ -63,8 +54,7 @@ import {
   rowCells,
 } from "../terminalLinks";
 import { matches, matchesChord, resolve } from "../shortcuts";
-import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
-import { buildTerminalCard, shareWith } from "../shareCards";
+import { ContextMenu, useContextMenu, } from "./ContextMenu";
 import {
   osc52Copy,
   readClipboardText,
@@ -79,7 +69,6 @@ import { registerTerminalPressureShedder } from "../rendererPressureRelief";
 import { registerTerminalWindowEvents } from "../terminalWindowEvents";
 import { terminalKeyBlocked } from "../useEscape";
 import { claudeIdeLaunchEnv } from "../claudeIde";
-import { remoteRoot } from '../remoteExecution/remoteRoot';
 
 /** Quote a dropped path for the shell, the way iTerm2/Terminal.app do. Paths
  *  that are pure safe chars pass through bare; anything else is single-quoted,
@@ -163,9 +152,6 @@ interface TermProps {
    *  agent (it stays controllable from the phone). */
   attachId?: number;
   killAttachedOnClose?: boolean;
-  /** Run on this other machine ("remote:<workspaceId>", connected beforehand by
-   *  environments/live.ts) instead of the window's own. Fixed at mount. */
-  machine?: string;
   onSpawned: (ptyId: number, name?: string, sessionGeneration?: number) => void;
   onExited: (event: ipc.PtyExit) => void;
   onTitle?: (title: string) => void;
@@ -192,7 +178,6 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
     attemptId,
     attachId,
     killAttachedOnClose,
-    machine,
     onSpawned,
     onExited,
     onTitle,
@@ -202,7 +187,6 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
 ) {
   // Frozen once: a Term never switches between spawn and attach mid-life, and
   // the mount-once effect closes over it.
-  const [dropUpload, dispatchDrop] = useReducer(dropUploadReducer, null);
   const attachIdRef = useRef(attachId);
   const killAttachedOnCloseRef = useRef(killAttachedOnClose);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -236,7 +220,7 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
     const text = term?.getSelection() ?? "";
     if (!term || !text) return;
     if (!(await writeClipboardText(text))) {
-      void ipc.notifyNative("Copy failed", "Canopy could not write to the clipboard.");
+      void ipc.notifyNative("Copy failed", "ztide could not write to the clipboard.");
     }
     term.focus();
   };
@@ -250,28 +234,9 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
   const openMenu = (e: ReactMouseEvent) => {
     const term = termRef.current;
     if (!term) return;
-    const selected = term.hasSelection() ? term.getSelection() : "";
-    // Text to read and copy on the other end — a card never runs anything.
-    const sendOutput: MenuItem[] = [
-      { separator: true },
-      {
-        label: "Send output to…",
-        hint: "team chat",
-        disabled: !selected.trim(),
-        onClick: () =>
-          shareWith(async () => ({
-            kind: "share",
-            card: buildTerminalCard(
-              runCommand ?? (cwd ? `Terminal in ${cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd}` : "Terminal output"),
-              selected,
-              runCommand,
-            ),
-          })),
-      },
-    ];
     menu.open(
       e,
-      [...terminalMenuItems({
+      terminalMenuItems({
         hasSelection: term.hasSelection(),
         mouseTracking: term.modes.mouseTrackingMode !== "none",
         copy: () => void copySelection(),
@@ -284,7 +249,7 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
           term.clear();
           term.focus();
         },
-      }), ...sendOutput],
+      }),
     );
   };
 
@@ -366,7 +331,7 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
     // click dies silently. The opener plugin's default scope already allows
     // http/https, which is all the URL matcher produces.
     //
-    // Same fixed rule as every other URL: click opens in Canopy and command-click
+    // Same fixed rule as every other URL: click opens in ztide and command-click
     // opens the OS browser. Selection gestures still fall through untouched.
     const linkHint = createLinkHint(el);
     // The engine is chosen once, when the tab opens (Settings > Terminal):
@@ -475,11 +440,8 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
           return row ? rowCells(row, term.cols) : undefined;
         }, y);
         const nextRow = around.at.findIndex((cell) => cell != null && cell.row > y);
-        // A folder opens in Finder, which only this Mac can do.
-        const folders = !machine && !isRemoteHost();
-        void cachedPathLinks(around.text, nextRow < 0 ? around.text.length : nextRow, machine).then((all) => {
+        void cachedPathLinks(around.text, nextRow < 0 ? around.text.length : nextRow).then((all) => {
           const files = all
-            .filter((file) => folders || !file.isDir)
             .map((file) => ({ file, range: windowRange(around, file.start, file.end) }))
             .filter((entry): entry is { file: PathLink; range: NonNullable<typeof entry.range> } =>
               entry.range != null && rangeTouchesRow(entry.range, bufferLineNumber));
@@ -506,11 +468,6 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
               linkHint.hide();
               if (file.isDir) {
                 void ipc.fsOpenLinkFolder(file.path).catch((error) => console.warn(`[terminal-link] could not open ${file.path}: ${String(error)}`));
-                return;
-              }
-              if (machine) {
-                // The file is on that machine: a read-only view through its own file commands.
-                openRemoteFile({ env: machine, machine: liveEnvironments.get(machine)?.name ?? "the workspace", path: file.path, line: file.line });
                 return;
               }
               const open = () => openFileLink(file.path, file.line, cwd);
@@ -562,11 +519,8 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
     // call show()/hide(). Pressure may arrive in that gap, so compaction asks
     // the current paint/focus truth directly rather than trusting its last
     // effect-delivered state.
-    // A remote terminal is never compacted: it stays attached while hidden (see
-    // the hide branch below), and emptying the buffer under a live stream would
-    // corrupt what arrives next.
     const compactionVisible = () =>
-      isRemoteHost() || !!machine || terminalCompactionProtected(activeRef.current, streamingRef.current);
+      terminalCompactionProtected(activeRef.current, streamingRef.current);
     let compactedViewportY: number | null = null;
     const compaction = new TerminalCompactionController(
       {
@@ -721,7 +675,6 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
       if (term.hasSelection()) event.preventDefault();
     };
     el.addEventListener("beforecopy", onBeforeCopy, true);
-    let imagePastePending = false;
     term.attachCustomKeyEventHandler((ev) => {
       // An overlay is open over this terminal: nothing typed goes to the pty.
       // Above all not Escape — to an agent CLI that is "interrupt", and the
@@ -756,20 +709,6 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
         requestAnimationFrame(() => {
           if (!disposed && lastPasteEventAt === before) void pasteClipboard();
         });
-        return false;
-      }
-      if (isRemoteHost() && matchesChord(ev, { code: "KeyV", ctrl: true, meta: false, alt: false, shift: false })) {
-        ev.preventDefault();
-        if (!imagePastePending) {
-          imagePastePending = true;
-          void ipc.clipboardImagePng().then(async image => {
-            if (disposed) return;
-            if (!image) { term.input("\x16"); return; }
-            const path = await ipc.spotSaveContextImage(cwd || remoteRoot(), image);
-            if (!disposed) term.paste(shellQuote(path) + " ");
-          }).catch(error => void ipc.notifyNative("Image paste failed", String(error)))
-            .finally(() => { imagePastePending = false; });
-        }
         return false;
       }
 
@@ -828,7 +767,7 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
       } else if (next.cols !== term.cols || next.rows !== term.rows) {
         void ipc
           .ptyResize(ptyIdRef.current, next.cols, next.rows)
-          .then(geometry => { if(!isRemoteHost() && !machine)applyGeometry(geometry); })
+          .then(applyGeometry)
           .catch(() => {});
       }
     };
@@ -916,7 +855,7 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
       // makes a hide/show between enqueue and parse resume after this chunk,
       // instead of replaying and painting it twice.
       if (chunk.gap) {
-        term.write("\r\n\x1b[33m[Canopy: earlier terminal output was truncated]\x1b[0m\r\n");
+        term.write("\r\n\x1b[33m[ztide: earlier terminal output was truncated]\x1b[0m\r\n");
       }
       const parseStartedAt = performance.now();
       term.write(bytes, () => {
@@ -1019,11 +958,9 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
         const attached = await Promise.race([
           pending,
           new Promise<never>((_, reject) => {
-            // A remote attach is a ticket request and a socket over the
-            // network, not a local call: two seconds timed out on slow links.
             attachTimeout = setTimeout(
               () => reject(new Error("terminal attach timed out")),
-              isRemoteHost() || machine ? 15_000 : 2_000,
+              2_000,
             );
           }),
         ]).catch((error) => {
@@ -1045,7 +982,6 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
         attachFailureCount = 0;
       } catch (err) {
         if (!disposed && epoch === streamEpoch && streamingRef.current) {
-          if (isRemoteHost()) remoteDiagnostic("terminal-attach-failed");
           if (/no pty session \d+/.test(String(err))) {
             finishProcess({ id, session_generation: ipc.rendererSessionGeneration(), exit_code: null, requested: false });
             const output = await ipc.ptyOutput(id, 8000);
@@ -1087,13 +1023,6 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
         })();
       } else {
         linkHint.hide();
-        // Hiding a remote terminal used to detach its stream and empty its buffer,
-        // and showing it again meant a new ticket, a new socket and a snapshot of
-        // up to 683 KiB over the network: a blank pane and "Reconnecting…" every
-        // time you switched tab or project. The stream stays open and the contents
-        // stay put; output keeps arriving into the buffer while it is out of view.
-        // (Local terminals still detach and compact: that is cheap and saves memory.)
-        if (isRemoteHost() || machine) return;
         detachViewer();
         compaction.hide();
       }
@@ -1143,7 +1072,7 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
         // Decided at spawn rather than stored on the tab: whether this launch
         // gets a Claude Code IDE server depends on the setting *now*, and a
         // restored tab must not carry a marker from a launch long gone.
-        const ideEnv = machine ? [] : claudeIdeLaunchEnv({
+        const ideEnv = claudeIdeLaunchEnv({
           command: initialCommand,
           runCommand,
           root: workspacePath,
@@ -1171,17 +1100,9 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
           // page harmless.
           writeStream(chunk, spawnEpoch);
         };
-        const connected = machine ? liveEnvironments.get(machine) : undefined;
-        if (machine && !connected) throw new Error(`${machine} is not connected`);
-        const result = connected
-          ? await ipc.ptySpawnOnMachine(
-              { id: connected.id, host: connected.host, readOnly: connected.readOnly },
-              { ...spawnOpts, ...(runArgv?.length ? { argv: runArgv } : {}) },
-              onData,
-            )
-          : runArgv?.length
-            ? await ipc.ptySpawnAttachedArgv({ ...spawnOpts, argv: runArgv }, onData)
-            : await ipc.ptySpawn(spawnOpts, onData);
+        const result = runArgv?.length
+          ? await ipc.ptySpawnAttachedArgv({ ...spawnOpts, argv: runArgv }, onData)
+          : await ipc.ptySpawn(spawnOpts, onData);
         if (disposed) {
           void ipc.ptyKill(result.id);
           return;
@@ -1229,10 +1150,10 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
     void start();
 
     const dataSub = term.onData((data) => {
-      if (ptyIdRef.current != null && !holdsInput(ptyIdRef.current)) void ipc.ptyWrite(ptyIdRef.current, data);
+      if (ptyIdRef.current != null) void ipc.ptyWrite(ptyIdRef.current, data);
     });
     const binarySub = term.onBinary((data) => {
-      if (ptyIdRef.current != null && !holdsInput(ptyIdRef.current)) void ipc.ptyWriteBinary(ptyIdRef.current, data);
+      if (ptyIdRef.current != null) void ipc.ptyWriteBinary(ptyIdRef.current, data);
     });
     const titleSub = term.onTitleChange((title) => {
       onTitle?.(title);
@@ -1304,7 +1225,7 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
         for (const image of images) {
           const base64 = await readFileBase64(image, { scope: cwd || "terminal", maxBytes: MAX_CONTEXT_IMAGE_BYTES });
           if (!base64 || disposed) continue;
-          const uploaded = await ipc.spotSaveContextImage(cwd || remoteRoot(), base64);
+          const uploaded = await ipc.spotSaveContextImage(cwd || "", base64);
           if (disposed) return;
           term.paste(shellQuote(uploaded) + ' ');
         }
@@ -1336,51 +1257,8 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
           term.paste(ready.map(shellQuote).join(" ") + " ");
           term.focus();
         };
-        if (machine) {
-          // Dropped files are on this Mac; a path to one means nothing on the other
-          // machine, and typing it there would point the agent at a different file.
-          // Say so rather than paste a path that does not exist.
-          const id = `drop-${Date.now().toString(36)}`;
-          dispatchDrop({ type: "start", id, totalFiles: paths.length, name: paths[0]?.split(/[\\/]/).pop() });
-          dispatchDrop({
-            type: "fail",
-            id,
-            error: `Files on this Mac can't be dropped into a terminal on ${liveEnvironments.get(machine)?.name ?? "another machine"} yet. Put the file in the project there, or open it in a terminal on this Mac.`,
-          });
-          return;
-        }
-        if (!cwd && !isRemoteHost()) return paste(paths);
-        const remote = isRemoteHost();
-        const id = `drop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-        let unlisten: (() => void) | undefined;
-        let stopped = false;
-        const stopListening = () => {
-          unlisten?.();
-          unlisten = undefined;
-        };
-        if (remote) {
-          // Show the strip now; the upload can take a while before any bytes land.
-          dispatchDrop({ type: "start", id, totalFiles: paths.length, name: paths[0]?.split(/[\\/]/).pop() });
-          void ipc
-            .onDropUploadProgress((event) => {
-              if (event.id === id) dispatchDrop({ type: "progress", ...event });
-            })
-            .then((off) => {
-              if (stopped) off();
-              else unlisten = off;
-            });
-        }
-        void ipc.spotStageDropImages(cwd || remoteRoot(), paths, remote ? id : undefined).then((ready) => {
-          stopped = true;
-          stopListening();
-          if (remote) dispatchDrop({ type: "done", id });
-          paste(ready);
-        }).catch((error) => {
-          stopped = true;
-          stopListening();
-          if (!remote) return paste(paths);
-          dispatchDrop({ type: "fail", id, error: dropUploadErrorText(error) });
-        });
+        if (!cwd) return paste(paths);
+        void ipc.spotStageDropImages(cwd, paths).then(paste).catch(() => paste(paths));
       },
       themeChanged: onThemeChange,
     });
@@ -1465,15 +1343,12 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
     if (active) termRef.current?.focus();
   }, [active]);
 
-  // Canopy's own menu, not the webview's: WebKit's Copy validates against the
+  // ztide's own menu, not the webview's: WebKit's Copy validates against the
   // DOM and so is greyed out over xterm's selection.
   return (
     <>
       <div className="term-container" ref={containerRef} onContextMenu={openMenu} />
       <TerminalEngineStats stats={engineStats} />
-      {dropUpload && (
-        <DropUploadProgress state={dropUpload} onDismiss={() => dispatchDrop({ type: "dismiss" })} />
-      )}
       {menu.menu && (
         <ContextMenu
           x={menu.menu.x}

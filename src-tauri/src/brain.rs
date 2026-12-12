@@ -2,7 +2,7 @@
 //!
 //! Every intelligent feature (receipts, plan review, awareness, …) asks the
 //! connected CLI a question and reads a judgment back. That is a different
-//! process shape from the two runners Canopy already has, and reusing either
+//! process shape from the two runners ztide already has, and reusing either
 //! would be wrong rather than merely untidy:
 //!
 //!  * `structured_runner_spawn` is a *task attempt*: it requires an attempt the
@@ -82,12 +82,12 @@ fn valid_call_id(id: &str) -> bool {
 
 /// Environment keys a brain call must not inherit.
 ///
-/// Anything starting `CANOPY` marks a process as one of Canopy's agent
+/// Anything starting `CANOPY` marks a process as one of ztide's agent
 /// sessions: `CANOPY=1` arms canopy-hook (which would snapshot a "turn" and
 /// publish turn-end events for a judgment call nobody sees), `CANOPY_PTY`
 /// binds it to a terminal, and `CANOPY_CTX_*` would hand it the context
 /// bridge. The app only carries these when it was itself started from a
-/// Canopy terminal (development), but that is exactly when a leak would be
+/// ztide terminal (development), but that is exactly when a leak would be
 /// most confusing.
 fn scrubbed(key: &str) -> bool {
     key.starts_with("CANOPY")
@@ -189,7 +189,7 @@ pub async fn brain_call(
         format!(
             "could not start `{command}`: {error}{}",
             if resolved == command {
-                " — Canopy could not find it on this machine's PATH"
+                " — ztide could not find it on this machine's PATH"
             } else {
                 ""
             }
@@ -214,7 +214,7 @@ pub async fn brain_call(
             {
                 let mut text = String::from_utf8_lossy(&bytes).trim_end().to_string();
                 if truncated {
-                    text.push_str("\n[Canopy: brain line truncated after 1 MiB]");
+                    text.push_str("\n[ztide: brain line truncated after 1 MiB]");
                 }
                 if !text.trim().is_empty() && sink.send(StructuredRunnerOut::Line { text }).is_err()
                 {

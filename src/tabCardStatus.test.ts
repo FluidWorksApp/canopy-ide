@@ -88,8 +88,4 @@ describe("cardStatus", () => {
     expect(cardStatus(prTab({ state: "closed" }))).toEqual({ bucket: null, line: "Closed" });
   });
 
-  it("unread chat needs you", () => {
-    const chat: SubTab = { id: "c", type: "chat", peer: null, name: "everyone", unread: true };
-    expect(cardStatus(chat)).toEqual({ bucket: "attention", line: "Unread" });
-  });
 });

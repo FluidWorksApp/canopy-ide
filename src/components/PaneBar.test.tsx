@@ -1,15 +1,8 @@
 // @vitest-environment jsdom
 import { createRef } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { PaneBar } from "./PaneBar";
-import type * as ipc from "../ipc";
-import { mockCommands } from "../test/setup";
-import {
-  applyRemoteStateForTests,
-  registerLink,
-  resetTailnetRemoteForTests,
-} from "../tailnetRemote";
 import { ANCHOR_ATTR } from "../tabSticky";
 import type {
   RailChip,
@@ -68,7 +61,6 @@ function paneBar(over: Partial<React.ComponentProps<typeof PaneBar>> = {}) {
       flashTabId={null}
       renamingTabId={null}
       renameDraft=""
-      collabPaths={new Set()}
       isAgentTab={(t): t is TermSubTab => t.type === "terminal"}
       tabState={() => "idle"}
       stripDrag={drag}
@@ -87,19 +79,11 @@ function paneBar(over: Partial<React.ComponentProps<typeof PaneBar>> = {}) {
       runMenuOpen={false}
       setRunMenuOpen={noop}
       activeSection="tabs"
-      isSharedFile={false}
-      isRelayConnectedWithPeers={false}
       isTerminalTab={false}
       cliMenuOpen={false}
       setCliMenuOpen={noop}
       installed={{}}
       cliUpdates={{}}
-      shareMenuOpen={false}
-      setShareMenuOpen={noop}
-      shareProjectMenuOpen={false}
-      setShareProjectMenuOpen={noop}
-      relayMembers={[]}
-      isProjectShared={() => false}
       onSelectTab={noop}
       onTabContextMenu={noop}
       onCloseTab={noop}
@@ -110,8 +94,6 @@ function paneBar(over: Partial<React.ComponentProps<typeof PaneBar>> = {}) {
       onClearScrollback={noop}
       onHardReset={noop}
       onToggleView={noop}
-      onShareFile={noop}
-      onShareProject={noop}
       onOpenPreview={noop}
       onLaunchCli={noop}
       onRunCliUpdate={noop}
@@ -448,74 +430,5 @@ describe("the appear animation", () => {
     const c = term("c", "three");
     view.rerender(paneBar({ tabGroups: [run("r", [a, b, c])], stripTabs: [a, b, c] }));
     expect(cls("c")).toContain("tab-new");
-  });
-});
-
-describe("sharing a terminal", () => {
-  it("a terminal tab gets a Share button that opens the sheet for it", () => {
-    const share = vi.fn();
-    const { rerender } = render(paneBar({ isTerminalTab: true, onShareTerminal: share }));
-    fireEvent.click(screen.getByRole("button", { name: /^Share$/ }));
-    expect(share).toHaveBeenCalledTimes(1);
-    // Not shareable here (no Canopy workspace, or not its owner): no button.
-    rerender(paneBar({ isTerminalTab: true }));
-    expect(screen.queryByRole("button", { name: /^Share$/ })).toBeNull();
-  });
-});
-
-describe("PaneBar tab for a terminal on another machine (Tailscale)", () => {
-  const remote = (): TermSubTab => ({ ...term("r1", "zsh"), ptyId: 41, attachId: 41 });
-  const link = (phase?: ipc.TailnetRemoteState["state"], attempt: number | null = null) => {
-    registerLink({ ptyId: 41, stableId: "nWORKMAC1CNTRL", remoteId: 7, machine: "work-mac" });
-    if (phase && phase !== "connected")
-      applyRemoteStateForTests({ ptyId: 41, stableId: "nWORKMAC1CNTRL", state: phase, attempt, exitCode: null });
-  };
-  const bar = (over: Partial<React.ComponentProps<typeof PaneBar>> = {}) =>
-    paneBar({ tabGroups: [run("a", [remote()])], ...over });
-
-  afterEach(() => resetTailnetRemoteForTests());
-
-  it("a local terminal has no glyph and no prefix", () => {
-    render(bar());
-    expect(document.querySelector(".tab-tailnet-glyph")).toBeNull();
-    expect(document.querySelector(".tab-title")!.textContent).not.toContain("work-mac:");
-  });
-
-  it("connected: link glyph and a '<machine>:' title prefix, nothing else", () => {
-    link();
-    render(bar());
-    expect(document.querySelector(".tab-tailnet-glyph")).not.toBeNull();
-    expect(document.querySelector(".tab-title")!.textContent!.startsWith("work-mac: ")).toBe(true);
-    expect(screen.queryByRole("status")).toBeNull();
-  });
-
-  it("reconnecting: says so with the attempt number and offers Close", () => {
-    link("reconnecting", 3);
-    const onCloseTab = vi.fn();
-    render(bar({ onCloseTab }));
-    expect(screen.getByRole("status")).toHaveTextContent("Reconnecting to work-mac… (attempt 3)");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(onCloseTab).toHaveBeenCalledWith("r1");
-    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
-  });
-
-  it("lost after 5 minutes: Reconnect and Close tab", () => {
-    link("lost");
-    const onCloseTab = vi.fn();
-    const calls: string[] = [];
-    mockCommands({ tailnet_remote_reconnect: (a: Record<string, unknown>) => void calls.push(`reconnect ${a.ptyId}`) });
-    render(bar({ onCloseTab }));
-    expect(screen.getByRole("status")).toHaveTextContent("Lost connection to work-mac.");
-    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
-    expect(calls).toEqual(["reconnect 41"]);
-    fireEvent.click(screen.getByRole("button", { name: "Close tab" }));
-    expect(onCloseTab).toHaveBeenCalledWith("r1");
-  });
-
-  it("the remote process ended: the tab keeps its glyph and shows no banner", () => {
-    link("ended");
-    render(bar());
-    expect(document.querySelector(".tab-tailnet-glyph")).not.toBeNull();
-    expect(screen.queryByRole("status")).toBeNull();
   });
 });

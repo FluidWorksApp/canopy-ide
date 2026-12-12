@@ -10,7 +10,6 @@ const CAPPED: [file: string, selector: string][] = [
   ["src/index.css", ".confirm.settings-dialog {"],
   ["src/index.css", ".confirm.help-dialog {"],
   ["src/index.css", ".ask-dialog {"],
-  ["src/components/chatCard.css", ".share-dialog{"],
   ["src/components/plans.css", ".plan-gate-dialog{"],
   ["src/sessionDoc/sessionDoc.css", ".sdoc{"],
 ];
@@ -27,7 +26,7 @@ describe("dialog height cap", () => {
     expect(rule).toContain("var(--dialog-max-h)");
   });
   it("no dialog selector is capped by 80vh, 90vh, 100vh or the whole window", () => {
-    for (const f of ["src/remoteExecution/workspace.css", "src/components/chatCard.css", "src/components/plans.css"]) {
+    for (const f of ["src/components/plans.css"]) {
       expect(readFileSync(f, "utf8")).not.toMatch(/max-height:\s*calc\(100d?vh/);
     }
   });

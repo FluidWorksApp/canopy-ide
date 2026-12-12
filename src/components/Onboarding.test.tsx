@@ -29,7 +29,6 @@ const MODEL = {
 
 /** What the OS says; a test changes it and refocuses the window. */
 let os: {
-  desk: { screen: boolean; input: boolean };
   privacy: { full_disk: string; microphone: string };
 };
 const opened: string[] = [];
@@ -42,13 +41,11 @@ describe("Onboarding", () => {
     localStorage.clear();
     opened.length = 0;
     vi.mocked(currentPlatform).mockReturnValue("macos");
-    os = { desk: { screen: false, input: true }, privacy: { full_disk: "denied", microphone: "unasked" } };
+    os = { privacy: { full_disk: "denied", microphone: "unasked" } };
     mockCommands({
       // No agent CLI installed.
       which_check: () => ({}),
-      desk_permissions: () => os.desk,
       privacy_status: () => os.privacy,
-      desk_request_permission: (args: { kind: string }) => void opened.push(args.kind),
       privacy_open_settings: (args: { kind: string }) => void opened.push(args.kind),
       dictation_models: () => [MODEL],
     });
@@ -57,7 +54,7 @@ describe("Onboarding", () => {
   it("opens on the welcome and walks forward with Enter", async () => {
     const user = userEvent.setup();
     render(<Onboarding onClose={vi.fn()} onCreateProject={vi.fn()} />);
-    expect(screen.getByRole("heading", { name: "Welcome to Canopy" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Welcome to ztide" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Get started/ })).toHaveFocus();
 
     await user.keyboard("{Enter}");
@@ -149,9 +146,7 @@ describe("Onboarding", () => {
     await go(user, 4, /Permissions/);
     const row = (name: string) => screen.getByText(name).closest("li")!;
 
-    expect(await within(row("Control this computer")).findByText("Allowed")).toBeInTheDocument();
-    expect(within(row("Screen recording")).getByRole("button", { name: "Grant: Screen recording" })).toBeInTheDocument();
-    expect(within(row("Full disk access")).getByRole("button", { name: "Grant: Full disk access" })).toBeInTheDocument();
+    expect(await within(row("Full disk access")).findByRole("button", { name: "Grant: Full disk access" })).toBeInTheDocument();
     // Not asked yet: macOS asks on first dictation; there is nothing to open.
     expect(within(row("Microphone")).getByText("Asked on first use")).toBeInTheDocument();
     // Nothing checks notifications, so the row offers the page and claims nothing.
@@ -166,17 +161,15 @@ describe("Onboarding", () => {
     await go(user, 4, /Permissions/);
     const row = (name: string) => screen.getByText(name).closest("li")!;
 
-    await user.click(await within(row("Screen recording")).findByRole("button", { name: "Grant: Screen recording" }));
-    await user.click(within(row("Full disk access")).getByRole("button", { name: "Grant: Full disk access" }));
-    expect(opened).toEqual(["screen", "full_disk"]);
+    await user.click(await within(row("Full disk access")).findByRole("button", { name: "Grant: Full disk access" }));
+    expect(opened).toEqual(["full_disk"]);
+    expect(within(row("Full disk access")).getByText(/Restart ztide/)).toBeInTheDocument();
 
-    // Full disk now reads granted; screen recording still reads off until a restart.
     os.privacy = { ...os.privacy, full_disk: "granted" };
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
     expect(await within(row("Full disk access")).findByText("Allowed")).toBeInTheDocument();
-    expect(within(row("Screen recording")).getByText(/Restart Canopy/)).toBeInTheDocument();
   });
 
   it("offers the voice model, and only that where the OS gates nothing", async () => {

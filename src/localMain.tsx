@@ -1,5 +1,4 @@
 import {stopStartupHeartbeat} from './startupHeartbeat';
-import {StartupRecovery} from './remoteExecution/StartupRecovery';
 import {startupRoot} from "./startupRoot";
 import { invoke } from "./host";
 // Bundled, not fetched: this is a desktop app that has to look the same on a
@@ -104,11 +103,21 @@ jsLog("info", "webview booting");
 // PTY children survive and keep draining into bounded Rust rings; orphaned
 // native browser views are closed because their React owners cannot survive a
 // page replacement. App reconciles the returned sessions after projects mount.
-const appRoot=startupRoot();
-appRoot.render(<StartupRecovery message="Connecting to Canopy’s services…"/>);
+function StartupMessage({ text }: { text: string }) {
+  return (
+    <main className="startup-recovery">
+      <p role="status">{text}</p>
+      <button className="btn" onClick={() => window.location.reload()}>
+        Retry now
+      </button>
+    </main>
+  );
+}
+const appRoot = startupRoot();
+appRoot.render(<StartupMessage text="Starting…" />);
 const rendererReady = registerRendererWithRetry(ptyRendererRegister, (message) => {
   jsLog("warn", message);
-  appRoot.render(<StartupRecovery message={message}/>);
+  appRoot.render(<StartupMessage text={message} />);
 })
   .then(async (registration) => {
     // Start the renderer's one exit puller as part of the boot handshake. The
@@ -126,7 +135,6 @@ const rendererReady = registerRendererWithRetry(ptyRendererRegister, (message) =
   });
 // A native panic from a previous run parks a report on disk; flush it now if
 // the user is opted in (the backend clears it either way, so it's offered once).
-void import("./crash").then(({ flushPendingCrash }) => flushPendingCrash());
 
 // Wait for the monaco-vscode-api services barrier before mounting — editor and
 // model calls queue behind it. If it fails we still mount: the terminal (the
@@ -157,7 +165,7 @@ Promise.all([
 ])
   .finally(() => {
     appRoot.render(
-      <ErrorBoundary label="Canopy">
+      <ErrorBoundary label="ztide">
         <App />
       </ErrorBoundary>,
     );

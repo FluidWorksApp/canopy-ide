@@ -76,7 +76,7 @@ impl Drop for Running {
         #[cfg(unix)]
         if let Some(pid) = self.process_group {
             // The child starts its own process group below. Killing the group
-            // keeps hooks and MCP descendants from surviving Canopy's exit.
+            // keeps hooks and MCP descendants from surviving ztide's exit.
             unsafe {
                 libc::killpg(pid as libc::pid_t, libc::SIGKILL);
             }
@@ -161,7 +161,7 @@ pub async fn structured_runner_spawn(
     // Native CLI updaters off while the user's auto-update setting is off.
     cmd.envs(crate::cli_update::native_update_env());
     cmd.env("CANOPY", "1");
-    // An inherited stable socket (an app started from another Canopy's
+    // An inherited stable socket (an app started from another ztide's
     // terminal) would win over the port below in canopy-hook and send this
     // child's token to the other instance.
     cmd.env_remove("CANOPY_CTX_SOCKET");
@@ -191,7 +191,7 @@ pub async fn structured_runner_spawn(
             return Err(format!(
                 "could not start `{command}`: {error}{}",
                 if resolved == command {
-                    " — Canopy could not find it on this machine's PATH"
+                    " — ztide could not find it on this machine's PATH"
                 } else {
                     ""
                 }
@@ -227,7 +227,7 @@ pub async fn structured_runner_spawn(
             {
                 let mut text = String::from_utf8_lossy(&bytes).trim_end().to_string();
                 if truncated {
-                    text.push_str("\n[Canopy: runner line truncated after 1 MiB]");
+                    text.push_str("\n[ztide: runner line truncated after 1 MiB]");
                 }
                 if !text.trim().is_empty() && sink.send(StructuredRunnerOut::Line { text }).is_err()
                 {
@@ -244,7 +244,7 @@ pub async fn structured_runner_spawn(
             while let Ok(Some((bytes, truncated))) = capped_line(&mut reader, STDERR_KEEP).await {
                 let mut text = String::from_utf8_lossy(&bytes).trim_end().to_string();
                 if truncated {
-                    text.push_str("\n[Canopy: stderr line truncated]");
+                    text.push_str("\n[ztide: stderr line truncated]");
                 }
                 kept = kept.saturating_add(text.len());
                 if kept <= STDERR_KEEP && sink.send(StructuredRunnerOut::Stderr { text }).is_err() {

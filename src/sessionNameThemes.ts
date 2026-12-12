@@ -23,7 +23,7 @@ export interface SessionNameThemeDef {
 export const SESSION_NAME_THEMES: readonly SessionNameThemeDef[] = [
   {
     id: "canopy",
-    label: "Canopy",
+    label: "ztide",
     note: "Quiet elemental callsigns",
     preview: ["Ember", "Juniper", "Lumen", "Moss"],
   },

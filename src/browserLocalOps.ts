@@ -1,4 +1,4 @@
-// Browser ops Canopy asks of its own preview, not on an agent's behalf.
+// Browser ops ztide asks of its own preview, not on an agent's behalf.
 //
 // An agent's canopy_browser_* call arrives from the MCP bridge with a positive
 // id and is answered through `ipc.browserResult`, which releases the agent's

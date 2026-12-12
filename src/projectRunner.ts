@@ -29,9 +29,20 @@ export function withSessionEnv(
   ];
 }
 
+/** The models a running agent says it offers, and the one it is using. */
+export interface RunnerModels {
+  current: string;
+  choices: { id: string; label: string }[];
+}
+
 export interface ProjectRunnerTransport {
   send(text: string): Promise<void>;
   stop(): Promise<void>;
+  /** Null until the session is up, or when the agent offers no choice. */
+  models?(): RunnerModels | null;
+  /** Change the model of the running conversation. Rejects if the agent does
+   *  not offer it or refuses. */
+  setModel?(id: string): Promise<void>;
 }
 
 export type ProjectRunnerOutput =
@@ -114,10 +125,10 @@ const STDERR_KEEP = 2000;
  * Three things here are not obvious and each is load-bearing:
  *
  *  1. The thread id is MINTED BY CODEX on the first turn and reported on
- *     `thread.started`; Canopy cannot pass its own `sessionId` in. So the id is
+ *     `thread.started`; ztide cannot pass its own `sessionId` in. So the id is
  *     captured off the stream and every later turn resumes it. It also means
  *     `opts.resume` is meaningless on the first turn of a fresh transport —
- *     Canopy's sessionId is not a codex thread id, and resuming it would fail
+ *     ztide's sessionId is not a codex thread id, and resuming it would fail
  *     with "no rollout found for thread id".
  *
  *  2. The process exiting is NORMAL — it is the turn finishing, never the

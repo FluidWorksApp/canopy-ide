@@ -200,6 +200,13 @@ describe("formatHotkey", () => {
     expect(getSettings().allowOutsideFileLinks).toBe(false);
   });
 
+  it("moves an old floating sidebar beside the editor once, then keeps the choice", () => {
+    localStorage.setItem("canopy.settings", JSON.stringify({ sidebarOverlay: true, sidebarClickOutsideCloses: true }));
+    expect(getSettings()).toMatchObject({ sidebarOverlay: false, sidebarClickOutsideCloses: false });
+    updateSettings({ sidebarOverlay: true });
+    expect(getSettings().sidebarOverlay).toBe(true);
+  });
+
   it("drops a malformed per-agent account map instead of breaking launches", () => {
     localStorage.setItem("canopy.settings", JSON.stringify({ lastProfileByCli: ["x"] }));
     expect(getSettings().lastProfileByCli).toEqual({});

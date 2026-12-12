@@ -70,7 +70,6 @@ describe("what a switcher card says it is", () => {
     expect(tab({ type: "note", noteId: "1", title: "n" }).tone).toBe("doc");
     expect(tab({ type: "research", researchId: "1", title: "r" }).tone).toBe("doc");
     expect(tab({ type: "mcp", server: {} }).tone).toBe("external");
-    expect(tab({ type: "chat", peer: null, name: "all" }).tone).toBe("people");
   });
 
   it("draws an agent in its own brand colour, and anything else in the skin's", () => {
@@ -85,9 +84,4 @@ describe("what a switcher card says it is", () => {
     expect(tabToneColor(tab({ type: "note", noteId: "1", title: "n" }))).toBeUndefined();
   });
 
-  it("says who a chat is with, and 'everyone' for the room", () => {
-    expect(tab({ type: "chat", peer: null, name: "Team" }).detail).toBe("everyone");
-    // A DM's title is already the person's name.
-    expect(tab({ type: "chat", peer: "u1", name: "Sam" }).detail).toBe("");
-  });
 });

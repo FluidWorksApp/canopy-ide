@@ -58,7 +58,7 @@ describe("ProjectIconPicker", () => {
       expect(onChange).toHaveBeenLastCalledWith({ kind: "image", dataUrl: bytesToDataUrl(PNG, "image/png") }),
     );
     fireEvent.change(input, { target: { files: [new File(["just text"], "notes.png")] } });
-    expect(await screen.findByText("Not an image Canopy can show.")).toBeTruthy();
+    expect(await screen.findByText("Not an image ztide can show.")).toBeTruthy();
   });
 
   it("marks the current choice and still works when the folders are out of reach", async () => {

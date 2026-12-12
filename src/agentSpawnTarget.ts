@@ -1,6 +1,6 @@
 // Resolves a human- or agent-supplied delegation target (CLI name, alias,
 // combined "CLI + model" phrase, model name, effort, provider) into a verified
-// Canopy AgentCli and AgentLaunchOptions.
+// ztide AgentCli and AgentLaunchOptions.
 //
 // Pure logic — live CLI model catalogues are passed in optionally so callers
 // can match account-specific models (such as `agy models`, `opencode models`,
@@ -518,7 +518,7 @@ export function resolveSpawnTarget(
       );
     }
   } else {
-    // No explicit agent: infer from `model` if unmistakable and installed, else Canopy's route.
+    // No explicit agent: infer from `model` if unmistakable and installed, else ztide's route.
     const inferredId = modelHint ? inferCliIdFromModel(modelHint, clis) : null;
     const inferred = inferredId ? clis.find((c) => c.id === inferredId) : undefined;
     if (inferred && installed(inferred.bin)) {

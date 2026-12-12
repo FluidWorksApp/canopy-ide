@@ -6,7 +6,7 @@
 // reports every live terminal's working set and cores with that owner
 // (workspace-metrics.mjs `sessions`). Here they are grouped by person: you,
 // each teammate by name, and the workspace's own services (the desktop and
-// VNC, browsers, the Canopy host) as whatever the terminals don't explain.
+// VNC, browsers, the ztide host) as whatever the terminals don't explain.
 //
 // "Free" is always the limit less the working set, never less memory.current:
 // the page cache the kernel drops on demand is shown apart, as reclaimable.
@@ -72,7 +72,7 @@ function deviceOwnerId(): string {
   }
 }
 
-/** Who "You" are for attribution: the signed-in Canopy account, else this
+/** Who "You" are for attribution: the signed-in ztide account, else this
  *  desktop. */
 export function selfOwnerId(): string {
   return peekTeamIdentity()?.id ?? deviceOwnerId();

@@ -82,7 +82,7 @@ describe("ReceiptBadge", () => {
     await user.click(await screen.findByRole("button", { name: "Copy receipt" }));
     expect(ipcMock.clipboardWriteText).toHaveBeenCalledWith(expect.stringContaining("Workspace verification receipt: ✗ Contradicted"));
     await user.click(screen.getByRole("button", { name: "Tell the agent" }));
-    await waitFor(() => expect(ipcMock.ptyWrite).toHaveBeenCalledWith(7, expect.stringContaining("Workspace verification (re-run by Canopy, not by you)")));
+    await waitFor(() => expect(ipcMock.ptyWrite).toHaveBeenCalledWith(7, expect.stringContaining("Workspace verification (re-run by ztide, not by you)")));
     await waitFor(() => expect(ipcMock.ptyWrite).toHaveBeenCalledWith(7, "\r"));
   });
 

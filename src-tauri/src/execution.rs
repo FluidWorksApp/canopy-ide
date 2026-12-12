@@ -54,11 +54,6 @@ impl Default for ExecutionRegistry {
 }
 
 impl ExecutionRegistry {
-    pub fn environment_id(&self) -> Result<String, String> {
-        let mut state = self.state.lock().unwrap();
-        self.environment_id_locked(&mut state)
-    }
-
     pub fn bind(
         &self,
         project_id: Option<&str>,
@@ -141,13 +136,6 @@ impl ExecutionRegistry {
             root: Some(root),
         }
     }
-}
-
-#[tauri::command]
-pub fn environment_identity(
-    registry: tauri::State<'_, ExecutionRegistry>,
-) -> Result<String, String> {
-    registry.environment_id()
 }
 
 fn clean(value: Option<&str>, max: usize, label: &str) -> Result<Option<String>, String> {

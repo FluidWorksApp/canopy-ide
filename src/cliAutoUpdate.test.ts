@@ -65,7 +65,7 @@ describe("registry stamps", () => {
       expect(d.autoUpdate!.verification.source, d.id).not.toBe("");
       expect(d.autoUpdate!.verification.cliVersion, d.id).not.toBe("");
       if (d.autoUpdate!.mechanism === "canopy") {
-        // A Canopy-run CLI needs a route that is not its installer — its own
+        // A ztide-run CLI needs a route that is not its installer — its own
         // updater, or (aider) a probe-derived venv upgrade.
         expect(d.update ?? d.pipPackage, d.id).toBeTruthy();
       } else {

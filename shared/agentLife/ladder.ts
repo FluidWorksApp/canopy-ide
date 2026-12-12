@@ -45,7 +45,7 @@ export interface HintLike {
  *
  *  `gone` may be passed ONLY when the caller authoritatively owns the binding:
  *  the digest named a surface, its instance is this launch, and that surface is
- *  absent from the live pty set. A session running outside Canopy has no
+ *  absent from the live pty set. A session running outside ztide has no
  *  terminal of ours and must be `undefined`, never `gone`. Getting this wrong
  *  turns a fix into a new bug, which is why `bind.ts` is the only place allowed
  *  to construct it. */
@@ -301,10 +301,10 @@ export function agentLife(ev: LifeEvidence): Life {
           : "never-reported";
 
   const notes: Record<UnknownReason, string> = {
-    "foreign-instance": "This session belongs to a different launch of Canopy",
+    "foreign-instance": "This session belongs to a different launch of ztide",
     "store-only": `Read from ${label}'s own history — it records no live state`,
     "cli-cannot-report": `${label} cannot report this — its hooks don't cover it`,
-    "went-quiet": `No events, no output and no CPU — ${label} may have stopped without telling Canopy`,
+    "went-quiet": `No events, no output and no CPU — ${label} may have stopped without telling ztide`,
     "never-reported": `Nothing has reported for ${label} — its hooks may not be installed`,
   };
 

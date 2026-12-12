@@ -69,7 +69,7 @@ export function useCliLauncher() {
   const getInstalledForLaunch = useCallback(async () => {
     try {
       // Launch-time truth wins over the render cache: PATH and external
-      // installers can change without emitting one of Canopy's events.
+      // installers can change without emitting one of ztide's events.
       return await refreshInstalled();
     } catch {
       return installedRef.current;

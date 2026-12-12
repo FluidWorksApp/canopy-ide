@@ -29,7 +29,7 @@ export type TabTone =
   | "shell"
   /** Code review and history: PRs, commits, branches, diffs. */
   | "review"
-  /** A window onto something outside Canopy: a browser, a device. */
+  /** A window onto something outside ztide: a browser, a device. */
   | "external"
   /** People: chat, live share. */
   | "people";
@@ -118,11 +118,6 @@ export function tabKind(tab: SubTab): TabKind {
       return { label: "browser", tone: "external", detail: hostOf(tab.url) };
     case "device":
       return { label: "device", tone: "external", detail: "" };
-    case "chat":
-      return { label: "chat", tone: "people", detail: tab.peer === null ? "everyone" : "" };
-    case "collab":
-    case "shared-project":
-      return { label: "shared", tone: "people", detail: tab.ownerName };
   }
 }
 

@@ -16,7 +16,7 @@ export const lattice: SkinDef = {
   },
   // A terminal palette for a skin that is already a terminal. The sixteen
   // slots are the skin's own hues rather than a stock ANSI set, so a box drawn
-  // by a TUI *inside* the terminal lands on the same teal as the boxes Canopy
+  // by a TUI *inside* the terminal lands on the same teal as the boxes ztide
   // draws around it — which is the whole illusion this skin is after.
   //
   // The background is --bg-alt, not --bg: the terminal is a pane like any

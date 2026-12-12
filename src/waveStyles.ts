@@ -21,7 +21,7 @@ export interface WaveFrame {
 }
 
 // SuprFlow's visualisers use one fixed indigo→magenta→coral ramp, because it
-// only ever has to sit on its own black pill. Canopy's pill sits inside a
+// only ever has to sit on its own black pill. ztide's pill sits inside a
 // themed app whose accent the user picked, so the ramp is derived from
 // --accent instead: same three-stop gradient shape, rotated onto whatever
 // colour is currently in force.

@@ -14,7 +14,7 @@ export interface VisibilityInput {
   overrides: Record<string, string>;
   /** Added by hand from the list this session. */
   revealed: ReadonlySet<string>;
-  /** The binary Canopy will run for a CLI, with any override applied. */
+  /** The binary ztide will run for a CLI, with any override applied. */
   resolveBin: (def: CliDef) => string;
 }
 

@@ -3,7 +3,7 @@
 //! ## Webview heartbeat
 //!
 //! When the machine runs out of memory, macOS's jetsam daemon kills the WebKit
-//! renderer that backs Canopy's window (the `com.apple.WebKit.WebContent`
+//! renderer that backs ztide's window (the `com.apple.WebKit.WebContent`
 //! process). The Rust core survives — which is why the app just sits there
 //! blank with no crash report while the user sees a dead IDE. This watchdog
 //! pings the webview and reloads it when the pings stop being answered,

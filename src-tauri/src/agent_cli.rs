@@ -1,4 +1,4 @@
-//! Native capabilities for the agent CLIs Canopy knows how to launch.
+//! Native capabilities for the agent CLIs ztide knows how to launch.
 //!
 //! The stable `id` is persistence identity, not a product label or executable.
 //! Cross-cutting native features resolve an id here and inspect capabilities;

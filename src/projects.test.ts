@@ -394,7 +394,7 @@ describe("unattended working mode", () => {
     expect(restoreCommand("kiro", "abc-1")).toBe("kiro-cli chat --resume-id abc-1 --agent canopy");
     expect(resumeSessionId("kiro-cli chat --resume-id abc-1 --agent canopy")).toBe("abc-1");
     expect(resumeSessionId("kiro-cli chat --resume-id abc-1")).toBe("abc-1");
-    // The top-level spelling Canopy used to write still names its session.
+    // The top-level spelling ztide used to write still names its session.
     expect(resumeSessionId("kiro-cli --resume-id abc-1 --agent canopy --trust-all-tools")).toBe("abc-1");
   });
 
@@ -438,7 +438,7 @@ describe("unattended working mode", () => {
   });
 
   /** The gap that made background work stall halfway. A task launches with its
-   *  working mode pinned; Canopy then resumes that same session on its own
+   *  working mode pinned; ztide then resumes that same session on its own
    *  account — to hand a finished review to the agent that raised the PR — and
    *  the resume carried no mode at all, so the agent reopened in whatever its
    *  config says (Manual, for a stock Claude Code) and stopped at the first
@@ -469,7 +469,7 @@ describe("unattended working mode", () => {
     }
   });
 
-  /** A task Canopy isolates runs in a git worktree, whose index, refs and
+  /** A task ztide isolates runs in a git worktree, whose index, refs and
    *  objects live in the *repo's* `.git` — outside the cwd codex's
    *  workspace-write sandbox grants. Every `git add` in the one place we
    *  deliberately put agents came back as a sandbox denial. */
@@ -740,7 +740,7 @@ describe("custom CLIs", () => {
 
   it("refuses a binary a built-in already launches, but not a bare-binary agent", () => {
     expect(customCliIssue({ ...acme, bin: "claude" }, [])).toBe("duplicate");
-    // `droid` names itself only because Canopy ships no launcher for it, so
+    // `droid` names itself only because ztide ships no launcher for it, so
     // adding one is the point rather than a clash.
     expect(customCliIssue({ ...acme, bin: "droid" }, [])).toBeNull();
   });
@@ -1103,7 +1103,7 @@ describe("project vibe serialization", () => {
       discovery: {
         status: "stale",
         attemptedAt: 1,
-        message: "The saved project setup needs a refresh. Retry discovery when you want Canopy to inspect it again.",
+        message: "The saved project setup needs a refresh. Retry discovery when you want ztide to inspect it again.",
       },
     });
   });

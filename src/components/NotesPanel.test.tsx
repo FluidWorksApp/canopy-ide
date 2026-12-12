@@ -25,7 +25,7 @@ const panel = () =>
   render(
     <NotesPanel
       projectId="p1"
-      projectName="Canopy"
+      projectName="ztide"
       roots={["/repo"]}
       onOpen={vi.fn()}
     />,

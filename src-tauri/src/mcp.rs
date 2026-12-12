@@ -813,7 +813,7 @@ fn plain_status(_name: &str, enabled: bool) -> &'static str {
 /// `projects` scopes the walk: Claude keeps a per-project server map inside
 /// `~/.claude.json` and repos carry `.mcp.json`, so with no roots this is the
 /// user-scope answer and with them it is what this project's agents can
-/// actually reach. It takes several because a Canopy project is a set of
+/// actually reach. It takes several because a ztide project is a set of
 /// components, each its own checkout with its own configs.
 ///
 /// Returns the rows and, alongside them, how to start each one — see
@@ -888,7 +888,7 @@ pub fn discover(
         return collector.split();
     }
     // Read once for every root: `~/.claude.json` is a 200KB file holding
-    // Claude Code's whole account and project state, and a Canopy project can
+    // Claude Code's whole account and project state, and a ztide project can
     // have several components in it.
     let claude_path = home.join(".claude.json");
     let claude = read_json_config(&claude_path).unwrap_or_else(|_| serde_json::json!({}));
@@ -1009,7 +1009,7 @@ fn source_registry_key(source: &McpSource) -> &'static str {
 /// Enable an entry that is still present, or remove its whole registry section.
 /// The latter is the only disable mechanism every JSON client actually obeys;
 /// inventing an `enabled` field for Claude/Cursor would leave the server live
-/// while Canopy claimed it was off.
+/// while ztide claimed it was off.
 fn set_json_source_enabled(source: &McpSource, enabled: bool) -> Result<bool, String> {
     let path = Path::new(&source.config_path);
     let mut cfg = read_json_config(path)?;
@@ -1172,7 +1172,7 @@ pub async fn mcp_servers(project_dirs: Option<Vec<String>>) -> Result<Vec<McpSer
 }
 
 /// Apply the MCP panel's staged per-client selections. Every target is first
-/// rediscovered from Canopy's allowlisted registries; the renderer cannot turn
+/// rediscovered from ztide's allowlisted registries; the renderer cannot turn
 /// this command into an arbitrary JSON/TOML deletion by inventing a path.
 #[tauri::command]
 pub async fn mcp_update_sources(
@@ -1205,7 +1205,7 @@ pub async fn mcp_update_sources(
                 )
             })?;
         if is_managed_canopy_bridge(server) {
-            return Err("Canopy's context bridge is managed from Settings → Agents".to_string());
+            return Err("ztide's context bridge is managed from Settings → Agents".to_string());
         }
         if source.status == "pending" {
             return Err(format!(

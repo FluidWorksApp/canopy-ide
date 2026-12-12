@@ -153,8 +153,6 @@ describe("the vibe MVP wiring boundaries", () => {
     const app = read("src/App.tsx");
     expect(app).toContain("personaBinding(");
     expect(app).toContain("deliveredToasts.length > 0 && attentionFallbackVisible");
-    expect(app).toContain("!activeBuildMode && updateAvail");
-    expect(app).toContain("!activeBuildMode && releaseNotes && !updateAvail");
     expect(app).toContain("companionVisible && (");
     const binding = read("src/personaBinding.ts");
     expect(binding).toContain(
@@ -171,14 +169,14 @@ describe("the vibe MVP wiring boundaries", () => {
     const projectView = read("src/components/ProjectView/index.tsx");
     expect(projectView).toContain("inferVibeCheck(");
     // Name-matching the component's configured commands finds nothing in a
-    // project Canopy set up from nothing, which is what made `verified`
+    // project ztide set up from nothing, which is what made `verified`
     // unreachable for the users who did the least setup.
     expect(projectView).not.toMatch(
       /const vibeCheck = vibeComponent\?\.commands\?\.find/,
     );
     expect(projectView).toContain("checkCommand: vibeCheckCommand");
     // A gap with no way to say why leaves a permanently incomplete turn looking
-    // like a Canopy fault instead of a missing script.
+    // like a ztide fault instead of a missing script.
     expect(projectView).toContain("checkCaveat: vibeCheckCaveat");
   });
 

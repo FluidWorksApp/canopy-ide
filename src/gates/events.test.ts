@@ -90,7 +90,7 @@ describe("gate events", () => {
   it("titles a rule block with the rule's own words, and deny tells the agent to stand down", () => {
     observeGateEvents([parseAgentEvent(raw("blocked", RULE, "e4"))]);
     expect(noticeTitle(gateNotices()[0].stamp)).toBe(
-      "Canopy blocked: this changes a protected file (migrations/1.sql) — team rule 'Never touch migrations/'",
+      "ztide blocked: this changes a protected file (migrations/1.sql) — team rule 'Never touch migrations/'",
     );
     observeGateEvents([parseAgentEvent(raw("needs-approval", IRREVERSIBLE, "e5"))]);
     denyNotice(gateNotices()[0]);

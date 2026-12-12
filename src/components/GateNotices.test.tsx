@@ -40,15 +40,15 @@ describe("GateNotices", () => {
     observeGateEvents([event("blocked", 3, "rule")]);
     const onEditRule = vi.fn();
     const { rerender } = render(<GateNotices ptyId={4} onEditRule={onEditRule} />);
-    expect(screen.queryByText(/Canopy blocked/)).toBeNull();
+    expect(screen.queryByText(/ztide blocked/)).toBeNull();
     rerender(<GateNotices ptyId={3} onEditRule={onEditRule} />);
-    expect(screen.getByText(/Canopy blocked: this changes a protected file/)).toBeTruthy();
+    expect(screen.getByText(/ztide blocked: this changes a protected file/)).toBeTruthy();
     expect(screen.getByText("/repo/migrations/1.sql")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Edit rule" }));
     expect(onEditRule).toHaveBeenCalledWith("r1");
     fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
     await waitFor(() => expect(m.gatesAllowOnce).toHaveBeenCalledWith("b".repeat(32)));
-    await waitFor(() => expect(screen.queryByText(/Canopy blocked/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/ztide blocked/)).toBeNull());
   });
 
   it("asks Approve once / Deny for an irreversible action", () => {

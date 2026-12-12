@@ -1,6 +1,6 @@
 // The app's half of a note reminder.
 //
-// launchd is the alarm that matters — it fires with Canopy closed, which is
+// launchd is the alarm that matters — it fires with ztide closed, which is
 // the case anyone sets a reminder for (src-tauri/src/remind.rs). This hook is
 // the other two jobs, both of which only the running app can do:
 //

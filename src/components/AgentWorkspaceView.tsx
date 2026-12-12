@@ -29,7 +29,6 @@ import { ContextControls } from "./ContextControls";
 import { useCompaction } from "../useCompaction";
 import { refreshSessionActivity, useSessionActivity } from "../sessionActivity";
 import { compactHeadless } from "../contextCompaction";
-import { activeWorkspace } from "../remoteExecution/workspace";
 import { LIFE_META, agentLife, type Life } from "../../shared/agentLife";
 import { AgentIcon, GitBranchIcon, RestartIcon } from "./icons";
 import { sessionCost } from "../pricing";
@@ -56,7 +55,7 @@ import { IntentEvidenceView } from "./IntentEvidenceView";
 
 const fmtCost = (n: number) =>
   n >= 100 ? `$${fixedNumber(n, 0)}` : `$${fixedNumber(n, 2)}`;
-/** Tokens Canopy sent the model — fresh input plus both cache legs. */
+/** Tokens ztide sent the model — fresh input plus both cache legs. */
 const sentTokens = (u: ipc.AgentSessionUsage) =>
   u.input_tokens + u.cache_read_tokens + u.cache_creation_tokens;
 
@@ -612,7 +611,7 @@ export function AgentWorkspaceView({
   const [edits, setEdits] = useState<ipc.AgentEdit[]>([]);
   // Manual refresh: the small icon in the header bumps this to re-read all.
   const [tick, setTick] = useState(0);
-  // A CLI without Canopy hooks never names its session; find it in the CLI's
+  // A CLI without ztide hooks never names its session; find it in the CLI's
   // own store by folder, terminal and start time, so the session document is
   // still one click away.
   const [found, setFound] = useState<ipc.SessionDigest | null>(null);
@@ -834,7 +833,7 @@ export function AgentWorkspaceView({
     };
   }, [repo]);
 
-  // Every PR this session actually produced, from Canopy's own record
+  // Every PR this session actually produced, from ztide's own record
   // (provenance.rs) rather than from a branch match.
   //
   // The branch lookup below is a live view and stays, because it is what
@@ -981,7 +980,6 @@ export function AgentWorkspaceView({
     cwd: docDigest?.resume_cwd || cwd,
     live: ptyId != null && lifecycle !== "ended",
     lifeState: lifecycle,
-    remote: !!activeWorkspace(),
     profile: docDigest?.profile ?? null,
     activity,
     refresh: () => activityKey && refreshSessionActivity(activityKey),
@@ -1222,7 +1220,7 @@ export function AgentWorkspaceView({
   const formatReview = (list: DraftComment[]) => {
     const where = ws?.branch ? ` on ${ws.branch}` : "";
     const out = [
-      `Review comments${where} (${list.length}) from the Canopy workspace:`,
+      `Review comments${where} (${list.length}) from the ztide workspace:`,
       "",
     ];
     list.forEach((c, i) => {

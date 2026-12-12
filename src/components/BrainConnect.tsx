@@ -1,4 +1,4 @@
-// "Connect your brain": the one step that makes Canopy intelligent.
+// "Connect your brain": the one step that makes ztide intelligent.
 //
 // One component for every place the question is asked — the first-run
 // walkthrough, Settings → Agents → Brain, the dialog the status-bar chip and
@@ -93,7 +93,7 @@ export function BrainModels({ cli, before }: { cli: AgentCli; before?: React.Rea
           ))}
         </Select>
       ) : (
-        // A per-account catalogue has no list Canopy can be right about (see
+        // A per-account catalogue has no list ztide can be right about (see
         // agentModels.ts), so it takes a name rather than offering a wrong one.
         <TextInput
           width="md"
@@ -163,7 +163,7 @@ export function BrainConnectPanel({ onTerminalOpened, hideModels = false }: Brai
   }, [stale, conn.state]);
   const missingWithChoices = conn.state === "missing" && candidates.length > 0;
   const detail = missingWithChoices
-    ? `${conn.label ?? "The selected agent"} can't power Canopy's features. Pick one below.`
+    ? `${conn.label ?? "The selected agent"} can't power ztide's features. Pick one below.`
     : text.detail;
 
   const signIn = (cli: AgentCli) => {
@@ -272,7 +272,7 @@ export function BrainConnectPanel({ onTerminalOpened, hideModels = false }: Brai
 
       {loaded && candidates.length === 0 && installable.length > 0 && (
         <div className="brain-connect-install">
-          <span>Install one to give Canopy a brain:</span>
+          <span>Install one to give ztide a brain:</span>
           <Row>
             <Button variant="accent" onClick={() => install(installable[0])}>
               Install {installable[0].name}
@@ -331,7 +331,7 @@ export function ConnectBrainCta({ what }: { what?: string }) {
   return (
     <span className="brain-cta">
       <span className="brain-dot is-bad" aria-hidden />
-      <span>{what ? `${what} needs your brain.` : "Canopy's smart features need a brain."}</span>
+      <span>{what ? `${what} needs your brain.` : "ztide's smart features need a brain."}</span>
       <Button size="sm" variant="accent" onClick={openBrainConnect}>
         Connect your brain
       </Button>

@@ -108,7 +108,7 @@ fn scratch_root() -> PathBuf {
 
 /// Put the entire process behind a disposable home before startup writers run.
 ///
-/// Selftests used to isolate only Canopy's workspace store, and did so late in
+/// Selftests used to isolate only ztide's workspace store, and did so late in
 /// `setup()`. Integration bootstrap had already installed the helper and healed
 /// CLI configs by then. A harness that supplied a throwaway helper home could
 /// consequently leave that throwaway path in the user's real Claude/Codex
@@ -630,7 +630,7 @@ pub fn selftest_finish(app: tauri::AppHandle, report: serde_json::Value) {
     app.exit(code);
 }
 
-/// Whether the disposable Canopy store contains a byte sequence. Available
+/// Whether the disposable ztide store contains a byte sequence. Available
 /// only during a selftest: scanning the user's real store would cross the
 /// isolation boundary this harness exists to protect.
 #[tauri::command]

@@ -206,7 +206,7 @@ describe("the Cursor streaming protocol", () => {
 // ~/.claude/projects/…/1f7f983d-….jsonl: a Build session asked for
 // canopy_project and canopy_start_server, was refused for want of a permission
 // no one could grant, and then explained to a non-engineer how to grant it.
-// Canopy saw none of that — tool results arrive on a `user` line, and the
+// ztide saw none of that — tool results arrive on a `user` line, and the
 // parser did not read `user` lines at all. The turn ended looking successful.
 describe("a tool call blocked on a permission nobody can grant", () => {
   const denial = (tool: string) =>
@@ -277,11 +277,11 @@ describe("a tool call blocked on a permission nobody can grant", () => {
 
   it("is classified as a task failure, so the same block is not retried on two more routes", () => {
     // Every route shares one launch policy: a permission block is identical on
-    // all of them. The fix is in Canopy's argv, not in the fleet.
+    // all of them. The fix is in ztide's argv, not in the fleet.
     const verdict = classifyFailure({
       agent: "claude",
       text:
-        "Canopy requested permissions to use mcp__canopy__canopy_start_server in a session " +
+        "ztide requested permissions to use mcp__canopy__canopy_start_server in a session " +
         "it started itself, and the request had nobody to answer it.",
     });
     expect(verdict).toEqual({ class: "task", signature: "tool-permission-denied" });
@@ -374,7 +374,7 @@ describe("the oneshot protocol (codex)", () => {
       { message: "can you start the website", sessionId: null },
     ]);
     expect(o.forgotten()).toBe(1);
-    // Nothing shown: the user asked a question, and a dead id is Canopy's
+    // Nothing shown: the user asked a question, and a dead id is ztide's
     // problem to fix rather than a failure to report.
     expect(o.host.events).not.toContainEqual(
       expect.objectContaining({ kind: "error" }),

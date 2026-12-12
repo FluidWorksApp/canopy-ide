@@ -117,7 +117,7 @@ describe("brain spend per project", () => {
       ["Not about a project", 1],
     ]);
     expect(by[0].costUsd).toBeCloseTo(0.3);
-    // The Outcomes panel's view: calls made in this repository (and its Canopy worktrees).
+    // The Outcomes panel's view: calls made in this repository (and its ztide worktrees).
     const here = m.brainSpendByFeatureUnder("/shop", 0);
     expect(Object.keys(here).sort()).toEqual(["lens", "receipts"]);
     expect(m.callUnder("/shopping", "/shop")).toBe(false);

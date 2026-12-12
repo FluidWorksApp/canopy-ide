@@ -1,7 +1,7 @@
 //! Suppress the console window Windows flashes when a GUI process spawns a
 //! console subprocess (git, gh, curl, the shell probes…). Without the
 //! `CREATE_NO_WINDOW` creation flag, each spawn pops a black conhost window for
-//! its lifetime — and Canopy spawns git constantly, so the desktop flickers.
+//! its lifetime — and ztide spawns git constantly, so the desktop flickers.
 //!
 //! Route every `Command` we build through `.no_console_window()`. It is a no-op
 //! on macOS and Linux, so call sites stay platform-agnostic.

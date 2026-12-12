@@ -459,7 +459,7 @@ fn open_db(path: &Path) -> Result<Connection, String> {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(|error| error.to_string())?;
         if version > SCHEMA_VERSION {
-            return Err(format!("workflow history was written by a newer Canopy (schema {version}); this version won't touch it"));
+            return Err(format!("workflow history was written by a newer ztide (schema {version}); this version won't touch it"));
         }
     }
     let mut conn = Connection::open(path).map_err(|error| error.to_string())?;

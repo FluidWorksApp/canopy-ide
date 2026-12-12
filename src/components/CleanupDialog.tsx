@@ -3,7 +3,7 @@
 //
 // It scans on open — read-only, so there is nothing to confirm before looking —
 // and then the whole screen is one question: here is what a build can make
-// again, here is what it costs, untick anything you want to keep. What Canopy
+// again, here is what it costs, untick anything you want to keep. What ztide
 // thinks is idle comes ticked; everything else is listed anyway with the reason
 // it isn't, because "why is my workspace not in the list" is the question a
 // cleanup tool that hides rows can never answer.

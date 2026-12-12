@@ -36,10 +36,9 @@ interface TestLink {
 }
 
 /** Whether the code under test thinks execution is on a workspace VM. */
-const hostMode = vi.hoisted(() => ({ remote: false }));
 vi.mock("../host", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../host")>()),
-  isRemoteHost: () => hostMode.remote,
+  isRemoteHost: () => false,
 }));
 
 vi.mock("@xterm/xterm", () => {
@@ -214,47 +213,6 @@ describe("Term spawn failure", () => {
     render(<Term cwd="/w/site" active streaming={false} onSpawned={onSpawned} onExited={vi.fn()} />);
     await waitFor(() => expect(onSpawned).toHaveBeenCalledWith(91,"Native label",42));
   });
-  it("starts on another machine's host, binds an alias id, and types the command there", async () => {
-    const { liveEnvironments } = await import("../environments/live");
-    const calls: { command: string; args: Record<string, unknown> }[] = [];
-    const host = {
-      kind: "socket" as const,
-      invoke: async (command: string, args: Record<string, unknown> = {}) => {
-        calls.push({ command, args });
-        if (command === "pty_spawn") return { id: 5, session_generation: 1, cols: 80, rows: 24, generation: 3 };
-        return undefined;
-      },
-      listen: async () => () => {},
-      channel: () => ({ onmessage: () => {} }),
-    };
-    liveEnvironments.register(
-      { id: "remote:ws9", name: "Workstation", host: host as never, status: "connected", readOnly: false },
-      { secondary: true },
-    );
-    mockCommands({ ...events, pty_renderer_register: () => ({ generation: 1, sessions: [] }), pty_detach_desktop: () => undefined });
-    await (await import("../ipc")).ptyRendererRegister();
-    const onSpawned = vi.fn();
-    render(
-      <Term cwd="/workspace/app" machine="remote:ws9" initialCommand="claude" active streaming={false} onSpawned={onSpawned} onExited={vi.fn()} />,
-    );
-    await waitFor(() => expect(onSpawned).toHaveBeenCalled());
-    const alias = onSpawned.mock.calls[0][0] as number;
-    expect(alias).toBeGreaterThanOrEqual(2 ** 40);
-    expect(calls.find((c) => c.command === "pty_spawn")?.args).toMatchObject({ cwd: "/workspace/app" });
-    // The command is typed on that machine, under the machine's own id.
-    await waitFor(() => expect(calls.find((c) => c.command === "pty_write")?.args).toMatchObject({ id: 5, data: "claude\r" }));
-    liveEnvironments.unregister("remote:ws9");
-  });
-
-  it("says so when the machine is not connected, instead of starting here", async () => {
-    mockCommands({ ...events, pty_renderer_register: () => ({ generation: 1, sessions: [] }) });
-    await (await import("../ipc")).ptyRendererRegister();
-    const spawned = vi.fn();
-    mockCommands({ ...events, pty_spawn: () => { spawned(); return { id: 1, generation: 1, cols: 80, rows: 24 }; } });
-    render(<Term cwd="/workspace/app" machine="remote:gone" active streaming={false} onSpawned={vi.fn()} onExited={vi.fn()} />);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(spawned).not.toHaveBeenCalled();
-  });
   it("marks the tab exited/failed when the shell-run spawn is refused", async () => {
     mockCommands({
       ...events,
@@ -415,26 +373,6 @@ describe("Term when its pane is hidden", () => {
     return { attach, detach, props, view };
   };
 
-  it("keeps a remote terminal's stream open, so switching tab or project never reconnects or blanks it", async () => {
-    hostMode.remote = true;
-    try {
-      const { attach, detach, props, view } = await setup();
-      for (let i = 0; i < 3; i++) {
-        view.rerender(<Term {...props} streaming={false} />);
-        await new Promise((resolve) => setTimeout(resolve, 30));
-        view.rerender(<Term {...props} streaming />);
-        await new Promise((resolve) => setTimeout(resolve, 30));
-      }
-      expect(detach).not.toHaveBeenCalled();
-      expect(attach).toHaveBeenCalledTimes(1);
-      view.unmount();
-      expect(detach).toHaveBeenCalledTimes(1); // closing the tab still releases it
-    } finally {
-      hostMode.remote = false;
-      vi.restoreAllMocks();
-    }
-  });
-
   it("still detaches a local terminal when it is hidden, and attaches again when shown", async () => {
     const { attach, detach, props, view } = await setup();
     view.rerender(<Term {...props} streaming={false} />);
@@ -574,7 +512,7 @@ describe("Term clipboard", () => {
     view.unmount();
   });
 
-  it("opens Canopy's terminal menu with a working Copy and Paste", async () => {
+  it("opens ztide's terminal menu with a working Copy and Paste", async () => {
     const { term, written, view } = mount();
     const el = view.container.querySelector(".term-container")!;
     term.selection = "menu copy";
@@ -652,14 +590,4 @@ describe("Term path links", () => {
     view.unmount();
   });
 
-  it("does not link a folder in a workspace window, where Finder is not this machine's", async () => {
-    hostMode.remote = true;
-    try {
-      const { view, linksFor } = mount(["see /w/Store 2026-12/ now"], [{ path: "/w/Store 2026-12/", is_dir: true }]);
-      expect(await linksFor(1)).toBeUndefined();
-      view.unmount();
-    } finally {
-      hostMode.remote = false;
-    }
-  });
 });

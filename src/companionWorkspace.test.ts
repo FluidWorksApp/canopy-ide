@@ -10,7 +10,7 @@ import type { RepoReport } from "./companionWorkspace";
 import type { WorkspaceProject } from "./agentOps";
 
 const PROJECTS: WorkspaceProject[] = [
-  { name: "Canopy", roots: ["/gh/canopy"], open: true, hibernated: false, components: [] },
+  { name: "ztide", roots: ["/gh/canopy"], open: true, hibernated: false, components: [] },
   {
     name: "Banana",
     roots: ["/gh/banana", "/gh/banana-android"],
@@ -40,7 +40,7 @@ const file = () => ({}) as never;
 
 describe("a repo's report", () => {
   it("counts every kind of uncommitted change as dirty", () => {
-    const r = repoReport("Canopy", status({
+    const r = repoReport("ztide", status({
       staged: [file()],
       unstaged: [file(), file()],
       untracked: [file()],
@@ -50,12 +50,12 @@ describe("a repo's report", () => {
   });
 
   it("is clean only when there is genuinely nothing to say", () => {
-    expect(repoReport("Canopy", status()).clean).toBe(true);
+    expect(repoReport("ztide", status()).clean).toBe(true);
     // Unpushed work is not clean, even with a spotless tree — this is the
     // case "which repos have unpushed work" is actually asking about.
-    expect(repoReport("Canopy", status({ ahead: 2 })).clean).toBe(false);
-    expect(repoReport("Canopy", status({ behind: 1 })).clean).toBe(false);
-    expect(repoReport("Canopy", status({ conflicted: [file()] })).clean).toBe(false);
+    expect(repoReport("ztide", status({ ahead: 2 })).clean).toBe(false);
+    expect(repoReport("ztide", status({ behind: 1 })).clean).toBe(false);
+    expect(repoReport("ztide", status({ conflicted: [file()] })).clean).toBe(false);
   });
 });
 
@@ -110,18 +110,18 @@ describe("scoping to a project", () => {
     // The failure this prevents: asking about "Bananna", getting the whole
     // workspace, and reporting another project's dirty files as that one's.
     expect(() => scopeTo(PROJECTS, "Bananna")).toThrow(/no project called/);
-    expect(() => scopeTo(PROJECTS, "Bananna")).toThrow(/Canopy, Banana, Coraa/);
+    expect(() => scopeTo(PROJECTS, "Bananna")).toThrow(/ztide, Banana, Coraa/);
   });
 });
 
 describe("attributing a session to a project", () => {
   it("matches a root exactly and by prefix", () => {
-    expect(projectOf(PROJECTS, "/gh/canopy")).toBe("Canopy");
-    expect(projectOf(PROJECTS, "/gh/canopy/src/components")).toBe("Canopy");
+    expect(projectOf(PROJECTS, "/gh/canopy")).toBe("ztide");
+    expect(projectOf(PROJECTS, "/gh/canopy/src/components")).toBe("ztide");
   });
 
   it("gives a worktree to its own project", () => {
-    expect(projectOf(PROJECTS, "/gh/canopy/.claude/worktrees/x")).toBe("Canopy");
+    expect(projectOf(PROJECTS, "/gh/canopy/.claude/worktrees/x")).toBe("ztide");
   });
 
   it("takes the longest matching root when projects nest", () => {

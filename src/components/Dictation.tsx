@@ -274,7 +274,7 @@ export function Dictation({ notify }: { notify: Notify }) {
         const message = String(e);
         notice(message);
         // The pill is the immediate retry surface; the shared attention path
-        // makes the failure durable and delivers its native banner when Canopy
+        // makes the failure durable and delivers its native banner when ztide
         // is in the background. Detailed launch advice belongs in Rust logs,
         // never in this user-facing copy.
         if (message.includes(ENGINE_LOAD_FAILURE_PREFIX)) {

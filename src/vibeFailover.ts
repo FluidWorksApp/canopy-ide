@@ -123,7 +123,7 @@ export interface RouteVersions {
   toolPolicyVersion: string;
 }
 
-/** The honest record of a route Canopy actually chose.
+/** The honest record of a route ztide actually chose.
  *
  *  `observedModel` stays null on purpose: no CLI reports back which model it
  *  really used, so the only truthful value is "not observed". Filling it with
@@ -248,9 +248,9 @@ export function failoverDecision(input: FailoverInput): {
           // A permission block is classed task because no route escapes it —
           // but it is not about the work, and saying so would leave someone
           // rewriting a request that was never the problem. It is a fault in
-          // Canopy, and only Canopy can clear it.
+          // ztide, and only ztide can clear it.
           verdict.signature === "tool-permission-denied"
-            ? "I couldn't use Canopy's own controls to do that. That's a fault in Canopy, not something you did — switching models wouldn't help."
+            ? "I couldn't use ztide's own controls to do that. That's a fault in ztide, not something you did — switching models wouldn't help."
             : "This one is about the work itself, not the model, so switching wouldn't help.",
       },
     };

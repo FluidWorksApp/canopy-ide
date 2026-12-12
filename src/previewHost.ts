@@ -7,8 +7,8 @@
 // API. A start that fails (no Node, no Chrome) is remembered until `retry()`,
 // and the preview falls back to the embedded proxy meanwhile.
 
+import { browserStreamPath } from "./browserStream";
 import { invokeDesktop } from "./host";
-import { browserStreamPath } from "./remoteExecution/browserStream";
 
 export interface PreviewHostInfo {
   readonly port: number;
@@ -329,6 +329,6 @@ export function dismissBrowserOffer(): void {
 
 export const browserOfferDismissed = (): boolean => offerDismissed;
 
-/** Whether the preview runs on a Chromium Canopy downloaded (Settings says so). */
+/** Whether the preview runs on a Chromium ztide downloaded (Settings says so). */
 export const usesDownloadedChromium = (state: PreviewBrowserState | null): boolean =>
   !!state?.executable && /chromium_headless_shell-/.test(state.executable);

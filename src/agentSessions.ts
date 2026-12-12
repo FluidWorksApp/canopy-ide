@@ -29,7 +29,6 @@ import { DIGEST_FALLBACK_MS, subscribeSessionDigests } from "./sessionDigests";
 import { forgetSessions, restorableFrom } from "./restorable";
 import { getSettings, subscribeSettings } from "./settings";
 import { claimConcernsRoots } from "./claims";
-import { subscribeRemoteHarness, withRemoteMesh } from "./remoteExecution/harnessStores";
 
 /** Last thing the *human* typed. Hooks also record injected payloads
     (`<task-notification>…`, shared-context blocks) as prompts; an XML-ish
@@ -228,10 +227,9 @@ export function useAgentSessions(opts: {
     const load = () =>
       void ipc
         .contextMessages()
-        .then((local) => setMessages(withRemoteMesh(local)))
+        .then(setMessages)
         .catch(() => {});
     load();
-    const unRemote = subscribeRemoteHarness((store) => store === "mesh" && load());
     let cancelled = false;
     let un: (() => void) | undefined;
     void ipc.onAgentMessage(load).then((u) => {
@@ -241,7 +239,6 @@ export function useAgentSessions(opts: {
     return () => {
       cancelled = true;
       un?.();
-      unRemote();
     };
   }, [visible]);
 
@@ -301,7 +298,7 @@ export function useAgentSessions(opts: {
     });
   }, [stats, digests, thisInstance, learnedTick]);
 
-  // The hook stream names binaries nothing else can identify, so a CLI Canopy
+  // The hook stream names binaries nothing else can identify, so a CLI ztide
   // has never heard of is recognised from its second launch onward. Derived,
   // never asked.
   useEffect(() => {

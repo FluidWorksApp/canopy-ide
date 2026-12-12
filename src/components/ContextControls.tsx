@@ -57,7 +57,7 @@ export function ContextControls({
             title={
               window
                 ? `Tokens the latest reply was given, of the ${ctx.model ?? "model"} window the CLI reported`
-                : "Tokens the latest reply was given. The CLI hasn't reported this model's window size to Canopy yet."
+                : "Tokens the latest reply was given. The CLI hasn't reported this model's window size to ztide yet."
             }
           >
             {contextUseText(ctx.tokens, window)}
@@ -114,7 +114,7 @@ export function ContextControls({
               : plan.route === "wait"
                 ? plan.why
                 : plan.route === "runner"
-                  ? "The session isn't open in a terminal: Canopy resumes it headlessly, compacts it and closes it."
+                  ? "The session isn't open in a terminal: ztide resumes it headlessly, compacts it and closes it."
                   : plan.why}{" "}
             The CLI condenses the whole conversation; these instructions steer what it keeps.
           </span>

@@ -68,7 +68,7 @@
       "structuredBlock": ["Notification"],
       "notification": "block",
       "verifiedAt": "2026-08-03",
-      "$note": "The extension maps before_agent_start/agent_end/session_shutdown and tool approval events onto Canopy's normalized wire names with explicit signals. Installed in omp's auto-discovered agent/extensions directory."
+      "$note": "The extension maps before_agent_start/agent_end/session_shutdown and tool approval events onto ztide's normalized wire names with explicit signals. Installed in omp's auto-discovered agent/extensions directory."
     },
     {
       "id": "amp",
@@ -101,7 +101,7 @@
       "structuredBlock": ["Notification"],
       "notification": "block",
       "verifiedAt": "2026-08-18",
-      "$note": "Grok's global hooks report all turn endings plus idle_prompt and permission_prompt notifications; Canopy maps each matcher to an explicit signal and ignores subagent events."
+      "$note": "Grok's global hooks report all turn endings plus idle_prompt and permission_prompt notifications; ztide maps each matcher to an explicit signal and ignores subagent events."
     },
     {
       "id": "kiro",

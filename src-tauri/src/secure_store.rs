@@ -232,7 +232,7 @@ mod linux {
                 Err(error) => {
                     log::warn!(
                         "secure store: no Secret Service on this desktop ({error}); \
-                         Canopy credentials will be kept in an encrypted file readable \
+                         ztide credentials will be kept in an encrypted file readable \
                          only by you, in {}",
                         FileStore::default_dir()
                             .map(|d| d.display().to_string())
@@ -249,7 +249,7 @@ mod linux {
 
     fn attributes<'a>(service: &'a str, account: &'a str) -> HashMap<&'a str, &'a str> {
         HashMap::from([
-            ("application", "app.causeconnect.canopy"),
+            ("application", "app.ztide.ide"),
             ("service", service),
             ("account", account),
         ])
@@ -298,7 +298,7 @@ mod linux {
         collection.ensure_unlocked().map_err(ss_err)?;
         collection
             .create_item(
-                &format!("Canopy ({service})"),
+                &format!("ztide ({service})"),
                 attributes(service, account),
                 secret,
                 true,
@@ -390,7 +390,7 @@ mod file_store {
     }
 
     impl FileStore {
-        /// `$XDG_DATA_HOME/app.causeconnect.canopy/credentials`, the same app
+        /// `$XDG_DATA_HOME/app.ztide.ide/credentials`, the same app
         /// data directory Tauri uses on Linux.
         pub fn default_dir() -> Option<PathBuf> {
             let base = std::env::var_os("XDG_DATA_HOME")
@@ -399,7 +399,7 @@ mod file_store {
                 .or_else(|| {
                     std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))
                 })?;
-            Some(base.join("app.causeconnect.canopy").join("credentials"))
+            Some(base.join("app.ztide.ide").join("credentials"))
         }
         pub fn open() -> Result<Self, String> {
             let dir = Self::default_dir().ok_or("storage unavailable")?;

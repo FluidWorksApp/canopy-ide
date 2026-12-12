@@ -3,7 +3,7 @@
 // Sections: the brain's written summary (decisions and why, open questions,
 // next steps, risks), the goal, the timeline of turns (prompt → files changed
 // → proof receipt), files changed with how much of each survives, and what
-// other tools filed about the session. Facts come from Canopy's stores
+// other tools filed about the session. Facts come from ztide's stores
 // (load.ts); the summary is the brain's (narrative.ts), cached per turn.
 //
 // Private by default. Nothing leaves this machine until the person presses a
@@ -17,13 +17,10 @@ import { onAgentTurnEnd } from "../agentTurns";
 import { watchPtyBirths } from "../ptyBirth";
 import { appendLedger } from "../ledger";
 import { getSettings } from "../settings";
-import { openShareDialog } from "../shareCards";
 import { useEscape } from "../useEscape";
-import { activeWorkspace } from "../remoteExecution/workspace";
 import { Button, Select } from "../components/ui";
 import { basename } from "../paths";
 import { VERDICT_LABEL, type ReceiptBadge, type SessionDocument } from "./assemble";
-import { buildHandoffCard } from "./card";
 import { OPEN_SESSION_DOC_EVENT, type SessionDocRequest } from "./events";
 import { generateHandoff, takeoverBrief } from "./handoff";
 import {
@@ -36,9 +33,6 @@ import {
 } from "./launcher";
 import { loadSessionDoc, type LoadedSessionDoc, type SessionDocSource } from "./load";
 import { brainDeclined, cachedNarrative, narrativeDue, writeNarrative, type SessionNarrative } from "./narrative";
-import { LiveRoomPanel } from "../liveSession/LiveRoomPanel";
-import { LiveSessionView } from "../liveSession/LiveSessionView";
-import { liveRooms, seedTurns } from "../liveSession/live";
 import "./sessionDoc.css";
 
 /** Everything the view reaches outside itself, injectable for tests. */
@@ -46,8 +40,6 @@ export interface SessionDocDeps {
   load(src: SessionDocSource): Promise<LoadedSessionDoc>;
   ask: typeof askBrain;
   append: typeof appendLedger;
-  share(card: Awaited<ReturnType<typeof buildHandoffCard>>, onSent?: (team: string, peer: string | null) => void): void;
-  buildCard: typeof buildHandoffCard;
   copy(text: string): Promise<void>;
   launch(req: LaunchRequest): Promise<LaunchResult>;
   agents(): Promise<InstalledAgent[]>;
@@ -61,8 +53,6 @@ const defaultDeps: SessionDocDeps = {
   load: (src) => loadSessionDoc(src),
   ask: askBrain,
   append: appendLedger,
-  share: (card, onSent) => openShareDialog({ kind: "share", card, ...(onSent ? { onSent } : {}) }),
-  buildCard: buildHandoffCard,
   copy: (text) => navigator.clipboard.writeText(text),
   launch: launchAgent,
   agents: installedAgents,
@@ -72,13 +62,9 @@ const defaultDeps: SessionDocDeps = {
 };
 
 /** A running session's document also re-reads its facts this often, for CLIs
- *  whose turns Canopy cannot see end (no hooks). Facts only: the summary
+ *  whose turns ztide cannot see end (no hooks). Facts only: the summary
  *  keeps to its own pace (narrativeDue). */
 const LIVE_RELOAD_MS = 60_000;
-
-/** Where brain calls run. In a cloud workspace the session's directory is on
- *  the workspace host, not on the computer the brain runs on. */
-const brainCwd = (cwd: string) => (activeWorkspace() ? "" : cwd);
 
 const clock = (ms: number | null) =>
   ms ? new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
@@ -229,7 +215,7 @@ function HandOffPanel({
     setError("");
     abort.current = new AbortController();
     const r = await generateHandoff(doc, {
-      cwd: brainCwd(doc.cwd),
+      cwd: (doc.cwd),
       narrative,
       branch,
       resumeCommand: request.resumeCommand,
@@ -300,22 +286,6 @@ function HandOffPanel({
         >
           {copied ? "Copied" : "Copy as markdown"}
         </Button>
-        <Button
-          size="sm"
-          onClick={() =>
-            void deps
-              .buildCard({ title, agent: doc.agent, sessionId: doc.sessionId, markdown, cwd: doc.cwd, repo: request.repo })
-              .then((card) => {
-                // A running session someone already opened to teammates: the
-                // person it goes to can join it live as well as take it over.
-                const room = request.live ? liveRooms.forSession(doc.sessionId) : undefined;
-                if (room) deps.share({ ...card, room: room.id }, (team, peer) => liveRooms.allow(room.id, { team, peer }));
-                else deps.share(card);
-              })
-          }
-        >
-          Send to a teammate…
-        </Button>
         <Button size="sm" aria-expanded={target === "continue"} onClick={() => setTarget((t) => (t === "continue" ? "none" : "continue"))}>
           Continue in a new agent…
         </Button>
@@ -332,7 +302,7 @@ function HandOffPanel({
 
 // ------------------------------------------------------------ document
 
-/** Edits the session made that Canopy can still compare with the code. */
+/** Edits the session made that ztide can still compare with the code. */
 const editsWritten = (files: { edits: number }[]) => files.reduce((n, f) => n + f.edits, 0);
 
 /** A changed file as a person reads it: relative to the session's folder when
@@ -403,7 +373,7 @@ export function SessionDocView({
       abort.current?.abort();
       abort.current = new AbortController();
       setNarrative({ phase: "writing", previous });
-      const answer = await writeNarrative(doc, { cwd: brainCwd(doc.cwd), signal: abort.current.signal, ask: deps.ask });
+      const answer = await writeNarrative(doc, { cwd: (doc.cwd), signal: abort.current.signal, ask: deps.ask });
       if (answer.ok && answer.value) setNarrative({ phase: "ready", narrative: answer.value, stale: false, at: Date.now() });
       else if (!answer.ok) setNarrative({ phase: "declined", message: brainDeclined(answer.reason, answer.message), previous });
       else setNarrative({ phase: "declined", message: brainDeclined("invalid-output"), previous });
@@ -442,7 +412,6 @@ export function SessionDocView({
       : narrative.phase === "writing" || narrative.phase === "declined"
         ? narrative.previous
         : undefined;
-  const cloud = !!activeWorkspace();
 
   return (
     <div className="sdoc-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -483,19 +452,6 @@ export function SessionDocView({
           <div className="sdoc-body">
             {handingOff && (
               <HandOffPanel doc={doc} narrative={shown} request={request} branch={loaded?.digest?.branch} deps={deps} />
-            )}
-
-            {request.live && (
-              <LiveRoomPanel
-                sessionId={doc.sessionId}
-                title={doc.title}
-                agent={request.agent}
-                cwd={doc.cwd}
-                repo={request.repo}
-                ptyId={request.ptyId}
-                turns={() => seedTurns(doc.turns)}
-                deliver={request.messageAgent}
-              />
             )}
 
             <section className="sdoc-summary" aria-label="Summary" aria-busy={narrative.phase === "writing"}>
@@ -554,7 +510,7 @@ export function SessionDocView({
                 <p className="sdoc-empty">
                   {loaded.missing.includes("turn timeline")
                     ? "The turn timeline couldn't be read."
-                    : "No turns recorded — this agent's CLI doesn't report turns to Canopy."}
+                    : "No turns recorded — this agent's CLI doesn't report turns to ztide."}
                 </p>
               ) : (
                 <ol className="sdoc-turns">
@@ -684,92 +640,15 @@ export function SessionDocView({
               {loaded.missing.length > 0 &&
                 (loaded.hostOutdated ? (
                   <span>
-                    Couldn't read {loaded.missing.join(", ")}: this cloud workspace runs an older Canopy host. Restart
+                    Couldn't read {loaded.missing.join(", ")}: this cloud workspace runs an older ztide host. Restart
                     or update the workspace to see them.
                   </span>
                 ) : (
                   <span>Couldn't read: {loaded.missing.join(", ")}.</span>
                 ))}
-              {cloud && (
-                <button
-                  type="button"
-                  className="sdoc-link"
-                  onClick={() => window.dispatchEvent(new CustomEvent("canopy:open-workspaces"))}
-                >
-                  Work on a session live with a teammate: Shared sessions
-                </button>
-              )}
             </footer>
           </div>
         )}
-      </article>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------ received
-
-/** A handoff card a teammate sent, opened with "Take over": the packet to read
- *  (plain text — it came from another device), and a fresh agent of your own
- *  to continue it in the project you choose. */
-export function ReceivedHandoffView({
-  request,
-  onClose,
-  onJoin,
-  deps = defaultDeps,
-}: {
-  request: Extract<SessionDocRequest, { kind: "received" }>;
-  onClose: () => void;
-  /** The sender's session is still running and open to join. */
-  onJoin?: () => void;
-  deps?: Pick<SessionDocDeps, "launch" | "agents" | "projects" | "copy">;
-}) {
-  useEscape(onClose);
-  return (
-    <div className="sdoc-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <article className="sdoc" role="dialog" aria-modal="true" aria-label="Take over a session">
-        <header className="sdoc-head">
-          <div className="sdoc-head-main">
-            <h2>Take over: {request.title}</h2>
-            <div className="sdoc-meta">
-              {request.from && <span>from {request.from}</span>}
-              <span>{request.agent} session</span>
-              {request.repo && <span>{request.repo.slug}</span>}
-              {request.dir && <span>{request.dir}</span>}
-            </div>
-          </div>
-          <div className="sdoc-head-actions">
-            {onJoin && (
-              <Button size="sm" onClick={onJoin} title="Watch the session as it runs, with whoever else is watching">
-                Join live
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" onClick={onClose} aria-label="Close">
-              Close
-            </Button>
-          </div>
-        </header>
-        <div className="sdoc-body">
-          <section aria-label="Packet">
-            <h3>Their hand-off packet</h3>
-            <pre className="sdoc-packet-read" tabIndex={0}>
-              {request.packet}
-            </pre>
-            <div className="sdoc-actions">
-              <Button size="sm" variant="ghost" onClick={() => void deps.copy(request.packet).catch(() => {})}>
-                Copy packet
-              </Button>
-            </div>
-          </section>
-          <section aria-label="Continue">
-            <h3>Continue it here</h3>
-            <p className="sdoc-note">
-              Starts a fresh agent on your computer whose brief is this packet. It checks the code against the packet
-              before changing anything.
-            </p>
-            <ContinueInNewAgent markdown={request.packet} title={request.title} deps={deps} />
-          </section>
-        </div>
       </article>
     </div>
   );
@@ -791,15 +670,5 @@ export function SessionDocHost() {
   }, []);
   const close = useCallback(() => setRequest(null), []);
   if (!request) return null;
-  if (request.kind === "session") return <SessionDocView key={request.sessionId} request={request} onClose={close} />;
-  if (request.kind === "join") return <LiveSessionView key={request.room} join={request} onClose={close} />;
-  const live = request.live;
-  return (
-    <ReceivedHandoffView
-      key={`${request.session}:${request.title}`}
-      request={request}
-      onClose={close}
-      onJoin={live ? () => setRequest({ kind: "join", ...live }) : undefined}
-    />
-  );
+  return <SessionDocView key={request.sessionId} request={request} onClose={close} />;
 }

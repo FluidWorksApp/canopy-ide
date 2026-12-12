@@ -7,7 +7,7 @@
 //   * every call is metered under its feature tag (brainMeter.ts) and refused
 //     up front when that feature is over budget;
 //   * every call runs read-only, one-shot, with no session left behind in the
-//     person's resume list and no Canopy hooks firing for it (brain.rs);
+//     person's resume list and no ztide hooks firing for it (brain.rs);
 //   * background features share a small concurrency cap and cannot stampede
 //     the person's plan;
 //   * a hand-verified headless CLI runs its own one-shot argv; an ACP agent
@@ -112,7 +112,7 @@ export const BRAIN_BACKGROUND_CONCURRENCY = 2;
  *  by the runner flags; saying it too keeps the model from planning edits it
  *  will then be refused. */
 const BRAIN_BRIEF =
-  "You are answering one question for Canopy, an IDE, on behalf of one of its features. " +
+  "You are answering one question for ztide, an IDE, on behalf of one of its features. " +
   "Answer directly and concisely. Do not modify files or run commands; read files in the " +
   "working directory only if the question needs them.";
 
@@ -275,10 +275,10 @@ export async function askBrain<T = unknown>(req: BrainRequest<T>): Promise<Brain
       ok: false,
       reason: "no-brain",
       message: cli
-        ? `${cli.name} has no verified headless runner, so it cannot answer for Canopy's features yet.`
+        ? `${cli.name} has no verified headless runner, so it cannot answer for ztide's features yet.`
         : chosen
           ? `${chosen.name} is your brain but isn't installed on this computer.`
-          : "No agent CLI is installed to act as Canopy's brain.",
+          : "No agent CLI is installed to act as ztide's brain.",
     };
     noteBrainOutcome(answer, cli ? { id: cli.id, name: cli.name } : null, { probe: isProbe(req) });
     return answer;
@@ -315,7 +315,7 @@ export async function askBrain<T = unknown>(req: BrainRequest<T>): Promise<Brain
     const answer: BrainFailure = {
       ok: false,
       reason: "no-brain",
-      message: `${cli.name} has no verified one-shot mode, so it cannot answer for Canopy's features yet.`,
+      message: `${cli.name} has no verified one-shot mode, so it cannot answer for ztide's features yet.`,
     };
     noteBrainOutcome(answer, cli, { probe: isProbe(req) });
     return answer;

@@ -1,4 +1,4 @@
-// Which agent CLIs are wired into Canopy, and the one click that wires them.
+// Which agent CLIs are wired into ztide, and the one click that wires them.
 //
 // The panel shows this behind a "?" because it is narrow and this is a table;
 // the agents page shows it outright because that is what a management page is
@@ -29,18 +29,18 @@ const HEALTH_TONE: Record<string, string> = {
  *  one of them is. */
 const HEALTH_HELP: Record<string, Record<string, string>> = {
   hooks: {
-    ours: "This CLI's config points its events at Canopy",
-    missing: "No Canopy hooks in this CLI's config — nothing will stream in",
+    ours: "This CLI's config points its events at ztide",
+    missing: "No ztide hooks in this CLI's config — nothing will stream in",
     untrusted:
-      "Codex skips Canopy's hooks until you trust them, so team rules and gates don't apply. Run /hooks in Codex and trust the Canopy entries.",
+      "Codex skips ztide's hooks until you trust them, so team rules and gates don't apply. Run /hooks in Codex and trust the ztide entries.",
   },
   mcp: {
-    ours: "The Canopy MCP server is registered for this CLI",
+    ours: "The ztide MCP server is registered for this CLI",
     missing: "Not registered — this CLI's agents can't ask the IDE for context",
     foreign:
-      "An MCP server named 'canopy' exists here that Canopy didn't write. It is left alone — rename or remove it, then set up again.",
+      "An MCP server named 'canopy' exists here that ztide didn't write. It is left alone — rename or remove it, then set up again.",
     unreadable: "This CLI's MCP config exists but can't be parsed",
-    unsupported: "This CLI has no MCP configuration Canopy can write",
+    unsupported: "This CLI has no MCP configuration ztide can write",
   },
 };
 

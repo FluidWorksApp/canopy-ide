@@ -41,7 +41,7 @@ import { notePlanCommand, planIdOfBrief } from "./plans/planLaunch";
  * — because the question is the same one each time and a second copy of it is
  * where a preference quietly stops being honoured. The micro-task launcher used
  * to put `claude` ahead of the setting on the grounds that it was the only CLI
- * Canopy registered the MCP bridge with; that has not been true since the
+ * ztide registered the MCP bridge with; that has not been true since the
  * bridge learned codex, opencode, aider, agy and amp, and the launcher already
  * decides detached-vs-tab from the CLI's actual `mcp === "ours"` health rather
  * than from its name. So the name-check bought nothing and cost the user the
@@ -106,7 +106,7 @@ const gitDirOf = (repo: string): string =>
 /** Where an unattended run lands, for the CLIs whose working mode depends on it.
  *
  *  A sandboxed CLI in `workspace-write` is granted its own directory and nothing
- *  else. Canopy puts agents in a git worktree — `<repo>-wt-<name>`, beside the
+ *  else. ztide puts agents in a git worktree — `<repo>-wt-<name>`, beside the
  *  repo — precisely so they cannot disturb the shared checkout, and a worktree's
  *  index, refs and objects live in the repo's `.git`. So the sandbox let a task
  *  read the code and change it and then refused every `git add`, reported as a

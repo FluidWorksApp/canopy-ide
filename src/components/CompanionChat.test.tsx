@@ -293,3 +293,30 @@ describe("an expired companion login", () => {
     expect(screen.queryByRole("button", { name: /Sign in/ })).toBeNull();
   });
 });
+
+describe("the model picker", () => {
+  const models = {
+    current: "default",
+    choices: [
+      { id: "default", label: "Default" },
+      { id: "sonnet", label: "Sonnet 5.5" },
+    ],
+  };
+
+  it("offers the agent's models and reports the one picked", () => {
+    const onModel = vi.fn();
+    mount({ ...state([], "ready"), models }, { onModel });
+    const picker = screen.getByLabelText("Model") as HTMLSelectElement;
+    expect(picker.value).toBe("default");
+    fireEvent.change(picker, { target: { value: "sonnet" } });
+    expect(onModel).toHaveBeenCalledWith("sonnet");
+  });
+
+  it("is locked mid-turn, and absent when the agent lists nothing", () => {
+    const { unmount } = mount({ ...state([], "working"), models }, { onModel: noop });
+    expect((screen.getByLabelText("Model") as HTMLSelectElement).disabled).toBe(true);
+    unmount();
+    mount(state([], "ready"), { onModel: noop });
+    expect(screen.queryByLabelText("Model")).toBeNull();
+  });
+});

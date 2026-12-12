@@ -15,14 +15,14 @@ const props = {
   tasksBadge: 0,
   pendingCount: 0,
   urgentCount: 0,
-  teamBadge: 0,
-  relayRole: "off" as const,
   onSelectTab: () => {},
   onHoverTab: () => {},
   onHoverCancel: () => {},
   onHoverLeave: () => {},
   onOpenSettings: () => {},
   onToggleSidebar: () => {},
+  projectListOpen: false,
+  onToggleProjectList: () => {},
 };
 
 describe("ActivityRail", () => {
@@ -35,6 +35,8 @@ describe("ActivityRail", () => {
       (b) => b.getAttribute("aria-label") ?? b.getAttribute("title"),
     );
     expect(labels).toEqual([
+      "Toggle sidebar",
+      "Toggle projects",
       "Project — Components, files & servers",
       "Project — Integrations — local services, linked accounts and deployments",
       "Source control & Review — Source control — session changes, branches, commits and worktrees",
@@ -44,11 +46,23 @@ describe("ActivityRail", () => {
       "Work — Tasks — one-shot agent jobs",
       "Work — Scratchpad — thoughts, ideas and to-dos you'll pick up later",
       "Work — Research — what's been investigated, and what shipped from it",
-      "Work — Team — live sessions, chat",
       "Tools — MCP servers your agents can reach, from every CLI",
       "Settings (Cmd+,)",
       "Accounts",
     ]);
+  });
+
+  it("has a button that opens and closes the sidebar", () => {
+    const onToggleSidebar = vi.fn();
+    const { getByLabelText, rerender } = render(
+      <ActivityRail {...props} onToggleSidebar={onToggleSidebar} />,
+    );
+    const button = getByLabelText("Toggle sidebar");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    expect(onToggleSidebar).toHaveBeenCalledOnce();
+    rerender(<ActivityRail {...props} open pinned onToggleSidebar={onToggleSidebar} />);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("opens account settings from the replacement account button", () => {
@@ -104,7 +118,7 @@ describe("ActivityRail", () => {
     it("draws the 8x8 twins for every icon in the rail", () => {
       document.documentElement.dataset.theme = "pixel";
       const { container } = render(<ActivityRail {...props} />);
-      expect(boxes(container)).toEqual(Array(13).fill("0 0 8 8"));
+      expect(boxes(container)).toEqual(Array(14).fill("0 0 8 8"));
     });
 
     it("swaps back and forth when the skin changes under it", () => {
@@ -124,16 +138,5 @@ describe("ActivityRail", () => {
       });
       expect(boxes(container).every((b) => b === "0 0 24 24")).toBe(true);
     });
-  });
-  it("shows unread team messages on the Teams icon, capped at 9+", () => {
-    const { getByTestId, rerender, queryByTestId } = render(
-      <ActivityRail {...props} teamUnread={3} />,
-    );
-    expect(getByTestId("team-rail-badge").textContent).toBe("3");
-    expect(getByTestId("team-rail-badge").className).not.toContain("urgent");
-    rerender(<ActivityRail {...props} teamBadge={2} teamUnread={8} />);
-    expect(getByTestId("team-rail-badge").textContent).toBe("9+");
-    rerender(<ActivityRail {...props} />);
-    expect(queryByTestId("team-rail-badge")).toBeNull();
   });
 });

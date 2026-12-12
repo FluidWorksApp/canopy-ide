@@ -1,6 +1,6 @@
 // "An agent turn just started / just ended" — one subscription for features.
 //
-// The signal already exists: every agent CLI with Canopy's hooks reports
+// The signal already exists: every agent CLI with ztide's hooks reports
 // UserPromptSubmit (turn start) and Stop (turn end) through canopy-hook →
 // ~/.canopy/agent-events.jsonl → the app's hook bridge → `agent:events`, and
 // App.tsx parses each batch once. Turn rollback (turnRollback.ts) snapshots
@@ -35,7 +35,7 @@ export interface AgentTurnStart {
   /** Canonical repo root (see ledger.ts); the cwd when git cannot say. */
   root: string;
   prompt?: string;
-  /** The Canopy plan the session was launched to carry out — carried
+  /** The ztide plan the session was launched to carry out — carried
    *  explicitly on every hook event (CANOPY_PLAN_ID → `canopy_plan_id`),
    *  never inferred from the folder or the time. */
   planId?: string;
@@ -44,7 +44,7 @@ export interface AgentTurnStart {
 
 export interface AgentTurnEnd extends AgentTurnStart {
   /** Paths the agent's edit tools changed during the turn — relative to the
-   *  checkout `cwd` is in when Canopy has that workspace open, absolute
+   *  checkout `cwd` is in when ztide has that workspace open, absolute
    *  otherwise. */
   filesTouched: string[];
   endedAt: number;

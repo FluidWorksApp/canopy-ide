@@ -39,6 +39,7 @@ import {
   companionState,
   cancelCompanionTurn,
   retryCompanion,
+  selectCompanionModel,
   sendToCompanion,
   subscribeCompanion,
   type CompanionProposal,
@@ -457,6 +458,7 @@ export function Companion({
           onCancel={() => void cancelCompanionTurn()}
           onSend={(text, attachments) => void sendToCompanion(text, attachments)}
           onClose={() => setOpen(false)}
+          onModel={(id) => void selectCompanionModel(id)}
         />
       )}
     </>

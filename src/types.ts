@@ -1,5 +1,4 @@
 import type { ViewerKind } from "./components/viewers";
-import type { RelayChatMsg, RelayCommandMsg, RelayStatus } from "./ipc";
 
 export interface ChangeEntry {
   path: string;
@@ -68,65 +67,3 @@ export type Notify = (
   kind?: NoticeKind,
   opts?: NoticeOpts,
 ) => void;
-
-/** Everything a view needs to talk to the team relay. State lives in App —
- *  the relay is app-wide (one process, one socket) — and every ProjectView
- *  renders the same handle. */
-/** A file transfer in flight or just finished, for the progress UI. */
-export interface RelayTransfer {
-  id: string;
-  direction: "in" | "out";
-  name: string;
-  done: number;
-  total: number;
-  status: "active" | "ok" | "failed";
-  /** in+ok: saved path; out+ok: receiver's name; failed: reason. */
-  detail?: string;
-}
-
-export interface RelayHandle {
-  status: RelayStatus;
-  /** Rolling transcript: everything received plus our own sent messages. */
-  chat: RelayChatMsg[];
-  /** Unread count per conversation: "" is the team channel, a member id is a
-   *  DM. Absent/zero means nothing waiting. */
-  unread: Record<string, number>;
-  /** Commands awaiting action ("review this PR"), newest last. */
-  inbox: RelayCommandMsg[];
-  /** File transfers in flight or recently finished. */
-  transfers: RelayTransfer[];
-  /** Live-editing sessions and the offers that haven't been answered. The
-   *  manager is the single owner of the doc -> session table; note it has no
-   *  way at all to turn a doc id from the wire into a path. */
-  collab: import("./collab").CollabManager;
-  /** Bumped whenever an offer arrives or a session opens, so the panels that
-   *  render them re-run — the manager itself is mutable and outside React. */
-  collabTick: number;
-  /** Remote desktop session (null when none). Owned by App; frames bypass
-   *  React via `deskFrames`. */
-  desk: import("./desk").DeskView;
-  deskFrames: import("./desk").FrameBus;
-  /** Ask a connected teammate for their screen. The teammate must accept. */
-  deskRequest: (to: string, mode: import("./desk").DeskMode) => Promise<void>;
-  deskDismiss: () => void;
-  hostStart: (
-    name: string,
-    visibility: "local" | "public",
-    port?: number,
-  ) => Promise<void>;
-  hostStop: () => Promise<void>;
-  regenerateCode: () => Promise<void>;
-  connect: (addr: string, code: string, name: string) => Promise<void>;
-  disconnect: () => Promise<void>;
-  sendChat: (to: string | null, text: string) => Promise<void>;
-  sendCommand: (
-    to: string | null,
-    kind: string,
-    payload: unknown,
-  ) => Promise<void>;
-  dismissInbox: (id: string) => void;
-  /** The conversation the user is looking at right now (null = team chat,
-   *  undefined = none) — so App can skip toasts for messages already on
-   *  screen. */
-  reportActiveChat: (peer: string | null | undefined) => void;
-}

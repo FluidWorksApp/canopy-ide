@@ -3,7 +3,7 @@
 //! An agent's "all tests pass" is a claim about work it produced; the receipt
 //! engine (src/receipts/) wants evidence the agent could not have produced.
 //! So the check runs here — a separate process the agent's terminal does not
-//! own, with Canopy's env scrubbed so no hook fires and no context bridge is
+//! own, with ztide's env scrubbed so no hook fires and no context bridge is
 //! reachable — and the raw exit code and output tail go back to the renderer.
 //!
 //! Neither existing runner fits. `process_capture::output` keeps the *head* of
@@ -190,7 +190,7 @@ pub async fn run_in_lane(
     #[cfg(unix)]
     cmd.process_group(0);
     // Same rule as brain.rs: anything CANOPY* would make the check look like
-    // one of Canopy's agent sessions (hooks, turn snapshots, the bridge).
+    // one of ztide's agent sessions (hooks, turn snapshots, the bridge).
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("CANOPY") {
             cmd.env_remove(&key);
@@ -334,7 +334,7 @@ pub async fn receipt_run_check(
 // file watcher looks into, and which a Linux workspace's path scope allows.
 //
 // It is an export (`read-tree` + `checkout-index`), not `git worktree add`:
-// a registered worktree would show up in every worktree list Canopy draws.
+// a registered worktree would show up in every worktree list ztide draws.
 // Ignored dependency folders (node_modules, a virtualenv) are linked in from
 // the live checkout — reinstalling them per receipt would take longer than
 // the checks — and a Cargo project shares the live target directory, where

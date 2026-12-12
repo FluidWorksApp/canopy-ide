@@ -6,7 +6,7 @@ import { mockCommands } from "../test/setup";
 
 const props = {
   projectId: "p1",
-  projectName: "Canopy",
+  projectName: "ztide",
   roots: ["/repo"],
   path: "/repo/NOTES.md",
   onOpen: vi.fn(),

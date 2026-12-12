@@ -29,7 +29,7 @@ import { useEscape } from "../useEscape";
 /** Human label for the badge on a row. The source is what the user thinks in
  *  — "that was the task" — where the tone is only a colour. */
 const SOURCE_LABEL: Record<AttentionItem["source"], string> = {
-  app: "Canopy",
+  app: "ztide",
   team: "Team",
   task: "Task",
   agent: "Agent",

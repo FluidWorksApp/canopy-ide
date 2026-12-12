@@ -1,4 +1,4 @@
-// The canopy_* tools an agent running inside Canopy can call, as the Agents
+// The canopy_* tools an agent running inside ztide can call, as the Agents
 // settings page lists them.
 //
 // Duplicated from the sidecar's own descriptors (bin/canopy_hook.rs) on
@@ -14,7 +14,7 @@
 // canopy_name_task is exempted for every MCP-capable coding session: it is the
 // live-status data source and part of the mesh contract, not an optional
 // affordance. Hooks-only clients still receive honest instructions saying that
-// they cannot publish status when no Canopy integration is present.
+// they cannot publish status when no ztide integration is present.
 export interface AgentToolGroup {
   id: string;
   label: string;
@@ -39,7 +39,7 @@ export const AGENT_TOOL_GROUPS: AgentToolGroup[] = [
   {
     id: "code",
     label: "Code intelligence",
-    blurb: "Answers from the language server Canopy already keeps warm.",
+    blurb: "Answers from the language server ztide already keeps warm.",
     tools: [
       { name: "canopy_diagnostics", label: "Diagnostics", note: "Errors and warnings for a file" },
       { name: "canopy_references", label: "References", note: "Every real use of a symbol" },
@@ -129,57 +129,12 @@ export const AGENT_TOOL_GROUPS: AgentToolGroup[] = [
         note: "A kept message with files attached",
       },
       {
-        name: "canopy_mesh_submit",
-        label: "Mesh jobs",
-        note: "Submit a job to another workspace, machine or teammate",
-      },
-      {
-        name: "canopy_mesh_targets",
-        label: "Mesh targets",
-        note: "Workspaces, own machines and teammates a job can go to",
-      },
-      {
-        name: "canopy_team_send",
-        label: "Teams chat",
-        note: "Post in your Teams chat as you, marked as agent-written",
-      },
-      {
-        name: "canopy_team_people",
-        label: "Team people",
-        note: "Your teams and the people an agent can message",
-      },
-      {
         name: "canopy_mesh",
         label: "Mesh history",
         note: "Its own sent and received messages, by id",
       },
-      {
-        name: "canopy_machines",
-        label: "Machines",
-        note: "Your machines, where this repository is on each, and its workflows",
-      },
-      {
-        name: "canopy_machine_run",
-        label: "Run on a machine",
-        note: "Compile or test on another of your machines, synced first",
-      },
-      {
-        name: "canopy_machine_sync",
-        label: "Sync a machine",
-        note: "Make another machine's checkout match, uncommitted work included",
-      },
-      {
-        name: "canopy_machine_copy",
-        label: "Copy between machines",
-        note: "Bring a build artifact from one machine to another",
-      },
-      {
-        name: "canopy_workflow_run",
-        label: "Run a workflow",
-        note: "The repository's own steps across machines (.canopy/machines.json)",
-      },
       { name: "canopy_tickets", label: "Tickets", note: "Issues from connected trackers" },
-      { name: "canopy_reviews", label: "Reviews", note: "Relay review requests and open PRs" },
+      { name: "canopy_reviews", label: "Reviews", note: "Open pull requests waiting on you" },
     ],
   },
   {
@@ -214,11 +169,11 @@ export const AGENT_TOOL_GROUPS: AgentToolGroup[] = [
 
 export const ALL_AGENT_TOOLS = AGENT_TOOL_GROUPS.flatMap((g) => g.tools.map((t) => t.name));
 
-/** Every tool from Canopy's own sidecar, as one permission rule.
+/** Every tool from ztide's own sidecar, as one permission rule.
  *
- * For sessions Canopy spawns and nobody is sitting in front of. A permission
+ * For sessions ztide spawns and nobody is sitting in front of. A permission
  * prompt there has no one to answer it: the agent asks, the ask goes nowhere,
- * and the turn ends by telling a non-engineer to "grant the Canopy MCP tools"
+ * and the turn ends by telling a non-engineer to "grant the ztide MCP tools"
  * in a screen that does not exist. So the whole server is allowed up front.
  *
  * A rule rather than a list, and the distinction is the point. ALL_AGENT_TOOLS
@@ -231,5 +186,5 @@ export const ALL_AGENT_TOOLS = AGENT_TOOL_GROUPS.flatMap((g) => g.tools.map((t) 
  * This is not a widening of authority. What an owned session may do is decided
  * by the tools withheld from it (`disallowedTools`, and the sidecar's own
  * disable list), on the same terms as the companion's — see companionTools.ts.
- * It only stops Canopy asking itself for permission to use itself. */
+ * It only stops ztide asking itself for permission to use itself. */
 export const CANOPY_MCP_ALLOWANCE = "mcp__canopy";

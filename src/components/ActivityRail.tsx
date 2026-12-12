@@ -1,5 +1,4 @@
 import { memo } from "react";
-import { badgeLabel } from "../teamMessaging/unread";
 import {
   AgentsIcon,
   FilesIcon,
@@ -8,11 +7,12 @@ import {
   IssueIcon,
   NoteIcon,
   PlugIcon,
+  ProjectsIcon,
   PullRequestIcon,
   ResearchIcon,
   SettingsIcon,
+  SidebarIcon,
   TasksIcon,
-  TeamIcon,
 } from "./icons";
 import {
   PixelAgentsIcon,
@@ -25,10 +25,10 @@ import {
   PixelReviewsIcon,
   PixelSettingsIcon,
   PixelTasksIcon,
-  PixelTeamIcon,
   PixelToolsIcon,
   usePixelSkin,
 } from "./pixelIcons";
+import { format } from "../shortcuts";
 import type { SideTab } from "./ProjectView";
 
 type RailIcon = (p: {
@@ -137,12 +137,6 @@ const RAIL_GROUPS: { id: string; name: string; tabs: RailTab[] }[] = [
         Pixel: PixelResearchIcon,
         title: "Research — what's been investigated, and what shipped from it",
       },
-      {
-        key: "team",
-        Icon: TeamIcon,
-        Pixel: PixelTeamIcon,
-        title: "Team — live sessions, chat",
-      },
     ],
   },
 ];
@@ -179,10 +173,6 @@ interface ActivityRailProps {
   tasksBadge: number;
   pendingCount: number;
   urgentCount: number;
-  teamBadge: number;
-  /** Unread account team messages (channel + DMs, every team of this account). */
-  teamUnread?: number;
-  relayRole: "off" | "host" | "client";
   onSelectTab: (tab: SideTab) => void;
   onHoverTab: (tab: SideTab) => void;
   /** The pointer left an icon before the dwell elapsed — abandon the pending
@@ -193,6 +183,8 @@ interface ActivityRailProps {
   onHoverLeave: (prompt?: boolean) => void;
   onOpenSettings: () => void;
   onToggleSidebar: () => void;
+  projectListOpen: boolean;
+  onToggleProjectList: () => void;
   onOpenAccount?: () => void;
 }
 
@@ -207,14 +199,14 @@ function ActivityRailImpl({
   tasksBadge,
   pendingCount,
   urgentCount,
-  teamBadge,
-  teamUnread = 0,
-  relayRole,
   onSelectTab,
   onHoverTab,
   onHoverCancel,
   onHoverLeave,
   onOpenSettings,
+  onToggleSidebar,
+  projectListOpen,
+  onToggleProjectList,
   onOpenAccount,
 }: ActivityRailProps) {
   // Asked once for the whole rail, not once per button: it is one question
@@ -269,27 +261,6 @@ function ActivityRailImpl({
           {pendingCount}
         </span>
       )}
-      {t.key === "team" && teamBadge + teamUnread > 0 && (
-        <span
-          className={`rail-badge${teamBadge > 0 ? " rail-badge-urgent" : ""}`}
-          data-testid="team-rail-badge"
-          title={
-            teamUnread > 0
-              ? `${teamUnread} unread team message${teamUnread === 1 ? "" : "s"}`
-              : undefined
-          }
-        >
-          {badgeLabel(teamBadge + teamUnread)}
-        </span>
-      )}
-      {t.key === "team" && relayRole !== "off" && (
-        <span
-          className="rail-conn"
-          title={
-            relayRole === "host" ? "Hosting a relay" : "Connected to a relay"
-          }
-        />
-      )}
     </button>
   );
 
@@ -302,6 +273,24 @@ function ActivityRailImpl({
     // pointer is going. One attribute on the container: the layer reads it with
     // `closest`, so every button inside is covered.
     <div className="rail" data-tip-side="right" onMouseLeave={() => onHoverLeave()}>
+      <button
+        className="rail-btn"
+        title={`${open ? "Close" : "Open"} sidebar (${format("toggle-sidebar")})`}
+        aria-label="Toggle sidebar"
+        aria-expanded={open}
+        onClick={onToggleSidebar}
+      >
+        {pixel ? <svg width="22" height="22" viewBox="0 0 8 8" fill="currentColor" aria-hidden="true"><path d="M0 1h8v6H0zM3 2v4h4V2z" fillRule="evenodd" /></svg> : <SidebarIcon size={22} collapsed={!open} />}
+      </button>
+      <button
+        className={`rail-btn ${projectListOpen ? "rail-btn-active" : ""}`}
+        title={projectListOpen ? "Hide projects" : "Show projects"}
+        aria-label="Toggle projects"
+        aria-expanded={projectListOpen}
+        onClick={onToggleProjectList}
+      >
+        {pixel ? <svg width="22" height="22" viewBox="0 0 8 8" fill="currentColor" aria-hidden="true"><path d="M1 0h6v2H1zM0 3h8v2H0zM1 6h6v2H1z" /></svg> : <ProjectsIcon size={22} />}
+      </button>
       {RAIL_GROUPS.map((group) => (
         <div
           className="rail-group"

@@ -21,7 +21,7 @@ export interface AcpProviderChoice {
 const registryIcon = (id: string) =>
   trustedIconUrl(`https://cdn.agentclientprotocol.com/registry/v1/latest/${id}.svg`);
 
-/** A dropdown of ACP connectors: Canopy's verified presets first, then the
+/** A dropdown of ACP connectors: ztide's verified presets first, then the
  *  registry's. Choosing only calls `onAdd`: the parent adds an ordinary custom
  *  row, and nothing is installed or run here. A registry entry shows exactly
  *  what will run before it is stored, because the registry JSON is unsigned. */
@@ -167,7 +167,7 @@ export function AcpProviderPicker({
       {choosing && (
         <div className="acp-confirm" role="group" aria-label={`Choose how to run ${choosing.name}`}>
           <div>
-            How should Canopy run <strong>{choosing.name}</strong>?
+            How should ztide run <strong>{choosing.name}</strong>?
           </div>
           {choosing.launch.map((l) => (
             <button
@@ -189,7 +189,7 @@ export function AcpProviderPicker({
       {pending && (
         <div className="acp-confirm" role="group" aria-label={`Confirm adding ${pending.name}`}>
           <div>
-            Canopy will run this when you start <strong>{pending.name}</strong>:
+            ztide will run this when you start <strong>{pending.name}</strong>:
           </div>
           <code>{[pending.bin, ...pending.acp.args].join(" ")}</code>
           {pending.acp.env && (

@@ -61,7 +61,7 @@ interface RunningServer {
 interface DesiredServer {
   spec: ServerSpec;
   serverRoot: string;
-  /** The component root Canopy owns. Package-local servers run deeper, but may
+  /** The component root ztide owns. Package-local servers run deeper, but may
    *  resolve a hoisted executable/toolchain from here. */
   projectRoot: string;
 }
@@ -74,7 +74,7 @@ const running = new Map<string, RunningServer>();
 // makes every concurrent editor/tool caller observe the same completed startup
 // instead of mistaking a reserved slot for a ready client.
 const starting = new Map<string, Promise<void>>();
-// Once requested, a server is Canopy's responsibility until its workspace
+// Once requested, a server is ztide's responsibility until its workspace
 // closes. `desired` drives bounded recovery independently of editor/tool calls.
 const desired = new Map<string, DesiredServer>();
 const restartAttempts = new Map<string, number>();
@@ -381,7 +381,7 @@ async function runManagedStartup(key: string, target: DesiredServer): Promise<vo
   );
 
   // The workspace may have closed while initialization was in flight. Never
-  // resurrect a server after its owner stopped asking Canopy to keep it ready.
+  // resurrect a server after its owner stopped asking ztide to keep it ready.
   if (result === "ready" && !desired.has(key)) {
     const server = running.get(key);
     running.delete(key);
@@ -500,18 +500,18 @@ export async function workspaceRequest(
 
 /** Why there's no answer for this file, in one line the agent can act on:
  *  the recorded spawn failure when there was one, otherwise which languages
- *  Canopy covers at all. */
+ *  ztide covers at all. */
 export async function describeMissingServer(path: string, root: string): Promise<string> {
   const spec = specForPath(path);
   if (!spec) {
-    return `No language server covers ${path} — Canopy runs one for ${SUPPORTED_LANGUAGES}.`;
+    return `No language server covers ${path} — ztide runs one for ${SUPPORTED_LANGUAGES}.`;
   }
   const serverRoot = await serverRootFor(spec, path, root);
   const key = keyFor(spec.id, serverRoot);
   const failure = failures.get(key);
   if (failure && restartTimers.has(key)) {
     const attempt = restartAttempts.get(key) ?? 1;
-    return `No ${spec.id} answers for ${path}: ${failure}. Canopy is restarting it (attempt ${attempt}/${RESTART_DELAYS_MS.length}).`;
+    return `No ${spec.id} answers for ${path}: ${failure}. ztide is restarting it (attempt ${attempt}/${RESTART_DELAYS_MS.length}).`;
   }
   if (failure) return `No ${spec.id} answers for ${path}: ${failure}`;
   return `The ${spec.id} language server for ${serverRoot} isn't ready yet — try again in a moment.`;

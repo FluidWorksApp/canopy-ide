@@ -23,8 +23,6 @@ describe("round trip", () => {
     { kind: "terminal", ptyId: 12, path: "/src/api" },
     { kind: "terminal", ptyId: 0 },
     { kind: "panel", panel: "tasks", projectId: "p1", path: "/src" },
-    { kind: "chat", peer: "ab12" },
-    { kind: "chat", peer: null },
     { kind: "file", path: "/src/api/main.rs", line: 40 },
     { kind: "file", path: "/src/api/main.rs" },
     { kind: "note", noteId: "0007-tier-donations", projectId: "p1" },
@@ -134,12 +132,6 @@ describe("parseDeepLink", () => {
     expect(parseDeepLink("canopy://pr?number=0")).toBeNull();
   });
 
-  it("reads a chat link with no peer as the team conversation", () => {
-    expect(parseDeepLink("canopy://chat")).toEqual({
-      kind: "chat",
-      peer: null,
-    });
-  });
 });
 
 describe("projectForLink", () => {
@@ -186,9 +178,7 @@ describe("projectForLink", () => {
   });
 
   it("resolves nothing for a link with no hints", () => {
-    // Team surfaces carry none — the router then uses whichever project is in
-    // front rather than refusing to navigate.
-    expect(projectForLink({ kind: "chat", peer: null }, projects)).toBeUndefined();
+    expect(projectForLink({ kind: "app" }, projects)).toBeUndefined();
   });
 });
 
@@ -196,7 +186,6 @@ describe("followLink", () => {
   const ctx = (over: Partial<FollowContext> = {}): FollowContext => ({
     terminals: [],
     detachedPtys: [],
-    members: [],
     ...over,
   });
 
@@ -239,31 +228,6 @@ describe("followLink", () => {
         ctx({ terminals: [{ id: "t1", ptyId: null }] }),
       ),
     ).toMatchObject({ do: "panel", panel: "agents" });
-  });
-
-  it("opens a DM with a member who is still connected", () => {
-    expect(
-      followLink(
-        { kind: "chat", peer: "ab12" },
-        ctx({ members: [{ key: "ab12", name: "Ada" }] }),
-      ),
-    ).toEqual({ do: "chat", peer: "ab12", name: "Ada" });
-  });
-
-  it("falls back to the Team panel when the peer has left", () => {
-    const act = followLink({ kind: "chat", peer: "ab12" }, ctx());
-    expect(act).toMatchObject({ do: "panel", panel: "team" });
-    expect(act.do === "panel" && act.note).toBeTruthy();
-  });
-
-  it("opens the team conversation with no members at all", () => {
-    // The team channel is not a peer — it exists whether or not anyone else is
-    // currently connected.
-    expect(followLink({ kind: "chat", peer: null }, ctx())).toEqual({
-      do: "chat",
-      peer: null,
-      name: "Team",
-    });
   });
 
   it("opens a panel link as-is", () => {

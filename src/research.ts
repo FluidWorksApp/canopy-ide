@@ -8,7 +8,6 @@
 // first keystroke instead of after a round trip, and refreshes it whenever the
 // store changes.
 import * as ipc from "./ipc";
-import { subscribeRemoteHarness, withRemote } from "./remoteExecution/harnessStores";
 import { refreshPrLinks } from "./prLinkState";
 import { isDesignSpec } from "./egm/specPath";
 
@@ -137,10 +136,7 @@ const cache = new Map<string, ipc.ResearchSummary[]>();
 /** The last known entries for a project. Empty until something has loaded them;
  *  callers that need certainty call `refresh`. */
 export const cached = (projectId: string): ipc.ResearchSummary[] =>
-  withRemote("research", projectId, cache.get(projectId) ?? []);
-subscribeRemoteHarness((store) => {
-  if (store === "research") announce();
-});
+  cache.get(projectId) ?? [];
 
 /** Re-read a project's entries and publish them. */
 export async function refresh(projectId: string): Promise<ipc.ResearchSummary[]> {
@@ -201,7 +197,7 @@ export function resetStoreWatchForTest(): void {
 // the palette can never be showing a state the store has moved on from.
 
 /** `by` defaults to the user because most moves are a button they pressed; the
- *  launcher passes "Canopy" for the ones the app makes on its own, so the
+ *  launcher passes "ztide" for the ones the app makes on its own, so the
  *  history never credits a person for something they did not do. */
 export async function setStatus(
   projectId: string,
@@ -231,7 +227,7 @@ export async function settleIfRunning(
   const entry = await ipc.researchGet(projectId, id).catch(() => null);
   if (!entry) return;
   if (entry.status !== "researching" && entry.status !== "implementing") return;
-  await setStatus(projectId, id, status, "Canopy", note).catch(() => {});
+  await setStatus(projectId, id, status, "ztide", note).catch(() => {});
 }
 
 /** Give an entry a better name than the one it was born with.
@@ -309,7 +305,7 @@ export async function reconcileMerged(projectId: string): Promise<number> {
   for (const row of rows) {
     if (row.status !== "implementing" || !allMerged.has(row.id)) continue;
     await ipc
-      .researchSetStatus(projectId, row.id, "implemented", "Canopy",
+      .researchSetStatus(projectId, row.id, "implemented", "ztide",
         "every linked pull request merged")
       .catch(() => {});
     moved += 1;
@@ -350,11 +346,11 @@ export function implementContext(entry: ipc.ResearchDetail): string {
     // only one who knows which; nobody else is going to come back and say so.
     //
     // Pointedly not "set it to implemented": that status is the module's one
-    // piece of evidence rather than assertion, and it is Canopy that writes it,
+    // piece of evidence rather than assertion, and it is ztide that writes it,
     // when every linked PR has actually merged.
     `If no PR carries this — it landed in a commit, it was already done, or it should not be done —` +
       ` say so on the entry with action "append" and move it back with action "status" ("researched", or "blocked" if it needs the user).` +
-      ` Never set "implemented" yourself: Canopy sets it when the linked PRs merge, and an entry nobody closes sits in "implementing" forever.`,
+      ` Never set "implemented" yourself: ztide sets it when the linked PRs merge, and an entry nobody closes sits in "implementing" forever.`,
   ];
   return parts.filter(Boolean).join(" ");
 }
@@ -364,7 +360,7 @@ export function implementContext(entry: ipc.ResearchDetail): string {
  *  than one that discovers it through a denied write. */
 export function researchContext(entry: ipc.ResearchSummary, question: string): string {
   return [
-    `Research this and record it in Canopy: ${question}`,
+    `Research this and record it in ztide: ${question}`,
     `Your research entry is ${entry.id} ("${entry.title}") — it already exists.`,
     `Work through it with \`canopy_research_write\`: action "append" for findings as you go,`,
     `action "source" for anything long you want to keep (file dumps, logs, fetched pages),`,

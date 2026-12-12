@@ -210,6 +210,32 @@ describe("AcpSession.start", () => {
     expect(h.find("session/set_mode")?.params).toEqual({ sessionId: "s", modeId: "plan" });
   });
 
+  it("lists the agent's models and switches the open session", async () => {
+    const h = harness({
+      initialize: init(),
+      "session/new": () => ({ sessionId: "s", configOptions: [{ ...model, options: [{ value: "a", name: "Model A" }, { value: "b" }] }] }),
+      "session/set_config_option": () => ({}),
+    });
+    expect(h.session.models()).toBeNull();
+    await h.session.start();
+    expect(h.session.models()).toEqual({ current: "a", choices: [{ id: "a", label: "Model A" }, { id: "b", label: "b" }] });
+    await h.session.selectModel("b");
+    expect(h.find("session/set_config_option")?.params).toEqual({ sessionId: "s", configId: "model", value: "b" });
+    expect(h.session.models()?.current).toBe("b");
+  });
+
+  it("reports a model the agent refuses or does not offer", async () => {
+    const h = harness({
+      initialize: init(),
+      "session/new": () => ({ sessionId: "s", configOptions: [model] }),
+      "session/set_config_option": () => ({ error: { code: -32602, message: "bad" } }),
+    });
+    await h.session.start();
+    await expect(h.session.selectModel("nope")).rejects.toThrow(/does not offer/);
+    await expect(h.session.selectModel("b")).rejects.toThrow(/bad/);
+    expect(h.session.models()?.current).toBe("a");
+  });
+
   it("swallows a failed set_config_option", async () => {
     const h = harness(
       {

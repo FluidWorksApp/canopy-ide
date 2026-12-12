@@ -28,7 +28,7 @@
 //! view is on screen — hidden behind another tab, or hidden since before it ever
 //! painted, verified both ways against WebKit. That is what lets an agent
 //! photograph a preview it is not looking at, which is the point: nothing in
-//! Canopy moves the user's front tab to take a picture.
+//! ztide moves the user's front tab to take a picture.
 //!
 //! Both resolve to a `Webview`, never a `WebviewWindow`. Tauri only calls a
 //! window a `WebviewWindow` while it hosts exactly one webview, so the app's own

@@ -1,5 +1,5 @@
 // Brand marks for ACP connectors. The ACP registry publishes an SVG per agent;
-// Canopy's CSP blocks remote images but allows https `fetch`, so the SVG is
+// ztide's CSP blocks remote images but allows https `fetch`, so the SVG is
 // fetched once and shown from a data: URL (an <img> never runs an SVG's
 // scripts). Only the registry's own CDN is trusted for this, so a registry
 // entry cannot point an icon at an arbitrary host.
@@ -8,7 +8,7 @@ const TRUSTED_HOST = "cdn.agentclientprotocol.com";
 const MAX_SVG_BYTES = 64 * 1024;
 const STORE_KEY = "canopy.connectorIcons.v1";
 
-/** The registry's icon URL, or undefined when it is not one Canopy will load. */
+/** The registry's icon URL, or undefined when it is not one ztide will load. */
 export function trustedIconUrl(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 512) return undefined;
   try {
@@ -67,7 +67,7 @@ function readStore(): Record<string, string> {
   }
 }
 
-/** Remember which icon belongs to a connector Canopy added, by its CLI id, so
+/** Remember which icon belongs to a connector ztide added, by its CLI id, so
  *  the launcher and the agent list can draw it later without the registry. */
 export function registerConnectorIcon(cliId: string, url: string | undefined): void {
   const safe = trustedIconUrl(url);

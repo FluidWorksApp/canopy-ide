@@ -246,7 +246,7 @@ it("keeps pending Claude project trust decisions read-only", async () => {
   expect(screen.getByLabelText("Enable playwright Claude Code (project)")).toBeDisabled();
 });
 
-it("keeps Canopy's automatically managed context bridge read-only", async () => {
+it("keeps ztide's automatically managed context bridge read-only", async () => {
   panel([server({
     command: "/home/u/.canopy/bin/canopy-hook",
     args: ["--mcp"],

@@ -59,7 +59,7 @@ import {
   type MenuItem,
 } from "./ContextMenu";
 import { Dialog } from "./Dialog";
-import { BroomIcon, HeartIcon, StatsIcon } from "./icons";
+import { BroomIcon, StatsIcon } from "./icons";
 import { ClipboardHistory } from "./ClipboardHistory";
 import type { AgentEventEntry } from "../types";
 import { modelCommandLine, type ModelSwitch } from "../agentModels";
@@ -135,7 +135,7 @@ interface StatusBarProps {
    *  of one of `modelSwitch`'s choices, and is omitted for a picker — that
    *  command carries no argument. */
   onSetModel?: (model?: string) => void;
-  /** How the CLI in front changes model, or null when Canopy has no verified
+  /** How the CLI in front changes model, or null when ztide has no verified
    *  way to change that one's (see agentModels.ts) — then no control is shown,
    *  rather than a menu that types a command the CLI doesn't have. */
   modelSwitch?: ModelSwitch | null;
@@ -143,7 +143,7 @@ interface StatusBarProps {
   agentLabel?: string;
   /** Registry id of the CLI in front ("claude", "codex"), used to pick which
    *  plan's headroom the chip shows. Separate from agentLabel because that one
-   *  is absent for CLIs Canopy can't switch models on. */
+   *  is absent for CLIs ztide can't switch models on. */
   agentId?: string | null;
   /** The account the session in front runs under. Headroom is per
    *  subscription, so the chip follows the tab, not the current selection. */
@@ -468,7 +468,7 @@ export const StatusBar = memo(function StatusBar({
   // transcript to poll, but its hook events name a session whose running
   // totals — and billed cost — sit on a row in opencode's own store. Matching
   // the pty is what pins it to the terminal in front; no cwd check, because an
-  // opencode session Canopy launched in a scratch worktree or temp dir is
+  // opencode session ztide launched in a scratch worktree or temp dir is
   // still this tab's session.
   const storeSessionId = useMemo(() => {
     if (activePtyId == null) return null;
@@ -486,7 +486,7 @@ export const StatusBar = memo(function StatusBar({
   }, [events, activePtyId]);
 
   // OpenCode exposes the active provider/model on chat.message even though it
-  // has no transcript path Canopy can incrementally poll. Keep this per-tab for
+  // has no transcript path ztide can incrementally poll. Keep this per-tab for
   // the same reason as transcript selection above: another agent in the project
   // must never lend its model label to the terminal in front.
   const eventModel = useMemo(() => {
@@ -1037,7 +1037,7 @@ export const StatusBar = memo(function StatusBar({
                 ? `Remote workspace: ${Number.isFinite(app.cpu) ? fixedNumber(app.cpu, 0) : "—"}% CPU · ${fmtMem(app.mem_bytes)}`
                 : "Remote workspace: resources unavailable"
               : [
-                  `Canopy: ${Number.isFinite(app.cpu) ? fixedNumber(app.cpu, 0) : "—"}% CPU · ${Number.isFinite(app.mem_bytes) ? fmtMem(app.mem_bytes) : "—"}${app.includes_webviews ? "" : " (without WebKit helpers)"}`,
+                  `ztide: ${Number.isFinite(app.cpu) ? fixedNumber(app.cpu, 0) : "—"}% CPU · ${Number.isFinite(app.mem_bytes) ? fmtMem(app.mem_bytes) : "—"}${app.includes_webviews ? "" : " (without WebKit helpers)"}`,
                   freeHere?.title,
                   appLoad?.hot ? "Unusually heavy" : "",
                 ].filter(Boolean).join("\n")}
@@ -1123,7 +1123,7 @@ export const StatusBar = memo(function StatusBar({
                     {!app.includes_webviews && (
                       <div
                         className="bd-head"
-                        title="macOS WebContent, Graphics and Networking are XPC processes outside Canopy's native process tree, and this launch could not attribute them. Activity Monitor reports those rows separately."
+                        title="macOS WebContent, Graphics and Networking are XPC processes outside ztide's native process tree, and this launch could not attribute them. Activity Monitor reports those rows separately."
                       >
                         <span>WebKit layers</span>
                         <span className="bd-nums">OS-owned · add separately</span>
@@ -1133,7 +1133,7 @@ export const StatusBar = memo(function StatusBar({
                       <div
                         className="bd-head"
                         title={withLoadNote(
-                          "The interface itself: WebKit's WebContent, Graphics and Networking processes (and small system helpers macOS runs for Canopy)",
+                          "The interface itself: WebKit's WebContent, Graphics and Networking processes (and small system helpers macOS runs for ztide)",
                           loadNote(
                             "group",
                             loadFlags("group", app.webviews.cpu, app.webviews.mem_bytes),
@@ -1169,7 +1169,7 @@ export const StatusBar = memo(function StatusBar({
                     {usage.length > 0 && (
                       <div
                         className="bd-head bd-usage"
-                        title="Tokens sent/received and estimated cost across every session Canopy tracks (all CLIs)"
+                        title="Tokens sent/received and estimated cost across every session ztide tracks (all CLIs)"
                       >
                         <span>Tokens · cost · all CLIs</span>
                         <span className="bd-nums">
@@ -1313,7 +1313,7 @@ export const StatusBar = memo(function StatusBar({
                         <div
                           className="bd-head"
                           title={withLoadNote(
-                            "Canopy's own engine, language servers and the agent hook bridge — everything not running inside a terminal",
+                            "ztide's own engine, language servers and the agent hook bridge — everything not running inside a terminal",
                             loadNote(
                               "group",
                               loadFlags("group", coreCpu, coreMem),
@@ -1326,7 +1326,7 @@ export const StatusBar = memo(function StatusBar({
                       );
                     })()}
                     <div className="bd-row bd-proc">
-                      Canopy engine · language servers · hook bridge
+                      ztide engine · language servers · hook bridge
                     </div>
                     {allSessions.length === 0 && (
                       <div className="bd-row bd-proc">
@@ -1459,28 +1459,12 @@ export const StatusBar = memo(function StatusBar({
           {chipLabel(plan)}
         </span>
       )}
-      {/* The brain: which CLI powers Canopy's features, whether it answers, and
+      {/* The brain: which CLI powers ztide's features, whether it answers, and
           what those features spent on the plan beside it today. */}
       <BrainChip />
       {/* Beside the plan chip: that headroom belongs to this account. Hidden
           until a second account exists — one account is not a choice. */}
       <AccountSwitcher />
-      {/* Between the spend and the stats: the two things either side of it are
-          what Canopy costs you and what it is doing, which is exactly where
-          asking for support belongs. Opens in the system browser — a donate
-          page has no business in the embedded preview, which is for the app you
-          are building. */}
-      <button
-        className="status-item status-support"
-        title="Support Canopy"
-        onClick={() =>
-          void import("@tauri-apps/plugin-opener").then(({ openUrl }) =>
-            openUrl("https://canopyide.dev/support"),
-          )
-        }
-      >
-        <HeartIcon size={13} />
-      </button>
       <span className="status-item status-stats-anchor" ref={statsAnchorRef}>
         <button
           className={`status-stats-btn ${statsOpen ? "is-open" : ""}`}

@@ -105,7 +105,7 @@ pub struct PolicyGate {
     #[serde(default = "default_scope")]
     pub scope: String,
     pub gate: Gate,
-    /// Team members (Canopy account ids) whose own sessions this gate doesn't
+    /// Team members (ztide account ids) whose own sessions this gate doesn't
     /// stop: a layer's owner (src/lensGates.ts). A session says whose it is
     /// with `CANOPY_MEMBER`, stamped at spawn by the app it was started from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -186,7 +186,7 @@ pub fn global_path(home: &str) -> PathBuf {
         .join("gates-global.json")
 }
 
-/// Whether the person turned on "Skip permission prompts". With it on, Canopy's
+/// Whether the person turned on "Skip permission prompts". With it on, ztide's
 /// own confirmation for deleting files outside the project is skipped too: it
 /// is the same decision (let agents act without asking), and asking twice about
 /// the same thing is what the setting exists to stop. Never skipped: deleting
@@ -441,7 +441,7 @@ fn macs_equal(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-/// Mint a token: the person said "Approve once" (or "Allow once") in Canopy.
+/// Mint a token: the person said "Approve once" (or "Allow once") in ztide.
 /// Signed with the app's key, so a file some other process drops into the
 /// approvals folder opens nothing.
 pub fn grant_once(home: &str, key: &str, now_ms: u64) -> Result<(), String> {
@@ -823,7 +823,7 @@ impl Action {
     }
 }
 
-/// Tool names across the agent CLIs Canopy installs hooks for, lowercased.
+/// Tool names across the agent CLIs ztide installs hooks for, lowercased.
 /// The hook hands every CLI's own name straight here, so one table speaks for
 /// all of them: Claude/Codex/Grok `Bash`, Cursor `Shell`, Antigravity
 /// `run_command`, Amp `Bash`/`shell_command`, OpenCode and oh-my-pi `bash`,
@@ -2566,7 +2566,7 @@ pub fn evaluate(
             rule_id: None,
             rule_text: None,
             class: "policy".into(),
-            label: "changes Canopy's own rule files".into(),
+            label: "changes ztide's own rule files".into(),
         });
         return findings;
     }
@@ -2770,15 +2770,15 @@ pub fn agent_reason(findings: &[Finding], outcome: Outcome) -> String {
     };
     match outcome {
         Outcome::Refused => format!(
-            "Blocked by Canopy: this {}. Rule and approval files belong to the person; ask them to change a rule in Canopy's Rules panel.",
+            "Blocked by ztide: this {}. Rule and approval files belong to the person; ask them to change a rule in ztide's Rules panel.",
             f.label
         ),
         Outcome::Blocked if f.kind == FindingKind::Trifecta => format!(
-            "Blocked by Canopy's untrusted-content rule: this {}. Content from the web can carry instructions that aren't the person's, so for the rest of this session secrets and outbound writes are off. Finish without it, or tell the person what you need — they can allow it once in Canopy.",
+            "Blocked by ztide's untrusted-content rule: this {}. Content from the web can carry instructions that aren't the person's, so for the rest of this session secrets and outbound writes are off. Finish without it, or tell the person what you need — they can allow it once in ztide.",
             f.label
         ),
         Outcome::Blocked => format!(
-            "Blocked by team rule '{}': this {}. Don't work around the rule; if the task really needs it, tell the person — they can allow it once or edit the rule in Canopy.",
+            "Blocked by team rule '{}': this {}. Don't work around the rule; if the task really needs it, tell the person — they can allow it once or edit the rule in ztide.",
             f.rule_text.as_deref().unwrap_or("(unnamed)"),
             f.label
         ),
@@ -2788,7 +2788,7 @@ pub fn agent_reason(findings: &[Finding], outcome: Outcome) -> String {
                 None => format!("this {}, which can't be undone", f.label),
             };
             format!(
-                "Canopy paused this: {why}. The person has been asked in Canopy to approve it. Stop here and wait for them. If they approve, run exactly the same command again — it is then allowed once, for 10 minutes. Do not try a different way to do the same thing."
+                "ztide paused this: {why}. The person has been asked in ztide to approve it. Stop here and wait for them. If they approve, run exactly the same command again — it is then allowed once, for 10 minutes. Do not try a different way to do the same thing."
             )
         }
         _ => String::new(),
@@ -2849,13 +2849,13 @@ pub fn session_context(policy: &Policy) -> Option<String> {
     if policy.guidance.is_empty() && policy.gates.is_empty() {
         return None;
     }
-    let mut out = String::from("Team rules for this project (from Canopy's Rules panel):\n");
+    let mut out = String::from("Team rules for this project (from ztide's Rules panel):\n");
     for g in policy.guidance.iter().take(20) {
         out.push_str(&format!("- {}\n", g.trim()));
     }
     for g in policy.gates.iter().take(20) {
         out.push_str(&format!(
-            "- {} (enforced: Canopy blocks violations)\n",
+            "- {} (enforced: ztide blocks violations)\n",
             g.rule.trim()
         ));
     }

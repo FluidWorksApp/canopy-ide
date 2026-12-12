@@ -1,8 +1,7 @@
 // The permissions step of first-run setup: everything the OS gates, each with
 // the state the OS reports. A row says "Allowed" only when a check said so;
 // one nobody can check (notifications) offers the settings page and claims
-// nothing. Screen recording and Accessibility only take effect after a
-// restart, so a row asked for and still off says that instead of going green.
+// nothing. Full disk access only takes effect after a restart, so a row asked for and still off says that instead of going green.
 import { useCallback, useEffect, useState } from "react";
 import * as ipc from "../ipc";
 import { getSettings } from "../settings";
@@ -10,7 +9,7 @@ import { currentPlatform } from "../shortcuts";
 import { Button } from "./ui";
 
 type Grant = "granted" | "denied" | "unasked" | "unknown";
-type RowId = "full_disk" | "screen" | "input" | "microphone" | "notifications";
+type RowId = "full_disk" | "microphone" | "notifications";
 
 interface RowDef {
   id: RowId;
@@ -32,22 +31,6 @@ const ROWS: RowDef[] = [
     open: () => ipc.privacyOpenSettings("full_disk"),
   },
   {
-    id: "screen",
-    icon: "🖥",
-    title: "Screen recording",
-    why: "Agents take screenshots, and you can share your screen with your team.",
-    ask: "Grant…",
-    open: () => ipc.deskRequestPermission("screen"),
-  },
-  {
-    id: "input",
-    icon: "⌨",
-    title: "Control this computer",
-    why: "Agents click and type in apps, and a teammate you approve can take control.",
-    ask: "Grant…",
-    open: () => ipc.deskRequestPermission("input"),
-  },
-  {
     id: "microphone",
     icon: "🎙",
     title: "Microphone",
@@ -65,18 +48,10 @@ const ROWS: RowDef[] = [
   },
 ];
 
-/** The OS's answer for every row it can answer. Each source fails apart: one
- *  missing command must not blank the others. */
+/** The OS's answer for every row it can answer. */
 async function readGrants(): Promise<Partial<Record<RowId, Grant>>> {
-  const [desk, privacy] = await Promise.all([
-    ipc.deskPermissions().catch(() => null),
-    ipc.privacyStatus().catch(() => null),
-  ]);
+  const privacy = await ipc.privacyStatus().catch(() => null);
   const out: Partial<Record<RowId, Grant>> = {};
-  if (desk) {
-    out.screen = desk.screen ? "granted" : "denied";
-    out.input = desk.input ? "granted" : "denied";
-  }
   if (privacy) {
     out.full_disk = privacy.full_disk;
     out.microphone = privacy.microphone;
@@ -191,7 +166,7 @@ export function OnboardingPermissions() {
                   <small>
                     {row.why}
                     {asked.has(row.id) && grant !== "granted" && row.id !== "notifications" && (
-                      <em> Allowed it? Restart Canopy.</em>
+                      <em> Allowed it? Restart ztide.</em>
                     )}
                   </small>
                 </span>

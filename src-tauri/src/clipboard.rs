@@ -7,8 +7,8 @@
 //! polled. Every read here therefore happens in Rust, which is also what SPEC
 //! asks for ("Rust core owns all native processes; WebView is pure UI").
 //!
-//! **Nothing here needs a permission Canopy doesn't already have.**
-//! `entitlements.plist` says Canopy is deliberately not sandboxed, so
+//! **Nothing here needs a permission ztide doesn't already have.**
+//! `entitlements.plist` says ztide is deliberately not sandboxed, so
 //! `NSPasteboard` needs no entitlement and no `Info.plist` usage string, and a
 //! command this crate defines itself needs no `capabilities/default.json` entry
 //! (none of the ~100 commands in `lib.rs` are listed there). There is no
@@ -61,7 +61,7 @@
 //! mismatch drops and rebuilds, because everything in it is derived from files
 //! that still exist. A clip has no source to re-read: it is the only
 //! authoritative, unrecoverable thing in `~/.canopy`. So it lives in its own
-//! file, and `open_db` *refuses* a database written by a newer Canopy rather
+//! file, and `open_db` *refuses* a database written by a newer ztide rather
 //! than dropping it.
 
 use rusqlite::Connection;
@@ -294,7 +294,7 @@ mod pb {
     }
 
     /// macOS 15+. Guarded by `respondsToSelector` rather than a version check:
-    /// Canopy's minimum is 10.15, and an unrecognised selector is a crash, not
+    /// ztide's minimum is 10.15, and an unrecognised selector is a crash, not
     /// a None.
     pub fn access_behavior() -> Option<String> {
         with_pasteboard("accessBehavior", |pb| {
@@ -339,7 +339,7 @@ mod pb {
 }
 
 /// Everywhere else. Windows and Linux have clipboards, but neither has been
-/// verified against a running Canopy, and a watcher that half-works is worse
+/// verified against a running ztide, and a watcher that half-works is worse
 /// than one that says it isn't here.
 #[cfg(not(target_os = "macos"))]
 mod pb {
@@ -599,10 +599,10 @@ fn next_seq(conn: &Connection) -> i64 {
 
 /// Open the store, and take the version seriously.
 ///
-/// This is the one place Canopy's two SQLite stores differ on purpose. `spot.rs`
+/// This is the one place ztide's two SQLite stores differ on purpose. `spot.rs`
 /// drops and rebuilds on a version mismatch because every row in it is derived.
 /// Nothing here is: a clip's only copy is the row. So a database written by a
-/// *newer* Canopy is an error the user is told about, never something this
+/// *newer* ztide is an error the user is told about, never something this
 /// version deletes on its way past.
 fn open_db(persist: bool) -> Result<Connection, String> {
     let conn = if persist {
@@ -621,7 +621,7 @@ fn open_db(persist: bool) -> Result<Connection, String> {
         .unwrap_or(0);
     if version > SCHEMA_VERSION {
         return Err(format!(
-            "clipboard history was written by a newer Canopy (schema {version}); \
+            "clipboard history was written by a newer ztide (schema {version}); \
              this version won't touch it"
         ));
     }
@@ -1246,7 +1246,7 @@ pub fn clipboard_write_text(app: AppHandle, text: String) -> Result<(), String> 
     }
 }
 
-/// Read plain text for an explicit Paste from a Canopy menu. A menu click is
+/// Read plain text for an explicit Paste from a ztide menu. A menu click is
 /// not a native paste, so WKWebView's `navigator.clipboard.readText` would
 /// raise its own "Paste" confirmation bubble; reading here keeps it one click.
 /// Never recorded in clipboard history.

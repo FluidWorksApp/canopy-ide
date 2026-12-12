@@ -1,6 +1,6 @@
 // The scratchpad: thoughts captured before they are work.
 //
-// The gap this fills is narrow and specific. Canopy could already *dispatch* an
+// The gap this fills is narrow and specific. ztide could already *dispatch* an
 // idea — ⌘K composes a sentence and runs it as a one-shot agent task, or sends
 // it off as research — but it could not *park* one. A thought you are not ready
 // to act on had nowhere to go, so it went into a comment, a terminal scrollback,
@@ -27,7 +27,7 @@
 //      and then the list rots instead.
 //
 // Everything on disk is plain JSON, markdown and the attachment bytes as they
-// arrived: readable without Canopy, greppable, recoverable by hand. `meta.json`
+// arrived: readable without ztide, greppable, recoverable by hand. `meta.json`
 // is the source of truth; the SpotSearch index over it (spot.rs, kind = "note")
 // is derived and rebuildable, and nothing here reads from it.
 
@@ -308,7 +308,7 @@ pub struct Reminder {
     /// which is the entire point of having asked to be reminded.
     #[serde(default)]
     pub fired_at: Option<i64>,
-    /// The OS holds this one — it fires with Canopy closed. False means the
+    /// The OS holds this one — it fires with ztide closed. False means the
     /// in-app tick is the only alarm, and the UI says so.
     #[serde(default)]
     pub system: bool,
@@ -319,7 +319,7 @@ pub struct HistoryEntry {
     pub at: i64,
     pub from: String,
     pub to: String,
-    /// Who moved it — "you" from the panel, "Canopy" for a move the app made on
+    /// Who moved it — "you" from the panel, "ztide" for a move the app made on
     /// its own (a merged PR), an agent's name otherwise.
     #[serde(default)]
     pub by: String,
@@ -2016,7 +2016,7 @@ mod tests {
         store
             .create_impl(
                 project.into(),
-                Some("Canopy".into()),
+                Some("ztide".into()),
                 Some(vec!["/tmp/canopy".into()]),
                 title.into(),
                 None,
@@ -2100,7 +2100,7 @@ mod tests {
                 p.into(),
                 note.id.clone(),
                 "done".into(),
-                Some("Canopy".into()),
+                Some("ztide".into()),
                 Some("the linked pull request merged".into()),
             )
             .unwrap();
@@ -2121,7 +2121,7 @@ mod tests {
             vec![
                 ("ideation", "ready", "you"),
                 ("ready", "doing", "you"),
-                ("doing", "done", "Canopy"),
+                ("doing", "done", "ztide"),
             ]
         );
     }
@@ -2625,7 +2625,7 @@ mod tests {
         let roots = vec!["/repo".to_string()];
         let project = Project {
             id: "p1",
-            name: "Canopy",
+            name: "ztide",
             roots: &roots,
         };
         let open = |_: &Path| -> Result<PathBuf, String> { Err("outside".into()) };

@@ -4,7 +4,7 @@
 // The gap it closes: `contractFor` in `vibeBuilderSession.ts` always requires a
 // `check` observation, but target inference only ever synthesises a Dev/Start
 // command, and ProjectView derives the check by name-matching the component's
-// *configured* commands. A project Canopy set up from nothing configures none,
+// *configured* commands. A project ztide set up from nothing configures none,
 // so the check observation is `unknown` on every turn, the turn is permanently
 // `incomplete`, and `verified` is structurally unreachable — for precisely the
 // users who did the least setup.

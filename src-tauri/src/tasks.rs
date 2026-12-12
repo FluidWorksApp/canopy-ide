@@ -1450,7 +1450,7 @@ fn open_db(path: &Path) -> Result<Connection, String> {
             .map_err(|e| e.to_string())?;
         if version > SCHEMA_VERSION {
             return Err(format!(
-                "task history was written by a newer Canopy (schema {version}); this version won't touch it"
+                "task history was written by a newer ztide (schema {version}); this version won't touch it"
             ));
         }
     }
@@ -1460,7 +1460,7 @@ fn open_db(path: &Path) -> Result<Connection, String> {
         .map_err(|e| e.to_string())?;
     if version > SCHEMA_VERSION {
         return Err(format!(
-            "task history was written by a newer Canopy (schema {version}); this version won't touch it"
+            "task history was written by a newer ztide (schema {version}); this version won't touch it"
         ));
     }
     restrict(path);
@@ -2722,7 +2722,7 @@ mod tests {
         }
         let store = TaskStore::at(root.clone());
         let error = store.list("p1", 1).unwrap_err();
-        assert!(error.contains("newer Canopy"));
+        assert!(error.contains("newer ztide"));
         let conn = Connection::open(path).unwrap();
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))

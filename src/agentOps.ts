@@ -2,9 +2,9 @@
 // canopy_references, canopy_definition, canopy_tickets, canopy_reviews).
 //
 // Each one exists because the agent's own tools genuinely cannot get there:
-// the language server Canopy keeps warm per workspace answers a type-aware
+// the language server ztide keeps warm per workspace answers a type-aware
 // question in milliseconds where `tsc --noEmit` recompiles the world, and the
-// trackers hold a key (Linear) that lives in Canopy's settings and nowhere a
+// trackers hold a key (Linear) that lives in ztide's settings and nowhere a
 // CLI can reach.
 //
 // Pure functions over ipc/monaco: App owns the routing and the answering, this
@@ -29,9 +29,6 @@ import { positionOf, type LspPosition } from "./lspPosition";
 import { TRACKERS } from "./trackers";
 import { readBoundedFile } from "./boundedFileRead";
 import { sizeLimitFor } from "./fileOpen";
-import type { MeshJobs } from "./meshJobs";
-import { buildScope } from "./jobScope";
-import type { AgentChat } from "./teamMessaging/agentChat";
 import { rendererIoBudget } from "./ioBudget";
 import {
   leaseEditorModel,
@@ -82,7 +79,7 @@ const rootFor = (path: string, roots: string[]): string | null =>
  *  Code's getDiagnostics baseline warms a file (claudeIdeBridge.ts). */
 export async function prime(path: string, roots: string[]): Promise<{ root: string; text: string }> {
   const root = rootFor(path, roots);
-  if (!root) throw new Error(`${path} isn't inside any open Canopy project`);
+  if (!root) throw new Error(`${path} isn't inside any open ztide project`);
   const existing = monaco.editor.getModel(monaco.Uri.file(path));
   const text =
     existing?.getValue() ??
@@ -123,7 +120,7 @@ export async function diagnostics(
   budgetMs?: number | null,
 ) {
   if (!path) {
-    // No file named: report on everything Canopy currently has open. Honest
+    // No file named: report on everything ztide currently has open. Honest
     // about its own scope — this is not a project-wide typecheck.
     const models = monaco.editor.getModels();
     const files = models
@@ -134,7 +131,7 @@ export async function diagnostics(
       files,
       note: files.length
         ? undefined
-        : "No problems in the files Canopy has open. Name a path to have it checked.",
+        : "No problems in the files ztide has open. Name a path to have it checked.",
     };
   }
   const { root } = await prime(path, roots);
@@ -309,7 +306,7 @@ async function symbols(op: ipc.AgentUiOp, roots: string[]) {
       count: 0,
       symbols: [],
       note:
-        "No language server is running for this project yet — Canopy starts one when a file " +
+        "No language server is running for this project yet — ztide starts one when a file " +
         "of that language is opened. Call canopy_diagnostics on a file first, then ask again.",
     };
   }
@@ -323,7 +320,7 @@ async function symbols(op: ipc.AgentUiOp, roots: string[]) {
 }
 
 /** Every connected tracker's issues, merged. GitHub an agent could reach with
- *  `gh`; Linear it could not — that key lives in Canopy's settings. */
+ *  `gh`; Linear it could not — that key lives in ztide's settings. */
 async function tickets(repos: string[]) {
   const out: { source: string; ticket: ipc.TicketInfo }[] = [];
   const errors: string[] = [];
@@ -361,26 +358,12 @@ async function tickets(repos: string[]) {
   };
 }
 
-/** What's waiting on a review: teammates' requests that arrived over the relay
- *  (which exist nowhere but this app) and the repos' open PRs.
+/** What's waiting on a review: the repos' open PRs.
  *
  *  `repos` is the calling session's project for a coding agent, and the
  *  workspace's — optionally narrowed by name — for the companion, which is in
  *  no project and would otherwise be asking about an empty set. */
-async function reviews(repos: string[], inbox: ipc.RelayCommandMsg[]) {
-  const relay = inbox
-    .filter((i) => i.kind === "review")
-    .map((i) => {
-      const p = i.payload as { title?: string; branch?: string; insertions?: number; deletions?: number };
-      return {
-        from: i.from_name,
-        title: p.title ?? "",
-        branch: p.branch ?? "",
-        insertions: p.insertions ?? 0,
-        deletions: p.deletions ?? 0,
-        note: "Open it in Canopy's Team panel to read the diff.",
-      };
-    });
+async function reviews(repos: string[]) {
   // In parallel, because this now covers the whole workspace when the caller
   // is in no project: one `gh` call per repo, one after another, is the
   // difference between an answer and a timeout.
@@ -405,7 +388,7 @@ async function reviews(repos: string[], inbox: ipc.RelayCommandMsg[]) {
       }),
     )
   ).flat();
-  return { relayRequests: relay, pullRequests: prs };
+  return { pullRequests: prs };
 }
 
 /** One project as the companion sees it. Assembled by App, which is the only
@@ -416,7 +399,7 @@ export interface WorkspaceProject {
   roots: string[];
   open: boolean;
   hibernated: boolean;
-  /** Each component with the run commands Canopy has configured for it.
+  /** Each component with the run commands ztide has configured for it.
    *
    *  Carried because without it the companion cannot start anything:
    *  `canopy_start_server` takes a `dir` and the *name* of a configured
@@ -430,10 +413,6 @@ export interface WorkspaceProject {
 export interface UiOpContext {
   roots: string[];
   repos: string[];
-  /** Run, sync or copy between the user's machines for the repository the
-   *  caller is in (`cwd`), or run one of its workflows (machines/ops.ts). */
-  machine?: (kind: string, args: Record<string, unknown>, cwd: string) => Promise<unknown>;
-  inbox: ipc.RelayCommandMsg[];
   /** Put the question in front of the user and resolve with their answer. */
   ask: (question: string, options: string[]) => Promise<string>;
   /** Every project the user has — the companion's reach. Absent for an
@@ -450,14 +429,14 @@ export interface UiOpContext {
   }) => Promise<{ accepted: boolean; note?: string }>;
   /** Bring a project to the front, opening or waking it if need be. */
   openProject?: (name: string, why?: string | null) => Promise<string>;
-  /** Search Canopy's own cross-project index. */
+  /** Search ztide's own cross-project index. */
   search?: (query: string, limit: number) => Promise<unknown>;
   /** What every coding session in every project is doing. */
   agents?: (project?: string | null) => Promise<unknown>;
   /** Branch/ahead/behind/dirty per repo, across the workspace. */
   workspaceGit?: (project?: string | null) => Promise<unknown>;
   /** Set a coding agent going on a brief, in a component the caller names.
-   *  Resolves once Canopy has actually tried — a handoff whose outcome the
+   *  Resolves once ztide has actually tried — a handoff whose outcome the
    *  caller cannot see is not a handoff. */
   startSession?: (req: {
     project?: string | null;
@@ -466,15 +445,6 @@ export interface UiOpContext {
     label?: string | null;
     agent?: string | null;
   }) => Promise<{ started: boolean; project: string; dir: string; note: string; runId?: string }>;
-  /** Mesh jobs (meshJobs.ts): where a job can go, and submitting one. Open to
-   *  every agent, not just the companion. */
-  meshJobs?: Pick<MeshJobs, "targets" | "submit" | "message">;
-  /** Teams chat (teamMessaging/agentChat.ts): the user's teams and people,
-   *  and posting a message there. Open to every agent. */
-  teamChat?: Pick<AgentChat, "people" | "send">;
-  /** The display name of the agent in a terminal, for the line that marks a
-   *  Teams message as agent-written. */
-  agentLabel?: (ptyId: number) => Promise<string | null>;
   /** The preview tab an agent's browser ops are driving, for the vault ops:
    *  filling a credential needs to know which page is being logged in to. */
   preview: () => Promise<PreviewTarget | null>;
@@ -536,7 +506,7 @@ function checkedCompanionRepo(ctx: UiOpContext, repo: string | null | undefined)
     throw new Error("repo is required (use the path returned by canopy_workspace_prs)");
   }
   if (!companionRepos(ctx).some((r) => r.repo === repo)) {
-    throw new Error(`${repo} is not a repo in this Canopy workspace`);
+    throw new Error(`${repo} is not a repo in this ztide workspace`);
   }
   return repo;
 }
@@ -624,21 +594,13 @@ export type CompanionOps = Required<
 function needCompanion<T>(handler: T | undefined, tool: string): T {
   if (!handler) {
     throw new Error(
-      `${tool} is only available to Canopy's companion, and this session is not it`,
+      `${tool} is only available to ztide's companion, and this session is not it`,
     );
   }
   return handler;
 }
 
-function needTeamChat(ctx: UiOpContext) {
-  if (!ctx.teamChat) throw new Error("Teams chat isn't available in this Canopy window yet — try again in a moment.");
-  return ctx.teamChat;
-}
 
-function needMeshJobs(ctx: UiOpContext) {
-  if (!ctx.meshJobs) throw new Error("Mesh jobs aren't available in this Canopy window yet — try again in a moment.");
-  return ctx.meshJobs;
-}
 
 /** Run one UI op and produce the tool's result. Throwing is how an op reports
  *  a problem the agent should read — App turns it into the error payload. */
@@ -669,7 +631,6 @@ export async function runUiOp(op: ipc.AgentUiOp, ctx: UiOpContext): Promise<unkn
         ctx.repos.length || !ctx.workspace
           ? ctx.repos
           : companionRepos(ctx, op.project, "canopy_reviews").map((r) => r.repo),
-        ctx.inbox,
       );
     case "ask":
       return { answer: await ctx.ask(op.question ?? "", op.options ?? []) };
@@ -686,7 +647,7 @@ export async function runUiOp(op: ipc.AgentUiOp, ctx: UiOpContext): Promise<unkn
       return {
         projects: needCompanion(ctx.workspace, "canopy_workspace")(),
         note:
-          "Each component lists the run commands Canopy has configured. Start one " +
+          "Each component lists the run commands ztide has configured. Start one " +
           "with canopy_start_server({ dir, command }) using the component's path and " +
           "the command's name — do not run it through the shell.",
       };
@@ -708,49 +669,6 @@ export async function runUiOp(op: ipc.AgentUiOp, ctx: UiOpContext): Promise<unkn
         prompt: op.prompt,
         label: op.label,
         agent: op.agent,
-      });
-    case "mesh_targets":
-      return needMeshJobs(ctx).targets();
-    case "mesh_submit":
-      return needMeshJobs(ctx).submit({
-        brief: op.prompt ?? "",
-        title: op.label,
-        workspace: op.project,
-        member: op.member,
-        device: op.device,
-        ptyId: op.ptyId,
-        instance: op.instance,
-        agent: op.agent,
-        requestId: op.requestId,
-        // The project the job belongs to, by repository: the ones the agent
-        // named, else its own checkout's (read by the bridge, not the agent).
-        scope: buildScope(op.senderRepo, op.repos ?? []),
-      });
-    case "mesh_message_cloud":
-      return needMeshJobs(ctx).message({
-        workspace: op.project ?? "",
-        text: op.prompt ?? "",
-        agent: op.agent,
-        ptyId: op.targetPtyId,
-        ...(op.replyTo ? { replyTo: op.replyTo } : {}),
-        origin: op.ptyId != null && op.instance ? { ptyId: op.ptyId, instance: op.instance } : null,
-        fromName: op.fromName,
-        requestId: op.requestId,
-      });
-    case "machine":
-      if (!ctx.machine) throw new Error("The machine tools aren't available in this Canopy window yet — try again in a moment.");
-      return ctx.machine(op.machineOp ?? "", op.machineArgs ?? {}, op.route);
-    case "team_people":
-      return needTeamChat(ctx).people();
-    case "team_send":
-      return needTeamChat(ctx).send({
-        to: op.member ?? "",
-        text: op.prompt ?? "",
-        team: op.label,
-        agent: op.ptyId != null ? await ctx.agentLabel?.(op.ptyId).catch(() => null) : null,
-        // The teammate's agent the message is for, and the chat message it answers.
-        toAgent: op.agent,
-        replyTo: op.replyTo,
       });
     case "pr_details":
       return prDetails(op, ctx);

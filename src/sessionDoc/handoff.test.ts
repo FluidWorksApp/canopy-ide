@@ -18,8 +18,6 @@ import {
   validateNarrative,
   writeNarrative,
 } from "./narrative";
-import { buildHandoffCard } from "./card";
-import { cardDraft, cardFreeText, cardText, parseCard, secretKinds, type Card } from "../teamMessaging/cardSchema";
 
 const doc = assembleSessionDoc({
   sessionId: "sess-1",
@@ -201,30 +199,5 @@ describe("handoff packet", () => {
     const r = await generateHandoff(doc, { cwd: "", ask: yes, append: broken as never });
     expect(r.ok && r.entry).toBeUndefined();
     expect(r.ok).toBe(true);
-  });
-});
-
-describe("handoff card", () => {
-  it("round-trips through the wire schema with its text fallback", async () => {
-    const md = "# Handoff: X\n\n## Next steps\n\n1. Do it";
-    const card = await buildHandoffCard({ title: "X", agent: "claude", sessionId: "sess-1", markdown: md, cwd: "/home/me/repo/app" });
-    expect(card).toEqual({ type: "handoff", v: 1, title: "X", agent: "claude", session: "sess-1", packet: md, dir: "app" });
-    expect(parseCard(JSON.parse(JSON.stringify(card)))).toEqual(card);
-    const draft = cardDraft(card, "Can you take this?");
-    expect(draft.text).toBe(`Can you take this?\nHandoff: X\n${md}`);
-    expect(cardText(card)).toContain("1. Do it");
-    // The credential check sees the packet.
-    expect(secretKinds(cardFreeText({ ...card, packet: `token ghp_${"a1".repeat(18)}` }))).toContain("a GitHub token");
-  });
-
-  it("refuses malformed handoff cards and clips oversized packets to fit", async () => {
-    const base: Card = { type: "handoff", v: 1, title: "X", agent: "a", session: "s", packet: "p" };
-    expect(parseCard({ ...base, session: "../etc/passwd" })).toBeUndefined();
-    expect(parseCard({ ...base, dir: "a/b" })).toBeUndefined();
-    expect(parseCard({ ...base, packet: "bad\u0007bell" })).toBeUndefined();
-    expect(parseCard({ ...base, extra: 1 })).toBeUndefined();
-    const huge = await buildHandoffCard({ title: "X", agent: "a", sessionId: "s", markdown: "line\n".repeat(10_000) });
-    expect(huge.truncated).toBe(true);
-    expect(parseCard(huge)).toEqual(huge);
   });
 });

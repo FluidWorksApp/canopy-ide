@@ -51,7 +51,6 @@ const MUST_TRUNCATE = [
   ".tab-title",
   // Panels: the narrowest columns in the app, so the first to break.
   ".component-title",
-  ".ap-body .agent-dir,\n.ap-body .agent-branch,\n.ap-body .share-branch",
   ".ticket-assignee",
   // Git — every string here comes out of a repository.
   ".ws-name",
@@ -61,7 +60,7 @@ const MUST_TRUNCATE = [
 /** Must not shrink: whatever the text does, these keep their size and stay on
  *  screen. This is the other half of the rule — text yields, controls don't. */
 const MUST_HOLD = [
-  ".resume-row > .btn,\n.resume-row > .btn-sm,\n.resume-row > .resume-forget",
+  ".resume-row > .btn,\n.resume-row > .btn-sm",
 ];
 
 describe("text containment", () => {

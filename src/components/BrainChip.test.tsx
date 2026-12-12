@@ -61,7 +61,7 @@ describe("BrainChip", () => {
     expect(rows[2]).toHaveTextContent(/Session names\s*5\s*<\$0\.01/);
     expect(rows[3]).toHaveTextContent(/All features\s*8\s*\$0\.12/);
     // And per project.
-    const byProject = within(pop).getByRole("table", { name: "Canopy's spend today by project" });
+    const byProject = within(pop).getByRole("table", { name: "ztide's spend today by project" });
     expect(within(byProject).getAllByRole("row")[1]).toHaveTextContent(/Shop\s*6\s*\$0\.11/);
   });
 

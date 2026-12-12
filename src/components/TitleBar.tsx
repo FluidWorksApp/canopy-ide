@@ -1,5 +1,3 @@
-import type {ConfirmOthers,HibernateProgressListener} from '../remoteExecution/hibernateWorkspace';
-import { WorkspaceSelector } from "../remoteExecution/WorkspaceSelector";
 import {
   memo,
   useCallback,
@@ -68,15 +66,8 @@ interface TitleBarProps {
   projects: Project[];
   openProjects: Project[];
   activeId: string | null;
-  /** "All workspaces": projects only other machines have, shown after this
-   *  machine's own. They can be looked at, not closed, pinned or edited here. */
-  visiting?: { id: string; name: string; machines: string[] }[];
-  /** Asleep here but running on another machine: not drawn frozen. */
-  liveElsewhere?: ReadonlySet<string>;
   /** Count of agent items blocked on the user for a project — drives the pill badge. */
   pendingCount: (p: Project) => number;
-  /** True while a live collaboration session is active anywhere. */
-  collabActive: boolean;
   /** Which project pill is currently being dragged (null if none). */
   tabDragId: string | null;
   /** Current translateX offset of the dragged pill, in px. */
@@ -100,10 +91,8 @@ interface TitleBarProps {
   onHibernateProject: (id: string) => void;
   /** Pin or unpin a project tab: pinned tabs stay at the front. */
   onTogglePinProject: (id: string) => void;
-  onHibernateWorkspace?: (onProgress?:HibernateProgressListener,confirmOthers?:ConfirmOthers) => Promise<void>;
   onWakeProject: (id: string) => void;
   onEditProject: (p: Project) => void;
-  onStopCollab: () => void;
   onNewProject: () => void;
   onManageProjects: () => void;
   /** Icons found in each project's folders, by project id, as data: URLs
@@ -115,7 +104,7 @@ interface TitleBarProps {
  *  ever an <img> or a built-in glyph: an SVG from a project folder must never
  *  be put into the page itself. A file that fails to decode drops back to
  *  text. */
-function ProjectTabIcon({ icon, loaded }: { icon: Project["icon"]; loaded: string | undefined }) {
+export function ProjectTabIcon({ icon, loaded }: { icon: Project["icon"]; loaded: string | undefined }) {
   const shown = tabIconFor(icon, loaded);
   const [failed, setFailed] = useState<string | null>(null);
   if (!shown) return null;
@@ -247,11 +236,8 @@ function BuildBrowserControls({ projectId }: {
 function TitleBarImpl({
   projects,
   openProjects,
-  visiting = [],
-  liveElsewhere,
   activeId,
   pendingCount,
-  collabActive,
   tabDragId,
   tabDragOffsetX,
   tabDragItemProps,
@@ -265,10 +251,8 @@ function TitleBarImpl({
   onCloseProject,
   onHibernateProject,
   onTogglePinProject,
-  onHibernateWorkspace,
   onWakeProject,
   onEditProject,
-  onStopCollab,
   onNewProject,
   onManageProjects,
   projectIcons,
@@ -315,7 +299,7 @@ function TitleBarImpl({
         {openProjects.map((p, i) => {
           const asleep = p.id in hibernated;
           // Drawn awake while another machine runs it; the menu still wakes it here.
-          const frozen = asleep && !liveElsewhere?.has(p.id);
+          const frozen = asleep;
           // Only the first nine are reachable by digit, so only they wear one.
           const hint = showHints && i < 9 ? i + 1 : null;
           return (
@@ -391,17 +375,6 @@ function TitleBarImpl({
           </div>
           );
         })}
-        {visiting.map((v) => (
-          <div
-            key={v.id}
-            className={`project-tab project-tab-visiting ${v.id === activeId ? "project-tab-active" : ""}`}
-            onClick={() => onSelectProject(v.id)}
-            title={`${v.name}\nOn ${v.machines.join(", ")}. Not on this machine.`}
-          >
-            <span>{v.name}</span>
-            <span className="project-tab-machine">{v.machines.join(" · ")}</span>
-          </div>
-        ))}
       </div>
         <Button icon className="titlebar-new-project" title="New project" aria-label="New project" onClick={onNewProject}>
           <PlusIcon size={15} />
@@ -409,24 +382,7 @@ function TitleBarImpl({
       </div>
       )}
       <div className="titlebar-context">
-      <WorkspaceSelector onHibernateWorkspace={onHibernateWorkspace} />
       </div>
-      {collabActive && !buildMode && (
-        <div
-          className="collab-live"
-          title="Live collaboration in progress — click ✕ to end every share and session"
-        >
-          <span className="collab-live-dot" />
-          Collaborating
-          <button
-            className="collab-live-stop"
-            title="Stop collaborating — end every share and live session"
-            onClick={onStopCollab}
-          >
-            ✕
-          </button>
-        </div>
-      )}
       {/* The channel's one opener. App-level rather than in a project's rail,
           because the queue is the workspace's: the whole point is to see that
           a project you are NOT looking at is waiting on you. */}

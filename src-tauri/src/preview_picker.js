@@ -1,11 +1,11 @@
-// Canopy preview picker — injected into every page the in-app browser shows,
+// ztide preview picker — injected into every page the in-app browser shows,
 // under either engine. Runs inside the page, so it can see and describe real
 // DOM, and it is the whole of what an agent's browser ops actually do.
 //
 // Two transports, one script:
 //
 //   "frame"  — the proxy engine (preview.rs). The page is an iframe inside the
-//              Canopy window, served from a loopback origin, and postMessage is
+//              ztide window, served from a loopback origin, and postMessage is
 //              the one channel that crosses the origin boundary on purpose.
 //   "native" — the webview engine (browser.rs). The page is a real child
 //              webview at its real origin, so there is no parent to talk to.
@@ -766,7 +766,7 @@
   // ---------- region select ----------
   // Drawn in the page, not in the app window, for the same reason the hover box
   // is: under the webview engine this document is a native view composited over
-  // Canopy, so an overlay in Canopy's DOM would be behind the thing it is
+  // ztide, so an overlay in ztide's DOM would be behind the thing it is
   // asking the user to point at. The backdrop swallows the drag, so the page
   // itself never sees it.
 
@@ -1035,7 +1035,7 @@
   /** A field whose contents must never leave the page.
    *
    *  The vault's promise to the user is that filling a login does not show the
-   *  agent the password ("Canopy types it into the page's own fields; you never
+   *  agent the password ("ztide types it into the page's own fields; you never
    *  see it"). A snapshot taken after a fill walks straight around that promise
    *  unless the value is masked here — the agent asked for the page, not for
    *  the secret, and a transcript keeps whatever it is handed. */

@@ -75,7 +75,7 @@ const panel = (over: Partial<React.ComponentProps<typeof AgentsPanel>> = {}) =>
   );
 
 describe("what a running agent is called", () => {
-  it("takes the stable Canopy name over the title the CLI gave its tab", () => {
+  it("takes the stable ztide name over the title the CLI gave its tab", () => {
     panel({ tabNames: new Map([[7, { oscTitle: "✳ Fix browser screenshots" }]]) });
     expect(screen.getByText("Ember")).toBeTruthy();
     expect(screen.queryByText("✳ Fix browser screenshots")).toBeNull();

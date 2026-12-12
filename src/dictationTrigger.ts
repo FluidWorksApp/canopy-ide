@@ -297,7 +297,7 @@ export class DictationTrigger {
     if (clean) this.lastTapAt = Date.now();
   }
 
-  /** Canopy lost focus. Held keys go stale the moment the window is not
+  /** ztide lost focus. Held keys go stale the moment the window is not
    *  receiving events — the keyup for whatever is down will never arrive — so
    *  a push-to-talk recording must be abandoned. A latched recording has no
    *  held key to lose and deliberately survives focus changes: this lets the

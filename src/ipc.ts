@@ -28,8 +28,6 @@ import type {
   WorkflowStepRecordInput,
 } from "./workflowRun";
 import { rendererIoBudget } from "./ioBudget";
-import { aliasOf, aliasPty, routeOf } from "./environments/ptyRoute";
-import { remoteStats } from "./environments/remoteStats";
 
 type AsyncUnlisten = () => void | Promise<void>;
 const activeTauriListeners = new Set<AsyncUnlisten>();
@@ -111,9 +109,6 @@ export interface RemoteSocketMetrics {
   rejected_total: number;
 }
 
-export const remoteSocketMetrics = () =>
-  invoke<RemoteSocketMetrics>("remote_socket_metrics");
-
 // ---------- PTY ----------
 
 /** The size a pty agreed to. It is the authority, not the webview — see ptyResize. */
@@ -127,7 +122,7 @@ export interface SpawnResult extends PtyGeometry {
   /** Rust-owned lifetime identity; independent of renderer/stream generations. */
   session_generation: number;
   pid: number | null;
-  /** Canopy-owned display name. It never replaces the PTY credential. */
+  /** ztide-owned display name. It never replaces the PTY credential. */
   name?: string;
   /** Native output-stream generation. Null for detached/headless sessions. */
   generation: number | null;
@@ -144,9 +139,6 @@ export interface ExecutionContext {
   runId?: string | null;
   attemptId?: string | null;
 }
-
-export const environmentIdentity = () =>
-  invoke<string>("environment_identity");
 
 export interface PtySummary extends PtyGeometry {
   id: number;
@@ -263,109 +255,6 @@ const browserRendererGeneration = (): number => renderer?.generation ?? 0;
  * generation, so a stale-generation filter never drops the synthetic exit. */
 export const rendererSessionGeneration = (): number => renderer?.generation ?? 0;
 
-/** The machine a terminal is started on, when it is not the primary one. */
-export interface PtyMachine {
-  id: string;
-  host: import("./host/contract").Host;
-  readOnly: boolean;
-}
-
-// Exits of terminals on other machines. The primary host's exits arrive through
-// the poller / the host listener below; these arrive from each machine's own
-// `pty:exit`, are renamed to the terminal's alias, and are handed to everyone who
-// asked for exits.
-const machineExitSubscribers = new Set<(event: PtyExit) => void>();
-const machinesListening = new Map<string, { host: PtyMachine["host"]; off: Promise<UnlistenFn> }>();
-export const stopListeningToMachine = (machineId: string) => {
-  for (const watched of [machinesListening, machinesWatchedForAgents]) {
-    const pending = watched.get(machineId);
-    watched.delete(machineId);
-    void pending?.off.then((off) => off()).catch(() => {});
-  }
-};
-// Agent hook events from a machine, for the terminals started on it from here
-// only: `canopy_pty` is renamed to the terminal's alias so attention, status and
-// lineage find the right tab. Lines from anyone else's terminals on that machine
-// (or with no terminal stamp) are dropped.
-const machineAgentEventSubscribers = new Set<(lines: string[]) => void>();
-const machinesWatchedForAgents = new Map<string, { host: PtyMachine["host"]; off: Promise<UnlistenFn> }>();
-export const renameAgentEventLines = (machineId: string, lines: string[]): string[] => {
-  const out: string[] = [];
-  for (const raw of lines) {
-    try {
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      if (typeof parsed.canopy_pty !== "number") continue;
-      const alias = aliasOf(machineId, parsed.canopy_pty);
-      if (alias === undefined) continue;
-      out.push(JSON.stringify({ ...parsed, canopy_pty: alias }));
-    } catch {
-      /* A line that is not JSON is not an agent event. */
-    }
-  }
-  return out;
-};
-function listenToMachineAgentEvents(machine: PtyMachine) {
-  const known = machinesWatchedForAgents.get(machine.id);
-  // A reconnected machine is a new host under the same id: listen to that one.
-  if (known?.host === machine.host) return;
-  void known?.off.then((off) => off()).catch(() => {});
-  machinesWatchedForAgents.set(machine.id, {
-    host: machine.host,
-    off: machine.host.listen<string[]>("agent:events", (event) => {
-      const lines = renameAgentEventLines(machine.id, event.payload);
-      if (lines.length) for (const subscriber of [...machineAgentEventSubscribers]) subscriber(lines);
-    }),
-  });
-}
-function listenToMachineExits(machine: PtyMachine) {
-  const known = machinesListening.get(machine.id);
-  if (known?.host === machine.host) return;
-  void known?.off.then((off) => off()).catch(() => {});
-  machinesListening.set(machine.id, {
-    host: machine.host,
-    off: machine.host.listen<PtyExit>("pty:exit", (event) => {
-      const alias = aliasOf(machine.id, event.payload.id);
-      if (alias === undefined) return; // someone else's terminal on that machine
-      const renamed = { ...event.payload, id: alias, session_generation: rendererSessionGeneration() };
-      for (const subscriber of [...machineExitSubscribers]) subscriber(renamed);
-    }),
-  });
-}
-
-/** Start a terminal on another machine (a shell, or `argv` with no shell) and
- *  stream it to `onData`. The result's id is the terminal's alias, so everything
- *  that takes a PTY id keeps working; the machine's own id never leaves here.
- *  The window's renderer generation is reused, never re-registered: registering
- *  on a second host would detach the first one's streams
- *  (docs/multi-host-design.md, P2 follow-up). */
-export async function ptySpawnOnMachine(
-  machine: PtyMachine,
-  opts: Parameters<typeof ptySpawn>[0] & { argv?: string[] },
-  onData: (chunk: PtyChunk) => void,
-): Promise<SpawnResult> {
-  if (machine.readOnly) throw new Error(`${machine.id} is view-only`);
-  const channel = machine.host.channel<ArrayBuffer | number[]>();
-  channel.onmessage = (data) => onData(decodePtyChunk(data));
-  // Subscribe before spawning so a command that exits at once is not missed.
-  listenToMachineExits(machine);
-  listenToMachineAgentEvents(machine);
-  const result = await machine.host.invoke<SpawnResult>(opts.argv?.length ? "pty_spawn_attached_argv" : "pty_spawn", {
-    ...withMember(opts),
-    rendererGeneration: rendererGeneration(),
-    onData: channel,
-  });
-  return { ...result, id: aliasPty(machine.id, result.id, machine.host, machine.readOnly) };
-}
-
-/** Take over a terminal that is already running on another machine (one this
- *  window started before it slept): listen for its exit and agent events and
- *  give it an alias, exactly as a fresh spawn would. Nothing is started. */
-export function adoptMachineTerminal(machine: PtyMachine, realId: number): number {
-  listenToMachineExits(machine);
-  listenToMachineAgentEvents(machine);
-  return aliasPty(machine.id, realId, machine.host, machine.readOnly);
-}
-
 /** Every terminal says which signed-in team member started it
  *  (`CANOPY_MEMBER`), so a gate that exempts a layer's owner (lensGates.ts)
  *  can tell the owner's own agents from everyone else's. Nothing is added
@@ -407,7 +296,7 @@ export async function ptySpawn(
   // number[] below Tauri's internal direct-execute threshold — handle both.
   channel.onmessage = (data) => onData(decodePtyChunk(data));
   return invoke("pty_spawn", {
-    ...withMember(opts),
+    ...opts,
     rendererGeneration: rendererGeneration(),
     onData: channel,
   });
@@ -421,13 +310,8 @@ export async function ptySpawn(
 // sites, where one missed `void` becomes an unhandled rejection in the log.
 // ptyResize is not in this set: it resolves with data its caller uses.
 const gone = (p: Promise<void>) => p.catch(() => {});
-/** A PTY command for terminal `id`: on the primary host as always, or, when `id`
- *  is the alias of a terminal on another machine, on that machine's host with
- *  the id it knows (environments/ptyRoute.ts). */
-const ptyCall = <T>(id: number, command: string, args: Record<string, unknown> = {}): Promise<T> => {
-  const route = routeOf(id);
-  return route ? route.host.invoke<T>(command, { ...args, id: route.id }) : invoke<T>(command, { ...args, id });
-};
+const ptyCall = <T>(id: number, command: string, args: Record<string, unknown> = {}): Promise<T> =>
+  invoke<T>(command, { ...args, id });
 /** xterm legacy mouse reports are byte strings, not UTF-8 text. */
 export const ptyWriteBinary = (id: number, data: string) =>
   gone(ptyCall<void>(id, "pty_write_binary", { data }));
@@ -458,7 +342,7 @@ export const cliSetNativeUpdateEnv = (env: [string, string][]) =>
 /** Spawn a detached PTY from an argv array, with no shell anywhere in the path.
  *  `argv[0]` is the program; every later element stays exactly one argument,
  *  whatever characters it contains. Used by the managed abstractions, whose
- *  plans are built from names and versions Canopy did not author.
+ *  plans are built from names and versions ztide did not author.
  *
  *  Contrast `ptySpawnDetached` below, which hands its command to the user's
  *  shell. Never reach for that one to run a planned argv. */
@@ -494,7 +378,7 @@ export async function ptySpawnAttachedArgv(
   const channel = createChannel<ArrayBuffer | number[]>();
   channel.onmessage = (data) => onData(decodePtyChunk(data));
   return invoke<SpawnResult>("pty_spawn_attached_argv", {
-    ...withMember(opts),
+    ...opts,
     rendererGeneration: rendererGeneration(),
     onData: channel,
   });
@@ -579,7 +463,7 @@ export interface PtyExit {
   id: number;
   session_generation: number;
   exit_code: number | null;
-  /** True when Canopy requested shutdown; false for a process that died itself. */
+  /** True when ztide requested shutdown; false for a process that died itself. */
   requested: boolean;
   /** Present only on events synthesized in the renderer when the spawn itself
    *  was refused (no process ever existed); the Rust event never carries it. */
@@ -602,7 +486,7 @@ let ptySpawnSequence = 0;
 const ptyExitHistory: Array<{ sequence: number; event: PtyExit }> = [];
 const ptySpawnHistory: Array<{ sequence: number; event: PtySpawned }> = [];
 const PTY_EXIT_HISTORY_LIMIT = 512;
-const PTY_EVENT_POLL_MS = 250;
+const PTY_EVENT_POLL_MS = 500;
 
 interface PtyEventBatch {
   exit_cursor: number;
@@ -657,10 +541,8 @@ const stopPtyEventPollingIfIdle = () => {
 
 export const onPtyExit = async (cb: (e: PtyExit) => void): Promise<UnlistenFn> => {
   // Terminals on other machines report through their own host (see above).
-  machineExitSubscribers.add(cb);
   const off = await onPrimaryPtyExit(cb);
   return () => {
-    machineExitSubscribers.delete(cb);
     off();
   };
 };
@@ -1020,12 +902,6 @@ export interface AgentUiOp {
 }
 export const onAgentUi = (cb: (op: AgentUiOp) => void): Promise<UnlistenFn> =>
   listen<AgentUiOp>("agent:ui", (event) => cb(event.payload));
-/** Tell the bridge this page is listening for `agent:ui`: machine ops that
- *  arrived while it was loading are handed to it now, and the bridge knows a
- *  later reload drops what this page took on (context.rs `MachineOps`). */
-export const contextUiListening = () =>
-  invoke<void>("context_ui_listening").catch((err) => console.warn("context_ui_listening failed", err));
-
 /** Claude Code's IDE protocol (claude_ide.rs): what a Claude agent tab's CLI
  *  needs from the window — a diff answered, diagnostics read off Monaco, its
  *  connection coming and going. One event, discriminated by `kind`. */
@@ -1059,38 +935,6 @@ export const claudeIdeAtMention = (opts: {
   prefer?: number;
 }) => invoke<number>("claude_ide_at_mention", opts);
 
-/** Report one step of a mesh job to the terminal that submitted it: kept on
- *  the mesh under ref {kind: "job"} and announced in that terminal. Resolves
- *  with the mesh message id. */
-export const meshJobUpdate = (ptyId: number, instance: string, jobId: string, text: string) =>
-  invoke<string>("context_mesh_job_update", { ptyId, instance, jobId, text });
-
-/** A cloud workspace agent's answer, typed into the terminal that messaged it
- *  and kept on the mesh tagged ref {kind: "relay", id: messageId}. */
-export const meshRelayReply = (ptyId: number, instance: string, messageId: string, text: string) =>
-  invoke<string>("context_mesh_job_update", { ptyId, instance, jobId: messageId, text, refKind: "relay" });
-
-/** One team's people, with emails, from the account directory. */
-export const teamMembers = (teamId: string) =>
-  invoke<{ members?: { id: string; name: string; email?: string; role?: string }[] }>(
-    "canopy_account_request",
-    { route: "/api/teams", body: { action: "detail", teamId } },
-  ).then((detail) => detail.members ?? null);
-
-/** Hand an agent something from Teams chat ("Send to agent" on a message):
- *  kept on the mesh as a message from the user under ref {kind: "team-chat",
- *  id: the chat message's id}, so every forward of one message lists
- *  together, and announced in that agent's terminal. The same door as a mesh
- *  job step, so it reaches agents in a cloud workspace too. Resolves with the
- *  mesh message id. */
-export const forwardToAgent = (ptyId: number, instance: string, messageId: string, text: string) =>
-  invoke<string>("context_mesh_job_update", { ptyId, instance, jobId: messageId, text, refKind: "team-chat" });
-/** A teammate's Teams message written for this agent, typed in once it is
- *  idle (teamMessaging/agentInbox.ts). Its notice carries the message id the
- *  agent answers with. */
-export const deliverTeamAgentMessage = (ptyId: number, instance: string, messageId: string, text: string) =>
-  invoke<string>("context_mesh_job_update", { ptyId, instance, jobId: messageId, text, refKind: "team-agent" });
-
 /** The workspace telling an agent what another agent just changed
  *  (src/awareness): kept on the mesh under ref {kind: "awareness", id} and
  *  typed into that terminal like any mesh message. */
@@ -1115,7 +959,7 @@ export const gitChurn = (repo: string, days?: number) =>
 export const contextTools = (disabled: string[], agentsMaySpawn: boolean) =>
   invoke<void>("context_tools", { disabled, agentsMaySpawn }).catch(() => {});
 
-/** A claim Canopy turned away because it overlapped one already held. */
+/** A claim ztide turned away because it overlapped one already held. */
 export interface AgentClaimRefusal {
   owner: string;
   paths: string[];
@@ -1138,7 +982,7 @@ export interface AgentClaim {
    *  and what a release names. */
   owner_key: string;
   /** The terminal behind the claim, when there is one. Exact where the cwd in
-   *  `owner` is a guess; null for a claim taken outside a Canopy terminal. */
+   *  `owner` is a guess; null for a claim taken outside a ztide terminal. */
   pty_id: number | null;
   /** The app launch that owns `pty_id` — pty ids restart at 1 every run, so a
    *  claim from another launch must not resolve against our terminals. */
@@ -1179,7 +1023,7 @@ export interface AgentMessageDelivery {
   submitted: boolean;
 }
 
-/** A message one agent sent another, once Canopy knows whether it landed.
+/** A message one agent sent another, once ztide knows whether it landed.
  *
  *  This arrives in the target's terminal looking exactly like something the
  *  user typed, so without this the user had no way to know another agent had
@@ -1544,7 +1388,6 @@ export const workspaceAdd = (path: string) =>
   invoke<string>("workspace_add", { path });
 export const workspaceRemove = (path: string) =>
   invoke<void>("workspace_remove", { path });
-export const workspaceList = () => invoke<string[]>("workspace_list");
 export const fsReadDir = (path: string) =>
   sharedIpc(dirFlights, path, () =>
     rendererIoBudget.run(
@@ -1556,15 +1399,8 @@ export interface RemoteUploadProgress {
   id:string; destination:string; name:string; bytes:number; totalBytes:number;
   files:number; totalFiles:number; skipped:number; cancelled:boolean;
 }
-export const remoteUpload=(destination:string,kind:'files'|'folder',id:string)=>invoke<RemoteUploadProgress>('execution_remote_upload',{destination,kind,id});
-export const remoteDownload=(source:string,kind:'file'|'folder',id:string)=>invoke<RemoteUploadProgress>('execution_remote_download',{source,kind,id});
-export const onRemoteDownloadProgress=(cb:(progress:RemoteUploadProgress)=>void)=>listen<RemoteUploadProgress>('remote:download-progress',event=>cb(event.payload));
-export const remoteUploadCancel=(id:string)=>invoke<void>('execution_remote_upload_cancel',{id});
 export type MirrorCandidateCategory='secret'|'config'|'data'|'other';
 export interface MirrorCandidate{path:string;size:number;category:MirrorCandidateCategory}
-/** Ignored files of one local project component that could be copied to a remote. Names and sizes only. Runs on this Mac even in remote mode. */
-export const mirrorCandidates=(projectId:string,componentId:string)=>invokeDesktop<{relative:string;files:MirrorCandidate[]}>('execution_mirror_candidates',{projectId,componentId});
-export const onRemoteUploadProgress=(cb:(progress:RemoteUploadProgress)=>void)=>listen<RemoteUploadProgress>('remote:upload-progress',event=>cb(event.payload));
 
 export const fsWriteFile = (path: string, content: string) =>
   invoke<void>("fs_write_file", { path, content });
@@ -2236,7 +2072,7 @@ export interface NoteHistory {
 
 /** A time this note should be handed back at. One per note; setting a second
  *  replaces the first. `system` says launchd holds it — it will arrive with
- *  Canopy closed, and the app must not announce it a second time. */
+ *  ztide closed, and the app must not announce it a second time. */
 export interface NoteReminder {
   at: number;
   note: string;
@@ -2452,8 +2288,6 @@ export interface DropUploadEvent {
   files: number;
   totalFiles: number;
 }
-export const onDropUploadProgress = (cb: (event: DropUploadEvent) => void) =>
-  listen<DropUploadEvent>("remote:stage-progress", (event) => cb(event.payload));
 
 /** Persist a brief too long to type at a shell prompt (see agentSeed.ts) under
  *  `<dir>/.canopy/spot/`, and return its path for the agent to read. */
@@ -2474,8 +2308,6 @@ export const fsReveal = (path: string) => invoke<void>("fs_reveal", { path });
 /** Whether a project path can be shown in this computer's file manager: not
  *  when the project lives in a cloud workspace. */
 export const canRevealProjectPaths = () => !isWorkspaceHost();
-/** A path on this computer (a relay download), shown even from a workspace. */
-export const fsRevealDesktop = (path: string) => invokeDesktop<void>("fs_reveal", { path });
 export const fsDuplicate = (path: string) =>
   invoke<string>("fs_duplicate", { path });
 
@@ -2507,7 +2339,7 @@ export const opencodeSessionStats = (sessionId: string) =>
 
 /** One agent session's token/cost usage, summed across its turns. `cost` is
  *  set only when the CLI records its own (omp, opencode); otherwise estimate
- *  from `model`. `supported` is false for CLIs whose usage Canopy can't read
+ *  from `model`. `supported` is false for CLIs whose usage ztide can't read
  *  yet (amp/aider) — the row is returned so the CLI mix stays honest. */
 export interface AgentSessionUsage {
   session_id: string;
@@ -2526,7 +2358,7 @@ export interface AgentSessionUsage {
   updated: number;
   supported: boolean;
 }
-/** Usage for every session Canopy knows, across all supported CLIs. Drives the
+/** Usage for every session ztide knows, across all supported CLIs. Drives the
  *  Statistics panel and the status-tray grand total. */
 export const agentUsage = () => invoke<AgentSessionUsage[]>("agent_usage");
 
@@ -2657,6 +2489,9 @@ interface StoreChangeBatch {
 const storeChangeSubscribers = new Set<(change: StoreChange) => void>();
 let storeChangeCursor: number | null = null;
 let storeChangePolling = false;
+// Each round trip costs CPU even when nothing moved, so an idle window must not
+// ask ten times a second.
+const STORE_CHANGE_POLL_MS = 1000;
 let storeChangeTimer: number | undefined;
 
 const pollStoreChanges = async () => {
@@ -2676,7 +2511,7 @@ const pollStoreChanges = async () => {
   // The page can be gone by the time the request settles (a torn-down test
   // environment, or a renderer being replaced); then stop instead of throwing.
   if (storeChangePolling && typeof window !== "undefined") {
-    storeChangeTimer = window.setTimeout(() => void pollStoreChanges(), 100);
+    storeChangeTimer = window.setTimeout(() => void pollStoreChanges(), STORE_CHANGE_POLL_MS);
   }
 };
 
@@ -2947,7 +2782,7 @@ export interface AgentHint {
 }
 export interface SessionStats {
   id: number;
-  /** Canopy-owned stable display name for this PTY lifetime. */
+  /** ztide-owned stable display name for this PTY lifetime. */
   name?: string;
   title: string;
   cwd: string;
@@ -2985,13 +2820,7 @@ export interface SessionStats {
 /** The latest process reading for every live terminal, on demand — for a caller
  *  that needs one now and has no `onPtyStats` subscription. Reads the cache the
  *  monitor already fills. */
-export const ptyStats = async (): Promise<SessionStats[]> => {
-  const local = await invoke<SessionStats[]>("pty_stats");
-  // Terminals started on other machines from here, under their alias ids. With
-  // none, this is exactly the local reading.
-  const remote = await remoteStats();
-  return remote.length ? [...local, ...remote] : local;
-};
+export const ptyStats = (): Promise<SessionStats[]> => invoke<SessionStats[]>("pty_stats");
 
 /** Verify the exact path declared by a Build run on one of that PTY's local
  * listening ports. Native transport keeps browser CORS out of process health. */
@@ -3252,12 +3081,12 @@ export interface AppStats {
   cpu: number;
   mem_bytes: number;
   procs: number;
-  /** False when WebView helpers could not be attributed to Canopy (macOS
+  /** False when WebView helpers could not be attributed to ztide (macOS
    *  hosts them outside the process tree; they are matched by responsible
    *  pid). The total is then a lower bound, not whole-app usage. */
   includes_webviews: boolean;
-  /** The total, split: the Canopy process, WebView helpers (macOS WebKit XPC
-   *  services charged to Canopy), and everything Canopy spawned. Absent on
+  /** The total, split: the ztide process, WebView helpers (macOS WebKit XPC
+   *  services charged to ztide), and everything ztide spawned. Absent on
    *  remote workspaces and older cores. */
   core?: AppStatsPart;
   webviews?: AppStatsPart;
@@ -3661,10 +3490,8 @@ export const onAgentEvents = async (
   cb: (lines: string[]) => void,
 ): Promise<UnlistenFn> => {
   // Plus the events of terminals started on other machines from here.
-  machineAgentEventSubscribers.add(cb);
   const off = await listen<string[]>("agent:events", (event) => cb(event.payload));
   return () => {
-    machineAgentEventSubscribers.delete(cb);
     off();
   };
 };
@@ -3736,7 +3563,7 @@ export interface BranchHolder {
   branch: string;
   path: string;
   name: string;
-  /** A workspace Canopy made for an agent (under `.claude/worktrees`). */
+  /** A workspace ztide made for an agent (under `.claude/worktrees`). */
   agent: boolean;
   is_main: boolean;
   dirty: number;
@@ -4319,17 +4146,6 @@ export interface ShareContext {
   /** The file differs from HEAD. */
   dirty: boolean;
 }
-/** What a share card needs to know about the checkout a file lives in. */
-export const gitShareContext = (path: string) =>
-  invoke<ShareContext>("git_share_context", { path });
-/** Every saved project component's checkout (open, closed or hibernating),
- *  for placing an incoming mesh job. Desktop only: a workspace's host already
- *  answers git_share_context for every project under /workspace, so there the
- *  caller falls back to that. */
-export const gitProjectCheckouts = () =>
-  isRemoteHost()
-    ? Promise.reject(new Error("git_project_checkouts is desktop only"))
-    : invoke<{ dir: string; root: string; rel: string; origin: string; main: boolean }[]>("git_project_checkouts");
 /** A repo-relative file's real path, refused when it does not exist or when
  *  any symlink on the way leads out of `repo`. Use before opening a file a
  *  link or a teammate's card named. */
@@ -4668,7 +4484,7 @@ export interface SessionDigest {
    *  against the same config dir. Absent means default. */
   profile?: string;
   /** The terminal that owns this session — our PTY id, inherited through the
-   *  spawn env, as a string. Present only for sessions started under a Canopy
+   *  spawn env, as a string. Present only for sessions started under a ztide
    *  terminal. This is the deterministic session -> surface binding: matching
    *  on titles or newest-file-by-mtime guesses, and a wrong guess attaches to
    *  someone else's conversation. */
@@ -4710,7 +4526,7 @@ export const setContextScopes = (
   scopes: { name: string; roots: string[]; enabled: boolean }[],
 ) => invoke<void>("set_context_scopes", { scopes });
 
-/** Every agent conversation this machine has a record of: Canopy's own hook
+/** Every agent conversation this machine has a record of: ztide's own hook
  *  records, plus each CLI's own on-disk store. `roots` are the open project's
  *  directories — the stores that file themselves by project (gemini, aider)
  *  can only be found through them. */
@@ -4732,7 +4548,7 @@ export interface TranscriptLine {
 
 /** The end of one conversation's transcript, oldest first: at most
  *  `maxBytes` read from the file's end. Empty when the CLI keeps no transcript
- *  Canopy can read. `roots` find the per-project stores. */
+ *  ztide can read. `roots` find the per-project stores. */
 export const sessionTranscriptTail = (args: {
   sessionId: string;
   agent: string;
@@ -4783,254 +4599,7 @@ export const sessionActivity = (args: { sessionId: string; agent: string; roots:
     profile: args.profile ?? null,
   });
 
-/** Compact a session headlessly inside a cloud workspace, where it lives
- *  (packages/remote-host/session-compact.mjs). Served by the workspace host
- *  only: on this computer contextCompaction.ts runs the CLI itself. */
-export const sessionCompact = (args: {
-  agent: string;
-  sessionId: string;
-  cwd: string;
-  instructions: string;
-  profile?: string | null;
-}) =>
-  invoke<{
-    ok: boolean;
-    preTokens?: number | null;
-    postTokens?: number | null;
-    message?: string;
-    contextWindows?: Record<string, number>;
-  }>("session_compact", { ...args, profile: args.profile ?? null });
-
-// ---------- team relay ----------
-
-export interface RelayMember {
-  id: string;
-  name: string;
-  joined_ms: number;
-  is_host: boolean;
-  /** Ed25519 identity public key (hex) proven on the direct link. */
-  key: string | null;
-  /** Trust-on-first-use verdict from our perspective:
-   *  "self" us | "new" first sight | "known" pinned & matches |
-   *  "changed" pinned but key differs (warn!) | "relayed" host-asserted. */
-  trust: "self" | "new" | "known" | "changed" | "relayed" | "";
-}
-
-/** Who we are on the relay right now. role "off" = not hosting, not joined. */
-export interface RelayStatus {
-  role: "off" | "host" | "client";
-  code: string | null;
-  port: number | null;
-  /** Host only: LAN addresses teammates can reach us on. */
-  ips: string[];
-  /** Client only: the host address we joined. */
-  addr: string | null;
-  self_id: string | null;
-  name: string | null;
-  /** Host only: "local" (LAN) or "public" (internet-reachable). */
-  visibility: "local" | "public" | null;
-  /** Host only, public mode: the internet-facing address teammates dial. */
-  public_ip: string | null;
-  members: RelayMember[];
-}
-
-export interface RelayChatMsg {
-  id: string;
-  /** Set on entries synthesised from a completed file transfer, so the
-   *  conversation records what was sent/received as well as what was said. */
-  file?: { name: string; path: string | null; direction: "in" | "out" };
-  from: string;
-  from_name: string;
-  /** null = everyone; an id = a direct message. */
-  to: string | null;
-  text: string;
-  ts: number;
-}
-
-export interface RelayCommandMsg {
-  id: string;
-  from: string;
-  from_name: string;
-  to: string | null;
-  /** e.g. "open-pr" — the payload's shape belongs to the kind. */
-  kind: string;
-  payload: unknown;
-  ts: number;
-}
-
-export const relayStatus = () => invoke<RelayStatus>("relay_status");
-export const relayHostStart = (
-  name: string,
-  visibility: "local" | "public",
-  port?: number,
-) => invoke<RelayStatus>("relay_host_start", { name, visibility, port });
-export const relayHostStop = () => invoke<RelayStatus>("relay_host_stop");
-export const relayRegenerateCode = () =>
-  invoke<RelayStatus>("relay_regenerate_code");
-export const relayConnect = (addr: string, code: string, name: string) =>
-  invoke<RelayStatus>("relay_connect", { addr, code, name });
-export const relayDisconnect = () => invoke<RelayStatus>("relay_disconnect");
-
-/** Canopy Remote — the embedded control-panel server (src-tauri/src/portal.rs).
- *  Separate from the team relay: this drives your own agents from a browser. */
-export interface RemoteStatus {
-  enabled: boolean;
-  port: number;
-  /** The PIN to enter in the portal — present only while enabled. */
-  pin: string | null;
-  /** Same-network `http://<lan-ip>:<port>/remote` addresses. */
-  urls: string[];
-  /** `http://<public-ip>:<port>/remote` — needs TCP <port> port-forwarded. */
-  public_url: string | null;
-  /** Inline SVG QR of the primary LAN URL, for scan-to-connect. */
-  qr_svg: string | null;
-}
-export const remoteStatus = () => invoke<RemoteStatus>("remote_status");
-export const remoteEnable = () => invoke<RemoteStatus>("remote_enable");
-export const remoteDisable = () => invoke<RemoteStatus>("remote_disable");
-export const remoteRotatePin = () => invoke<RemoteStatus>("remote_rotate_pin");
-/** Push the current theme tokens (var name → color) so the portal matches the
- *  desktop's skin. */
-export const remoteSetTheme = (theme: Record<string, string>) =>
-  invoke<void>("remote_set_theme", { theme });
-export const remoteSetClis = (clis: import("../shared/model").RemoteCli[]) =>
-  invoke<void>("remote_set_clis", { clis });
-/** Push the companion's presence + transcript tail — the desktop frontend is
- *  the only place that has them (see remoteCompanion.ts). */
-export const remoteSetCompanion = (
-  companion: import("../shared/model").RemoteCompanion,
-) => invoke<void>("remote_set_companion", { companion });
-/** Push the ids of hibernating projects — the marker lives in this frontend's
- *  localStorage (hibernation.ts), so Rust can only be told. */
-export const remoteSetHibernated = (ids: string[]) =>
-  invoke<void>("remote_set_hibernated", { ids });
-/** Push the attention channel (see remoteAttention.ts) — questions raised in
- *  the desktop UI never touch the hook stream the portal already gets. */
-export const remoteSetAttention = (
-  items: import("../shared/model").RemoteAttentionItem[],
-) => invoke<void>("remote_set_attention", { items });
-/** A QR SVG for any URL (LAN address or the active tunnel URL). */
-export const remoteQr = (text: string) =>
-  invoke<string | null>("remote_qr", { text });
-
-/** Public-link tunnel (Cloudflare / ngrok / Tailscale). Exposes the portal to
- *  the internet so it loads from any browser without router config. */
-export interface TunnelState {
-  running: boolean;
-  provider: string | null;
-  url: string | null;
-  message: string | null;
-}
-export const tunnelStart = (provider: string, port: number, token?: string) =>
-  invoke<TunnelState>("tunnel_start", { provider, port, token });
-export const tunnelStop = () => invoke<TunnelState>("tunnel_stop");
-export const tunnelStatus = () => invoke<TunnelState>("tunnel_status");
-export const onTunnelState = (
-  cb: (s: TunnelState) => void,
-): Promise<UnlistenFn> =>
-  listen<TunnelState>("tunnel:state", (e) => cb(e.payload));
-
-/** The installed Tailscale on this desktop (tailnet.rs). Canopy only reads its
- *  status and opens its app; it never signs in or changes Tailscale. */
-export type TailscaleKind =
-  | "notInstalled"
-  | "off"
-  | "needsLogin"
-  | "needsApproval"
-  | "starting"
-  | "tooOld"
-  | "running";
-export interface TailscaleMachine {
-  name: string;
-  dnsName: string;
-  ip: string | null;
-  /** The only key Allow takes; null cannot be allowed. */
-  stableId: string | null;
-  online: boolean;
-  /** May connect in to terminals on this machine. */
-  allowed: boolean;
-}
-/** Whether this app is listening for allowed machines (tailnet_serve.rs). */
-export interface TailscaleListener {
-  state: "off" | "listening" | "portInUse" | "noInterface" | "unavailable";
-  port: number;
-}
-export interface TailscaleView {
-  kind: TailscaleKind;
-  version: string | null;
-  minVersion: string;
-  canOpenApp: boolean;
-  thisMachine: TailscaleMachine | null;
-  machines: TailscaleMachine[];
-  allowError: string | null;
-  listener?: TailscaleListener;
-}
-export const tailscaleStatus = () => invoke<TailscaleView>("tailscale_status");
-export const tailscaleAllowSet = (stableId: string, allowed: boolean) =>
-  invoke<void>("tailscale_allow_set", { stableId, allowed });
-export const tailscaleAllowedList = () => invoke<string[]>("tailscale_allowed_list");
-export const tailscaleOpenApp = () => invoke<void>("tailscale_open_app");
-
-/** Terminals on another machine in this tailnet (tailnet_client.rs on this
- *  side, tailnet_serve.rs on the other). Contract, shared by both Rust halves:
- *
- *  - `tailnet_remote_list { stableId }` -> TailnetRemoteTerminal[]. Connects to
- *    the machine (whois-pinned), checks the session version and lists its
- *    terminals. It is also what Connect does.
- *  - `tailnet_remote_open { stableId, remoteId }` -> TailnetRemoteOpened.
- *    Registers a proxy session in the local PtyManager, attached to that remote
- *    terminal. The UI then opens an ordinary terminal tab on `ptyId`.
- *  - `tailnet_remote_close { ptyId }` -> void. Detaches and drops the proxy
- *    session; never ends the process on the other machine.
- *  - `tailnet_remote_reconnect { ptyId }` -> void. Restarts a link that gave up
- *    ("lost"); progress arrives as `tailnet:remote_state`.
- *
- *  A rejection is one of TailnetRemoteError. The UI shows the same "didn't
- *  accept the connection" text for every other rejection (and for a missing
- *  command), so a refused machine learns nothing about why. */
-export type TailnetRemoteError = "tailscale_off" | "older_canopy" | "refused";
-export interface TailnetRemoteTerminal {
-  /** The terminal's id on the other machine. */
-  remoteId: number;
-  title: string;
-  cwd: string;
-  command: string | null;
-  status: "running" | "exited";
-  exitCode: number | null;
-}
-export interface TailnetRemoteOpened {
-  /** The proxy session's id in this machine's PtyManager. */
-  ptyId: number;
-  sessionGeneration: number;
-  cwd: string;
-  title: string;
-  /** Display name of the other machine, for the tab prefix. */
-  machine: string;
-}
-/** Event `tailnet:remote_state`, once per change of an open link. After
- *  "reconnecting" attempts count up from 1 (backoff 1/2/4/8/16/30 s); "lost"
- *  is sent after 5 minutes without a link; "revoked" means the other machine
- *  turned Allow off (the tab is closed by the UI); "ended" means the remote
- *  process exited. */
-export interface TailnetRemoteState {
-  ptyId: number;
-  stableId: string;
-  state: "connected" | "reconnecting" | "lost" | "revoked" | "ended";
-  attempt: number | null;
-  exitCode: number | null;
-}
-export const tailnetRemoteList = (stableId: string) =>
-  invoke<TailnetRemoteTerminal[]>("tailnet_remote_list", { stableId });
-export const tailnetRemoteOpen = (stableId: string, remoteId: number) =>
-  invoke<TailnetRemoteOpened>("tailnet_remote_open", { stableId, remoteId });
-export const tailnetRemoteClose = (ptyId: number) =>
-  invoke<void>("tailnet_remote_close", { ptyId });
-export const tailnetRemoteReconnect = (ptyId: number) =>
-  invoke<void>("tailnet_remote_reconnect", { ptyId });
-export const onTailnetRemoteState = (
-  cb: (s: TailnetRemoteState) => void,
-): Promise<UnlistenFn> =>
-  listen<TailnetRemoteState>("tailnet:remote_state", (e) => cb(e.payload));
+// ---------- CLIs and system permissions ----------
 
 /** Which of these commands are installed (login-shell PATH). */
 export const whichCheck = (commands: string[]) =>
@@ -5041,64 +4610,8 @@ export const whichCheck = (commands: string[]) =>
  *  the command line crosses this boundary. */
 export const modelCatalog = (donor: string, query: number) =>
   invoke<string | null>("model_catalog", { donor, query });
-/** Resolves with the stamped message — the sender's UI appends it; the relay
- *  never echoes a frame back to its author. */
-export const relaySendChat = (to: string | null, text: string) =>
-  invoke<RelayChatMsg>("relay_send_chat", { to, text });
-export const relaySendCommand = (
-  to: string | null,
-  kind: string,
-  payload: unknown,
-) => invoke<RelayCommandMsg>("relay_send_command", { to, kind, payload });
 
-export const onRelayState = (
-  cb: (s: RelayStatus) => void,
-): Promise<UnlistenFn> =>
-  listen<RelayStatus>("relay:state", (e) => cb(e.payload));
-export const onRelayChat = (
-  cb: (m: RelayChatMsg) => void,
-): Promise<UnlistenFn> =>
-  listen<RelayChatMsg>("relay:chat", (e) => cb(e.payload));
-export const onRelayCommand = (
-  cb: (m: RelayCommandMsg) => void,
-): Promise<UnlistenFn> =>
-  listen<RelayCommandMsg>("relay:command", (e) => cb(e.payload));
-
-/** Live collaborative editing. `doc` is an opaque id minted by the sharer; the
- *  backend never learns which file it refers to, and no path is ever sent —
- *  see docs/collab-editing.md §5. Separate from sendCommand because this runs
- *  at a frame per keystroke and must not touch the inbox or notifications. */
-export const relaySendCollab = (
-  to: string | null,
-  doc: string,
-  body: import("./collab").CollabBody,
-) => invoke<void>("relay_send_collab", { to, doc, body });
-export const onRelayCollab = (
-  cb: (m: import("./collab").CollabMsg) => void,
-): Promise<UnlistenFn> =>
-  listen<import("./collab").CollabMsg>("relay:collab", (e) => cb(e.payload));
-
-/** Remote desktop over the relay (docs/remote-desktop.md). Nothing is shared
- *  until the teammate accepts `desk:state` with state "requested" locally. */
-export const deskRequest = (to: string, mode: import("./desk").DeskMode) =>
-  invoke<string>("desk_request", { to, mode });
-export const deskRespond = (
-  session: string,
-  accept: boolean,
-  mode: import("./desk").DeskMode,
-) => invoke<void>("desk_respond", { session, accept, mode });
-export const deskSendInput = (
-  session: string,
-  event: import("./desk").InputEvent,
-) => invoke<void>("desk_send_input", { session, event });
-export interface DeskPerms {
-  screen: boolean;
-  input: boolean;
-}
-export const deskPermissions = () => invoke<DeskPerms>("desk_permissions");
-export const deskRequestPermission = (kind: "screen" | "input") =>
-  invoke<void>("desk_request_permission", { kind });
-/** A permission desk.rs does not answer. "unasked": macOS has not asked yet
+/** A system permission. "unasked": macOS has not asked yet
  *  and will on first use. "unknown": could not tell. */
 export type PrivacyGrant = "granted" | "denied" | "unasked" | "unknown";
 export interface PrivacyStatus {
@@ -5108,71 +4621,6 @@ export interface PrivacyStatus {
 export const privacyStatus = () => invoke<PrivacyStatus>("privacy_status");
 export const privacyOpenSettings = (kind: "full_disk" | "microphone" | "notifications") =>
   invoke<void>("privacy_open_settings", { kind });
-export const deskEnd = (session: string) =>
-  invoke<void>("desk_end", { session });
-export const deskStatus = () =>
-  invoke<import("./desk").DeskStatus | null>("desk_status");
-export const onRelayDesk = (
-  cb: (m: import("./desk").DeskMsg) => void,
-): Promise<UnlistenFn> =>
-  listen<import("./desk").DeskMsg>("relay:desk", (e) => cb(e.payload));
-export const onDeskState = (
-  cb: (s: import("./desk").DeskStateEvent) => void,
-): Promise<UnlistenFn> =>
-  listen<import("./desk").DeskStateEvent>("desk:state", (e) => cb(e.payload));
-
-/** A "file-offer" command's payload: where to fetch, the one-time token that
- *  gates the fetch, and the hash the received bytes must match. */
-export interface RelayFileOffer {
-  name: string;
-  size: number;
-  sha256: string;
-  addrs: string[];
-  token: string;
-}
-
-export interface RelayTransferEvent {
-  /** Correlates with the progress stream. Non-secret (never the token). */
-  id: string;
-  direction: "in" | "out";
-  name: string;
-  total: number;
-  ok: boolean;
-  /** in+ok: saved path; out+ok: receiver's name; !ok: what failed. */
-  detail: string;
-  /** The member on the other end, so a finished transfer can be filed into
-   *  that conversation instead of only flashing past as a toast. */
-  peer: string | null;
-}
-
-export interface RelayTransferProgress {
-  id: string;
-  direction: "in" | "out";
-  name: string;
-  done: number;
-  total: number;
-}
-
-/** Offer a file to a member: the bytes go peer-to-peer, only the offer rides
- *  the relay. Resolves once the offer is sent; the outcome arrives later as a
- *  relay:transfer event. */
-export const relayOfferFile = (to: string, path: string) =>
-  invoke<void>("relay_offer_file", { to, path });
-export const relayAcceptFile = (
-  offer: RelayFileOffer,
-  dest: string,
-  from?: string | null,
-) => invoke<void>("relay_accept_file", { ...offer, dest, from: from ?? null });
-export const onRelayTransfer = (
-  cb: (e: RelayTransferEvent) => void,
-): Promise<UnlistenFn> =>
-  listen<RelayTransferEvent>("relay:transfer", (e) => cb(e.payload));
-export const onRelayTransferProgress = (
-  cb: (e: RelayTransferProgress) => void,
-): Promise<UnlistenFn> =>
-  listen<RelayTransferProgress>("relay:transfer-progress", (e) =>
-    cb(e.payload),
-  );
 
 // ---------- issue trackers ----------
 
@@ -5748,12 +5196,11 @@ export const companionStatus = () =>
 
 export interface GitCloneProgress {id:string;state:string;stage:string;percent:number|null;path:string;name:string;parent:string;url:string;elapsedSeconds:number;error:string|null}
 export const onGitCloneProgress=(cb:(progress:GitCloneProgress)=>void)=>listen<GitCloneProgress>('git:clone-progress',event=>cb(event.payload));
-export const gitCloneCancel=(id:string)=>invoke('git_clone_cancel',{id});
 
 /** Make a selected conversation available to another own CLI account. */
 export const profileCarryTrust = (agent: string, cwd: string, sourceProfile: string, targetProfile: string) =>
   invoke<void>("profile_carry_trust", { agent, cwd, sourceProfile, targetProfile });
-/** Installs Canopy's hooks on every account, so each one can report a limit. */
+/** Installs ztide's hooks on every account, so each one can report a limit. */
 export const profilesEnsureIntegration = () => invoke<void>("profiles_ensure_integration");
 export const profilePrepareSession = (agent: string, sessionId: string, sourceProfile: string, targetProfile: string) => invoke<void>("profile_prepare_session", { agent, sessionId, sourceProfile, targetProfile });
 
@@ -5780,44 +5227,13 @@ export async function ptyStopAndWait(id: number): Promise<void> {
   while (Date.now() < deadline) {
     // A workspace under load can refuse a low-priority poll. The agent was
     // already told to stop, so a refused look is a reason to look again.
-    const route = routeOf(id);
-    const running = route
-      ? await route.host.invoke<{ id: number }[]>("pty_stats").catch(() => [{ id: route.id }])
-      : await ptyStats().catch(() => [{ id }]);
-    if (!running.some(session => session.id === (route ? route.id : id))) return;
+    const running = await ptyStats().catch(() => [{ id }]);
+    if (!running.some((session) => session.id === id)) return;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error("Agent has not stopped yet. Its conversation was not transferred.");
 }
 
-
-// ---------- Slack (the hub on canopyide.dev; docs/slack-hub-protocol.md) ----------
-
-export interface SlackHubStatus {
-  configured: boolean;
-  installs: { team: string; teamName: string }[];
-  linked: { team: string; teamName: string; slackUser: string }[];
-  /** The owner's workspace that answers Slack while no desktop is polling. */
-  workspaceCompanion?: SlackWorkspaceCompanion | null;
-}
-export interface SlackWorkspaceCompanion {
-  workspaceId: string;
-  name: string;
-}
-export type SlackHubItem =
-  | {
-      id: string;
-      kind: "message";
-      senderLabel: string;
-      senderRole: "me" | "teammate";
-      channelType: "im" | "channel";
-      text: string;
-      created: number;
-    }
-  | { id: string; kind: "answer"; proposalId: string; accepted: boolean; by: string };
-/** One action against the account's Slack hub, with the signed-in device's credential. */
-export const slackHub = <T>(action: string, body: Record<string, unknown> = {}) =>
-  invoke<T>("canopy_account_request", { route: "/api/slack", body: { action, ...body } });
 
 // ----------------------------------------------------------- proof receipts
 

@@ -1,4 +1,4 @@
-// A session as a readable document, assembled from what Canopy already keeps.
+// A session as a readable document, assembled from what ztide already keeps.
 //
 // Nothing here is new evidence. Every section is a join over stores that
 // existed before this file: the hook digest (first prompt, recent prompts,

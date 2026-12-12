@@ -17,7 +17,7 @@ interface WelcomeProps {
 export function Welcome({ projects, hibernated, onOpen, onNew, onDelete }: WelcomeProps) {
   return (
     <div className="welcome">
-      <h1>Canopy</h1>
+      <h1>ztide</h1>
       <p className="welcome-sub">
         Vibe-coding-first IDE — open a project, get a terminal in it, let your
         agents work, review the diffs.

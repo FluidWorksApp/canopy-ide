@@ -9,12 +9,10 @@ import {
   GitBranchIcon,
   GlobeIcon,
   IssueIcon,
-  LiveShareIcon,
   NoteIcon,
   PlugIcon,
   PullRequestIcon,
   ResearchIcon,
-  TeamIcon,
   TerminalIcon,
   TrackerIcon,
 } from "./icons";
@@ -46,11 +44,6 @@ export function tabPreviewIcon(tab: SubTab, size = 12) {
       return <AgentIcon id={tab.agent} size={size} />;
     case "agents":
       return <AgentsIcon size={size} />;
-    case "chat":
-    case "collab":
-      return <TeamIcon size={size} />;
-    case "shared-project":
-      return <LiveShareIcon size={size} />;
     case "preview":
       return <GlobeIcon size={size} />;
     case "mcp":

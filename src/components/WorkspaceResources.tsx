@@ -89,7 +89,7 @@ export function WorkspaceResourcesPanel({
                 <tr key={r.key} className={r.kind === "you" ? "bd-resource-you" : undefined}>
                   <th scope="row">
                     {r.label}
-                    {r.kind === "services" && <span className="bd-resource-muted"> · desktop, browsers, Canopy</span>}
+                    {r.kind === "services" && <span className="bd-resource-muted"> · desktop, browsers, ztide</span>}
                     {r.kind === "runtime" && (
                       <span className="bd-resource-muted">
                         {r.key === "runtime:main" ? " · its owner and anyone connected to it" : " · own workspace on this machine"}

@@ -1,6 +1,6 @@
 // A plan: the unit of work, before it is code.
 //
-// When work is dispatched to an agent through Canopy, the brain first reads the
+// When work is dispatched to an agent through ztide, the brain first reads the
 // request against the repo and writes a one-screen plan — the goal, the
 // consequential decisions the agent would otherwise guess, what it expects to
 // touch, how we will know it worked, and what it will not do. The person
@@ -242,7 +242,7 @@ export function settleWithRecommendations(decisions: PlanDecision[]): PlanDecisi
  *  prompts must not carry newlines (see microTasks.oneLine). */
 export function planBrief(plan: PlanData): string {
   const parts: string[] = [
-    `[Canopy plan ${plan.planId}${plan.gate === "approval" ? ", approved by the user" : ""}]`,
+    `[ztide plan ${plan.planId}${plan.gate === "approval" ? ", approved by the user" : ""}]`,
     `Goal: ${plan.goal}`,
   ];
   const settled = plan.decisions.filter((d) => d.answer);
@@ -270,7 +270,7 @@ export function newPlanId(): string {
 
 /** A plan id as it may appear on the wire or in a brief. */
 export const PLAN_ID = /^pl-[a-z0-9]{1,16}-[a-z0-9]{1,16}$/;
-const PLAN_MARK = /\[Canopy plan (pl-[a-z0-9]{1,16}-[a-z0-9]{1,16})/;
+const PLAN_MARK = /\[ztide plan (pl-[a-z0-9]{1,16}-[a-z0-9]{1,16})/;
 /** The plan a turn's prompt was seeded with, when the brief reached it. */
 export function planIdInPrompt(prompt: string | undefined): string | null {
   return (prompt && PLAN_MARK.exec(prompt)?.[1]) || null;

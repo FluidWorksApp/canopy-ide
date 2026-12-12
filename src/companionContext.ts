@@ -1,7 +1,7 @@
 // What the user is in front of, as the companion is told it.
 //
 // The companion runs in no project, so "this", "here" and "the file I'm on"
-// have no referent unless Canopy supplies one — and a companion that has to be
+// have no referent unless ztide supplies one — and a companion that has to be
 // asked "which file do you mean?" before every deictic question reads as one
 // that cannot see. This module is the supply line: the visible ProjectView
 // publishes what is in front of the user (module store, outside React, same
@@ -73,13 +73,13 @@ function describe(spot: CompanionSpotlight): string | null {
   return null;
 }
 
-/** The one line Canopy prepends to every message the user sends the
+/** The one line ztide prepends to every message the user sends the
  *  companion. Bracketed and self-describing, because the model has to be able
  *  to tell it from the user's own words — the brief explains it too, but the
  *  line must survive being read cold in a resumed transcript. */
 export function spotlightEnvelope(spot: CompanionSpotlight): string {
   const at = describe(spot);
-  return `[Canopy: the user is in project "${spot.project}"${
+  return `[ztide: the user is in project "${spot.project}"${
     at ? `, looking at ${at}` : ""
   }. Context from the IDE, not the user's words.]`;
 }

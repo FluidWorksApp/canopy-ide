@@ -74,7 +74,7 @@ export async function runVibeExitSelftest(cfg: SelftestConfig, deps: VibeExitSel
   let isolated = 0;
   const options = (projectId: string, checkCommand: string | null = "npm run check", checkCaveat: string | null = null): VibeBuilderSessionOptions => ({
     projectId,
-    projectName: "Canopy selftest",
+    projectName: "ztide selftest",
     componentId: `vibe-selftest-${++isolated}`,
     componentPath: cfg.projectDir,
     cliId: "claude",

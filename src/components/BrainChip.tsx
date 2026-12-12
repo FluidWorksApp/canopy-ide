@@ -1,9 +1,9 @@
 // The global brain chip: which CLI is the brain, whether it is answering, and
-// what Canopy's own features have spent on it today.
+// what ztide's own features have spent on it today.
 //
 // Sits beside the plan-usage chip because the two answer halves of one
 // question: that chip says how much of the plan is left, this one says how much
-// of it Canopy itself used and on what. Clicking while disconnected opens the
+// of it ztide itself used and on what. Clicking while disconnected opens the
 // connect flow — the one thing to do in that state — otherwise the popover with
 // spend by feature, budgets, the last error and "Check again".
 
@@ -156,7 +156,7 @@ export function BrainSpendTable() {
   );
 }
 
-/** Today's brain spend per project: which project Canopy's intelligence
+/** Today's brain spend per project: which project ztide's intelligence
  *  worked for. */
 export function BrainProjectSpend() {
   const [tick, setTick] = useState(0);
@@ -167,7 +167,7 @@ export function BrainProjectSpend() {
   }, [tick]);
   if (!rows.length) return null;
   return (
-    <table className="brain-spend" aria-label="Canopy's spend today by project">
+    <table className="brain-spend" aria-label="ztide's spend today by project">
       <thead>
         <tr>
           <th scope="col">Project</th>
@@ -274,11 +274,11 @@ function BrainChipInner() {
                 <code className="brain-connect-error">{conn.message.slice(0, 400)}</code>
               </>
             )}
-            <div className="brain-pop-section">Canopy's spend today</div>
+            <div className="brain-pop-section">ztide's spend today</div>
             <BrainSpendTable />
             <BrainProjectSpend />
             <div className="brain-pop-empty">
-              Spend is what Canopy's own features used on your plan — not your agent tabs. A
+              Spend is what ztide's own features used on your plan — not your agent tabs. A
               feature over its cap pauses until tomorrow.
             </div>
             <div className="brain-exception">

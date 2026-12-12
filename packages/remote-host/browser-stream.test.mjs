@@ -7,7 +7,6 @@ import http from 'node:http';
 import { once } from 'node:events';
 import WebSocket from 'ws';
 import { browserStreamServer, closeReason, handleBrowserStream, UNAVAILABLE_CODE } from './browser-stream.mjs';
-import { browserStream, desktopStream } from './policy.mjs';
 
 function fakeBrowser() {
   const state = { attached: [], inputs: [], acks: [], closed: 0 };
@@ -96,11 +95,4 @@ test('a close reason fits the 123 bytes a WebSocket close frame allows', () => {
     assert.ok(Buffer.byteLength(reason) <= 123, `${Buffer.byteLength(reason)} bytes`);
     assert.ok(reason.endsWith('…'));
   }
-});
-
-test('the gateway tickets only the browser stream with T3 viewer parameters', () => {
-  for (const stream of ['/browser/stream', '/browser/stream?maxWidth=2560&maxHeight=1600', '/browser/stream?maxWidth=1&quality=70&interactive=false'])
-    assert.equal(desktopStream(stream), true, stream);
-  for (const stream of ['/browser', '/browser/stream?threadId=x', '/browser/stream?maxWidth=-1', '/browser/stream?interactive=true', '/browser/stream?a?b', `/browser/stream?maxWidth=${'1'.repeat(300)}`, null])
-    assert.equal(browserStream(stream), false, String(stream));
 });

@@ -119,7 +119,7 @@ describe("the fidelity manifest matches the installers", () => {
 
   it("has no installer shipping prose we then re-parse", () => {
     // The assertion that would have caught aider. Its integration passed
-    // `--message "Aider is waiting for your input"` — a sentence Canopy wrote
+    // `--message "Aider is waiting for your input"` — a sentence ztide wrote
     // into aider's own config, which the helper then matched "waiting for"
     // against and recorded as *finished*. aider fires that command both after a
     // turn and at a y/n confirm, so an agent stopped at a confirmation prompt

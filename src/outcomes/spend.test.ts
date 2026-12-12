@@ -218,7 +218,7 @@ describe("attribution joins", () => {
     ...over,
   });
 
-  it("attributes session spend to plan, class, person and CLI, beside Canopy's brain spend", () => {
+  it("attributes session spend to plan, class, person and CLI, beside ztide's brain spend", () => {
     const a = attributeSpend(
       [
         spend({ sessionId: "s1", costUsd: 3, planId: "p1", taskClass: "ui" }),

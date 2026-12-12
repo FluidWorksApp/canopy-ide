@@ -5,19 +5,10 @@ const gatesPolicyWrite = vi.fn(async (..._a: unknown[]) => "/home/.canopy/policy
 vi.mock("./ipc", () => ({ gatesPolicyWrite: (...a: unknown[]) => gatesPolicyWrite(...a) }));
 const attention: unknown[] = [];
 vi.mock("./attention", () => ({ postAttention: (i: unknown) => (attention.push(i), "a1") }));
-const shared: unknown[] = [];
-vi.mock("./shareCards", async (orig) => ({
-  ...(await orig<typeof import("./shareCards")>()),
-  openShareDialog: (r: unknown) => shared.push(r),
-  repoRefFor: async () => ({ host: "github.com", slug: "acme/shop" }),
-}));
 
 import { fakeLedger } from "./test/fakeLedger";
-import { setTeamIdentityFetchForTests } from "./teamIdentity";
 import { claimLayer, resetLensLayersForTests, saveLayerGlobs, layerOwners, type LayerOwners } from "./lensLayers";
 import { APPROVAL_TTL_MS, approvedFiles, currentLayerGates, layerGates, layerOfGateId, type LayerApprovalData } from "./lensGates";
-import { answerFrom, applyLayerApprovalAnswer, approvalSummary, requestLayerApproval, resetLensApprovalsForTests } from "./lensApprovals";
-import { parseCard } from "./teamMessaging/cardSchema";
 import { buildPolicy, publishPolicy } from "./gates/rules";
 
 const sam = { id: "u-sam", name: "Sam", email: "sam@example.test" };
@@ -46,11 +37,8 @@ const approval = (over: Partial<LayerApprovalData> = {}): LayerApprovalData => (
 beforeEach(() => {
   fakeLedger.reset();
   resetLensLayersForTests();
-  resetLensApprovalsForTests();
   gatesPolicyWrite.mockClear();
   attention.length = 0;
-  shared.length = 0;
-  setTeamIdentityFetchForTests(async () => ({ user: alex }));
 });
 
 describe("owned layers compile into gates", () => {
@@ -144,70 +132,5 @@ describe("owned layers compile into gates", () => {
     await saveLayerGlobs("/repo", "data", ["db/"]);
     const [g] = await currentLayerGates("/repo");
     expect(g.gate).toEqual({ type: "deny-path-write", globs: ["db/"] });
-  });
-});
-
-describe("approval without a pull request", () => {
-  const hit = { layer: "data" as const, owner: "Sam", ownerId: "u-sam", files: ["/repo/prisma/schema.prisma"] };
-
-  it("records a pending request and opens the share dialog addressed to the owner with a valid card", async () => {
-    const r = await requestLayerApproval({ root: "/repo", projectName: "Shop", hit, goal: "Add a phone number to customers", attempted: ["change /repo/prisma/schema.prisma"] });
-    expect(r.ok).toBe(true);
-    const req = shared[0] as { kind: string; to: string; card: unknown };
-    expect(req.kind).toBe("share");
-    expect(req.to).toBe("u-sam");
-    const card = parseCard(req.card);
-    expect(card).toMatchObject({ type: "layer-approval", layer: "data", owner: "u-sam", files: ["prisma/schema.prisma"], repo: { slug: "acme/shop" } });
-    expect(card && card.type === "layer-approval" && card.summary).toContain("Add a phone number");
-    const rows = fakeLedger.rows.filter((x) => x.kind === "review");
-    expect(rows[0]).toMatchObject({ ref: { kind: "lens-approval" }, data: { status: "pending", ownerId: "u-sam" } });
-  });
-
-  it("refuses an owner with no account id (a claim from before accounts)", async () => {
-    const r = await requestLayerApproval({ root: "/repo", projectName: "Shop", hit: { ...hit, ownerId: null } });
-    expect(r).toMatchObject({ ok: false, message: expect.stringContaining("claim it again while signed in") });
-    expect(shared).toHaveLength(0);
-  });
-
-  it("applies the owner's answer: ledger, policy republished, person told — and ignores anyone else's", async () => {
-    const r = await requestLayerApproval({ root: "/repo", projectName: "Shop", hit });
-    const id = r.ok ? r.id : "";
-    const republish = vi.fn(async () => {});
-    expect(await applyLayerApprovalAnswer({ approval: id, outcome: "approved", by: "u-mallory" }, { republish })).toBeNull();
-    expect(republish).not.toHaveBeenCalled();
-    const next = await applyLayerApprovalAnswer({ approval: id, outcome: "approved", by: "u-sam", byName: "Sam" }, { republish, now: () => 9000 });
-    expect(next?.data).toMatchObject({ status: "approved", decidedAt: 9000, decidedBy: "Sam" });
-    expect(republish).toHaveBeenCalledWith("/repo");
-    expect(attention[0]).toMatchObject({ title: "Sam approved the Data change" });
-    // The same answer again changes nothing.
-    expect(await applyLayerApprovalAnswer({ approval: id, outcome: "approved", by: "u-sam" }, { republish })).toBeNull();
-    // An answer for a request this machine never sent is ignored.
-    expect(await applyLayerApprovalAnswer({ approval: "la-unknown1", outcome: "approved", by: "u-sam" }, { republish })).toBeNull();
-  });
-
-  it("reads an answer off a chat message", () => {
-    const message = {
-      id: "11111111-1111-4111-8111-111111111111",
-      sender: "u-sam",
-      recipient: "u-alex",
-      created: 1,
-      text: "Use the existing column instead\n⛔ Rejected the change (via Canopy)",
-      card: { type: "layer-approval-outcome", v: 1, request: "22222222-2222-4222-8222-222222222222", approval: "la-abc123", outcome: "rejected" },
-    };
-    expect(answerFrom({ message, senderName: "Sam" } as never)).toEqual({
-      approval: "la-abc123",
-      outcome: "rejected",
-      by: "u-sam",
-      byName: "Sam",
-      note: "Use the existing column instead",
-    });
-    expect(answerFrom({ message: { ...message, card: undefined } } as never)).toBeNull();
-  });
-
-  it("summarises what was asked, what was stopped and the diff so far", () => {
-    const text = approvalSummary({ hit, goal: "Add phone", attempted: ["change prisma/schema.prisma"], diff: "+phone String" });
-    expect(text).toContain("What was asked for: Add phone");
-    expect(text).toContain("- change prisma/schema.prisma");
-    expect(text).toContain("+phone String");
   });
 });

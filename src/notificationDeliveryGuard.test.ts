@@ -24,9 +24,6 @@ describe("notification pop-up delivery preference", () => {
     expect(app).toContain("enabled: notificationPopupsEnabled,");
     expect(attention).toContain("if (options.enabled && shouldReachOS(item, options.focused))");
     expect(app).toContain(
-      "notificationPopupsEnabled ? remoteAttentionSnapshot() : []",
-    );
-    expect(app).toContain(
       "const deliveredToasts = notificationPopupsEnabled ? toasts : [];",
     );
     expect(app).toContain("notices={deliveredToasts}");

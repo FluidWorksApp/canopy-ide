@@ -48,9 +48,9 @@ interface Props {
 }
 
 const BADGE: Record<ReturnType<typeof ruleState>, { label: string; cls: string; title: string }> = {
-  enforced: { label: "Enforced", cls: "gate-badge-enforced", title: "Canopy checks this before an agent's action runs and blocks it." },
+  enforced: { label: "Enforced", cls: "gate-badge-enforced", title: "ztide checks this before an agent's action runs and blocks it." },
   "needs-approval": { label: "Needs your approval", cls: "gate-badge-pending", title: "Compiled, but not enforced until you approve the gate below." },
-  "needs-compile": { label: "Not compiled", cls: "gate-badge-pending", title: "Compile it to see whether Canopy can enforce it." },
+  "needs-compile": { label: "Not compiled", cls: "gate-badge-pending", title: "Compile it to see whether ztide can enforce it." },
   suggestion: { label: "Suggestion only", cls: "gate-badge-suggestion", title: "No mechanical check can enforce this, so agents are told it as guidance." },
   guidance: { label: "Guidance", cls: "gate-badge-guidance", title: "Passed to agents as a reminder at the start of each session; not enforced." },
 };
@@ -417,7 +417,7 @@ function RuleEditor({
         cls,
       );
       if (!next) {
-        setError("That gate isn't one Canopy can enforce — check the values (no “**” globs, no lookahead in patterns).");
+        setError("That gate isn't one ztide can enforce — check the values (no “**” globs, no lookahead in patterns).");
         return;
       }
     }

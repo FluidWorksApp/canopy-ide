@@ -183,6 +183,17 @@ export const BRAND_ICONS: Record<string, (p: IconProps) => ReactElement> = {
 // mark — the Agents rail button used Claude's asterisk, which read as "Claude"
 // rather than "agents".
 
+/** Projects: a stack of layers — several workspaces, one on top. */
+export function ProjectsIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z" />
+      <path d="M3.5 12l8.5 4.5 8.5-4.5" />
+      <path d="M3.5 16l8.5 4.5 8.5-4.5" />
+    </svg>
+  );
+}
+
 /** Scratchpad: a pencil — jotting, not documentation.
  *
  *  It has to survive sitting one row above Research (a page with a magnifier)
@@ -343,7 +354,7 @@ export function DesktopIcon({ size = 14, className }: IconProps) {
   );
 }
 
-/** A cloud: a machine Canopy runs for you. */
+/** A cloud: a machine ztide runs for you. */
 export function CloudIcon({ size = 14, className }: IconProps) {
   return (
     <svg {...svgProps(size, className)}>

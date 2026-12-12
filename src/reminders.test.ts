@@ -119,7 +119,7 @@ suite("announcing", () => {
 
   it("stays quiet when the system already put a banner up", () => {
     // The double-notification guard. If this ever inverts, every reminder set
-    // while Canopy was open arrives twice.
+    // while ztide was open arrives twice.
     expect(shouldAnnounce(due({ system: true }))).toBe(false);
     expect(shouldAnnounce(due({ system: false }))).toBe(true);
   });

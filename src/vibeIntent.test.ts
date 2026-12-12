@@ -61,7 +61,7 @@ describe("installing", () => {
 });
 
 describe("linking", () => {
-  it("recognises the providers Canopy can actually reach", () => {
+  it("recognises the providers ztide can actually reach", () => {
     expect(parseVibeIntent("connect supabase")).toEqual({
       kind: "link",
       provider: "supabase",

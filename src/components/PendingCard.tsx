@@ -63,7 +63,7 @@ export function PendingCard({
   // multi-select (still one page) collects picks and submits together. A
   // multi-question form is a different beast: answering it means navigating
   // between pages, and driving that by synthesised keystrokes desyncs and the
-  // CLI records "declined". Until Canopy answers questions over the programmatic
+  // CLI records "declined". Until ztide answers questions over the programmatic
   // channel (headless `canUseTool`) rather than the TUI, a multi-page form is
   // answered in the terminal — the card points there instead of miscounting.
   const instant = (item.questions?.length ?? 0) === 1 && !item.questions?.[0]?.multiSelect;

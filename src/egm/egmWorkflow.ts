@@ -1,11 +1,11 @@
-// The Elephant-Goldfish Model as a Canopy workflow.
+// The Elephant-Goldfish Model as a ztide workflow.
 //
 // EGM (https://github.com/google/elephant-goldfish-model, Apache-2.0) is a
 // method for spec-driven development with agents: a deep-context "Elephant"
 // drafts a design spec, then fresh, read-only "Goldfish" reviewers each audit it
 // against a written standard, so no reviewer inherits the drafter's
 // assumptions. Upstream ships it as skills that spawn subagents inside one CLI
-// session. Canopy's workflow engine already runs every agent step as a fresh
+// session. ztide's workflow engine already runs every agent step as a fresh
 // one-shot session, which is the isolation a Goldfish needs — so here the
 // pipeline is a workflow definition, and the personas and standards are files
 // the project owns.
@@ -50,9 +50,9 @@ template from Google's Elephant-Goldfish Model:
 - Commit: \`${EGM_VENDOR_COMMIT}\`
 - License: Apache-2.0 (see \`LICENSE\` in this folder)
 
-Canopy wrote them here when the workflow was created so the agents read them as
+ztide wrote them here when the workflow was created so the agents read them as
 ordinary project files and your team reviews the same text. Edit them if your
-project wants a different bar; Canopy will not overwrite files that exist.
+project wants a different bar; ztide will not overwrite files that exist.
 
 | Folder | Read by |
 | --- | --- |
@@ -226,8 +226,8 @@ export const EGM_SPEC_WORKFLOW_DEFINITION: WorkflowDefinition = {
       prompt:
         `You are a Goldfish reviewer in the Elephant-Goldfish Model (EGM). You start with no history on ` +
         `purpose: judge the spec only by what it says and what the code shows, not by what anyone meant. ` +
-        `You are read-only. Canopy refuses edits outside {{run.dir}}, and you must not change project files ` +
-        `through the shell either. Canopy is your orchestrator: "report back" means writing the file this ` +
+        `You are read-only. ztide refuses edits outside {{run.dir}}, and you must not change project files ` +
+        `through the shell either. ztide is your orchestrator: "report back" means writing the file this ` +
         `step names.`,
     },
   ],

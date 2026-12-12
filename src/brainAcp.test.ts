@@ -117,7 +117,7 @@ describe("askBrain over ACP", () => {
     expect(a.spawned[0].args).toEqual(["acp", "--agent", "canopy"]);
     expect(a.sent("session/new")[0].params).toMatchObject({ cwd: "/repo" });
     const prompt = a.sent("session/prompt")[0].params as { prompt: { text: string }[] };
-    expect(prompt.prompt[0].text).toMatch(/^You are answering one question for Canopy/);
+    expect(prompt.prompt[0].text).toMatch(/^You are answering one question for ztide/);
     expect(prompt.prompt[0].text).toMatch(/hello$/);
     // Metered and reflected in the connection state, like a headless call.
     expect(brainSpend({ feature: "receipt" })).toMatchObject({ calls: 1, failures: 0 });
@@ -301,7 +301,7 @@ describe("askBrain over ACP", () => {
 
   it("reports a missing binary as no brain", async () => {
     spawnMock.mockImplementationOnce(async () => {
-      throw new Error("could not start `kiro-cli`: No such file — Canopy could not find it on this machine's PATH");
+      throw new Error("could not start `kiro-cli`: No such file — ztide could not find it on this machine's PATH");
     });
     expect(await askBrain({ feature: "plan", prompt: "x", cwd: "/r" })).toMatchObject({ ok: false, reason: "no-brain" });
   });

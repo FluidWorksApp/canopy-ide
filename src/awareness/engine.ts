@@ -16,23 +16,14 @@
 //     each and writes the note. Cached by diff hash per target, so the same
 //     change is never judged twice.
 //  3. Delivery: each relevant note is typed into that agent's terminal as a
-//     mesh message from the Canopy workspace (context_mesh_job_update, kind
+//     mesh message from the ztide workspace (context_mesh_job_update, kind
 //     "awareness" — the same store and two-write delivery canopy_message_agent
 //     uses), recorded as an `awareness` ledger entry, and posted to the
 //     person's attention feed ("Told <agent>: …").
 //  4. Hotspots (hotspots.ts): when the turn touched a hotspot another live
-//     agent also touched or claimed in the last 30 minutes, Canopy takes a
+//     agent also touched or claimed in the last 30 minutes, ztide takes a
 //     claim on it for the finishing agent through the existing claim store and
 //     warns both. Deterministic, so it works without a brain.
-//
-// Cloud workspaces: when the IDE runs against one, the same steps reach the
-// VM's agents through the workspace — digests, journals, churn and checkouts
-// from its host, claims and note delivery through its Canopy service
-// (harnessCommands.ts) — while the brain and the ledger stay on this computer.
-// Agents in OTHER cloud workspaces on the same repository (this account's or a
-// teammate's, matched by origin remote) are peers too: their files come from
-// the workspace service's roster and their notes go through the cross-
-// workspace mesh (cloudPeers.ts, meshJobs.message).
 //
 // Off switch: Settings → "Tell agents about each other's changes"
 // (`awarenessEnabled`).
@@ -42,7 +33,6 @@ import { askBrain, type BrainAnswer, type BrainRequest } from "../brainCall";
 import { appendLedger, type LedgerDraft, type LedgerEntry } from "../ledger";
 import { postAttention, type AttentionInput } from "../attention";
 import { getSettings } from "../settings";
-import { isRemoteHost } from "../host";
 import { basename } from "../paths";
 import { onAgentTurnEnd, type AgentTurnEnd } from "../agentTurns";
 import { computeOverlaps, relOverlap, toRepoRel, type FileOverlap, type Overlap, type PeerAgent } from "./overlap";
@@ -57,8 +47,7 @@ import {
   type AwarenessRisk,
   type AwarenessVerdict,
 } from "./notes";
-import { cloudRosters, rosterEntry, sendCloudNote, type CloudRoster } from "./roster";
-import { cloudPeersFor, repoKey } from "./cloudPeers";
+import { rosterEntry, } from "./roster";
 
 /** A journal edit this old no longer counts as "recently edited". */
 export const RECENT_MS = 30 * 60_000;
@@ -95,9 +84,6 @@ export type AwarenessState =
 
 export interface AwarenessDeps {
   enabled(): boolean;
-  /** The IDE runs against a cloud workspace: the brain, which runs here,
-   *  gets no workspace path to read. */
-  remote(): boolean;
   roots(): string[];
   instance(): Promise<string>;
   digests(roots: string[]): Promise<ipc.SessionDigest[]>;
@@ -116,15 +102,6 @@ export interface AwarenessDeps {
   snapshotPatch(cwd: string, range: SnapshotRange, files: string[]): Promise<string>;
   ask<T>(req: BrainRequest<T>): Promise<BrainAnswer<T>>;
   deliver(ptyId: number, instance: string, noteId: string, text: string): Promise<string>;
-  /** The repository's origin remote, for finding cloud agents on it. */
-  origin(repo: string): Promise<string | null>;
-  /** Cloud workspaces' rosters; null when no team session can ask. */
-  cloud(): Promise<CloudRoster[] | null>;
-  /** The cloud workspace this IDE runs against, if any (its agents are
-   *  already local peers). */
-  currentWorkspace(): string | null;
-  /** A note to an agent in a cloud workspace, through its service. */
-  deliverCloud(workspace: string, ptyId: number, text: string): Promise<string>;
   claim(ptyId: number, paths: string[], owner: string, note: string): Promise<string>;
   append<D>(root: string, draft: LedgerDraft<D>): Promise<LedgerEntry<D>>;
   post(input: AttentionInput): string;
@@ -133,7 +110,6 @@ export interface AwarenessDeps {
 
 const defaultDeps: AwarenessDeps = {
   enabled: () => getSettings().awarenessEnabled,
-  remote: () => isRemoteHost(),
   roots: () => [],
   instance: () => ipc.instanceId(),
   digests: (roots) => ipc.sessionDigests(roots),
@@ -144,16 +120,12 @@ const defaultDeps: AwarenessDeps = {
   claimHistory: () => ipc.contextClaimHistory(),
   checkouts: async (root) => (await ipc.gitWorktrees(root)).filter((w) => !w.bare).map((w) => w.path),
   churn: (repo) => ipc.gitChurn(repo, CHURN_DAYS),
-  references: (root, symbols) => referenceFiles(root, symbols, { canStart: !isRemoteHost() }),
+  references: (root, symbols) => referenceFiles(root, symbols, { canStart: true }),
   snapshot: (cwd, sessionId, startedAt, endedAt) => turnSnapshotRange(cwd, sessionId, startedAt, endedAt),
   snapshotFiles: (cwd, range) => filesInRange(cwd, range),
   snapshotPatch: (cwd, range, files) => patchInRange(cwd, range, files, BASH_PATCH_KEEP),
   ask: (req) => askBrain(req),
   deliver: (ptyId, instance, noteId, text) => ipc.meshAwareness(ptyId, instance, noteId, text),
-  origin: (repo) => ipc.gitRemoteUrl(repo).then((u) => u || null),
-  cloud: () => cloudRosters(),
-  currentWorkspace: () => null,
-  deliverCloud: (workspace, ptyId, text) => sendCloudNote(workspace, ptyId, text),
   claim: (ptyId, paths, owner, note) => ipc.contextHotspotClaim(ptyId, paths, owner, note),
   append: (root, draft) => appendLedger(root, draft),
   post: (input) => postAttention(input),
@@ -301,21 +273,7 @@ async function gatherPeers(turn: AgentTurnEnd, checkouts: string[]): Promise<Pee
       claims: held,
     });
   }
-  return [...peers, ...(await cloudPeers(turn))];
-}
-
-/** Agents in other cloud workspaces on this repository. Asked only when the
- *  repository has an origin remote to match them by. */
-async function cloudPeers(turn: AgentTurnEnd): Promise<PeerAgent[]> {
-  try {
-    const repo = repoKey(await deps.origin(turn.cwd));
-    if (!repo) return [];
-    const rosters = await deps.cloud();
-    return rosters ? cloudPeersFor(rosters, repo, deps.currentWorkspace()) : [];
-  } catch {
-    // No remote, no team session, a roster that didn't answer: local only.
-    return [];
-  }
+  return peers;
 }
 
 // ---------------------------------------------------------------- delivery
@@ -328,7 +286,7 @@ interface Origin {
 
 async function tell(
   origin: Origin,
-  to: { sessionId: string; ptyId: number; name: string; task: string | null; cwd: string; cloud?: PeerAgent["cloud"] },
+  to: { sessionId: string; ptyId: number; name: string; task: string | null; cwd: string },
   body: {
     kind: AwarenessData["kind"];
     note: string;
@@ -344,21 +302,19 @@ async function tell(
   const { turn } = origin;
   const instance = await deps.instance().catch(() => "");
   // The receiving agent resolves files in its own checkout.
-  const top = to.cloud ? to.cloud.root : topOf(to.cwd, origin.checkouts);
+  const top = topOf(to.cwd, origin.checkouts);
   const refs = body.files.slice(0, 6).map((f) => `${top}/${f}`);
   const text = `${body.text}${refs.length ? ` Files: ${refs.join(", ")}` : ""}`;
   let messageId: string | undefined;
   let error: string | undefined;
   try {
-    messageId = to.cloud
-      ? await deps.deliverCloud(to.cloud.workspace, to.ptyId, text)
-      : await deps.deliver(to.ptyId, instance, body.noteId.slice(0, 64), text);
+    messageId = await deps.deliver(to.ptyId, instance, body.noteId.slice(0, 64), text);
   } catch (e) {
     error = String(e instanceof Error ? e.message : e);
   }
   const data: AwarenessData = {
     kind: body.kind,
-    to: { sessionId: to.sessionId, ptyId: to.ptyId, name: to.name, task: to.task, ...(to.cloud ? { workspace: to.cloud.workspace } : {}) },
+    to: { sessionId: to.sessionId, ptyId: to.ptyId, name: to.name, task: to.task },
     from: { sessionId: turn.sessionId, ptyId: turn.ptyId, name: origin.name, cli: turn.cli },
     note: body.note,
     risk: body.risk,
@@ -373,7 +329,7 @@ async function tell(
   await deps
     .append(turn.root, {
       kind: "awareness",
-      author: body.kind === "note" ? { kind: "brain", name: "awareness" } : { kind: "workspace", name: "Canopy workspace" },
+      author: body.kind === "note" ? { kind: "brain", name: "awareness" } : { kind: "workspace", name: "ztide workspace" },
       scope: "project",
       subject: body.note,
       ref: { kind: "session", id: to.sessionId },
@@ -415,7 +371,7 @@ async function hotspotPass(origin: Origin, touched: string[], peers: PeerAgent[]
     if (turn.ptyId != null) {
       const abs = `${topOf(turn.cwd, checkouts)}/${path}`;
       try {
-        await deps.claim(turn.ptyId, [abs], `${origin.name} (${turn.cwd})`, `Canopy: ${path} is a hotspot ${names} also worked on`);
+        await deps.claim(turn.ptyId, [abs], `${origin.name} (${turn.cwd})`, `ztide: ${path} is a hotspot ${names} also worked on`);
         claimed = true;
       } catch (e) {
         refusal = String(e instanceof Error ? e.message : e);
@@ -424,7 +380,7 @@ async function hotspotPass(origin: Origin, touched: string[], peers: PeerAgent[]
     const me = { sessionId: turn.sessionId, ptyId: turn.ptyId ?? -1, name: origin.name, task: null, cwd: turn.cwd };
     const base = { kind: "hotspot" as const, risk: "conflict" as AwarenessRisk, files: [path] };
     const youNote = claimed
-      ? `${path} is a hotspot (${reason}) that ${names} also worked on in the last 30 minutes. Canopy claimed it for you so your writes don't collide; when you're done with it, call canopy_claim with action release and paths ["${topOf(turn.cwd, checkouts)}/${path}"] — that frees only this file — and tell them.`
+      ? `${path} is a hotspot (${reason}) that ${names} also worked on in the last 30 minutes. ztide claimed it for you so your writes don't collide; when you're done with it, call canopy_claim with action release and paths ["${topOf(turn.cwd, checkouts)}/${path}"] — that frees only this file — and tell them.`
       : refusal
         ? `${path} is a hotspot (${reason}) and another agent holds a claim on it: ${clip(refusal, 240)} Coordinate before editing it again.`
         : `${path} is a hotspot (${reason}) that ${names} also worked on in the last 30 minutes. Coordinate with them before editing it again.`;
@@ -476,7 +432,7 @@ async function notePass(
       json: true,
       // The brain runs on this computer; a workspace path means nothing here,
       // and the prompt carries the diff.
-      cwd: deps.remote() ? "" : turn.cwd,
+      cwd: turn.cwd,
       prompt: buildNotePrompt({
         from: { name: origin.name, cli: turn.cli },
         prompt: turn.prompt,
@@ -506,7 +462,7 @@ async function notePass(
     if (verdicts.has(deliveredKey)) continue;
     remember(verdicts, deliveredKey, null);
     const files = o.files.map((f) => f.path);
-    const lead = `Heads-up from the Canopy workspace: ${origin.name} just changed ${summarizeOverlap(o.files)}.`;
+    const lead = `Heads-up from the ztide workspace: ${origin.name} just changed ${summarizeOverlap(o.files)}.`;
     const tail = v.risk === "conflict" ? " Check before you continue editing these files." : "";
     await tell(origin, o.peer, {
       kind: "note",
@@ -631,10 +587,9 @@ export async function handleTurn(turn: AgentTurnEnd): Promise<void> {
 let chain: Promise<void> = Promise.resolve();
 
 /** Start listening for turn ends. `roots` lists the open projects'
- *  directories (where session digests are looked for); `currentWorkspace`
- *  names the cloud workspace this IDE runs against. Returns a stop. */
-export function startAwareness(opts: { roots: () => string[]; currentWorkspace?: () => string | null }): () => void {
-  deps = { ...deps, roots: opts.roots, ...(opts.currentWorkspace ? { currentWorkspace: opts.currentWorkspace } : {}) };
+ *  directories (where session digests are looked for). Returns a stop. */
+export function startAwareness(opts: { roots: () => string[] }): () => void {
+  deps = { ...deps, roots: opts.roots };
   return onAgentTurnEnd((turn) => {
     chain = chain.then(() => handleTurn(turn));
   });

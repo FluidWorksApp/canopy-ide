@@ -48,7 +48,7 @@ describe("vibe server health wiring", () => {
   it("drops the incident when the person stops the server themselves", () => {
     // The incident only cleared when the server came back on a port, so
     // someone who stopped it deliberately kept being told "The app server
-    // keeps stopping" — Canopy insisting on a fault they had just chosen.
+    // keeps stopping" — ztide insisting on a fault they had just chosen.
     const view = read("src/components/ProjectView/index.tsx");
     const start = view.indexOf("vibeServerExit.current =");
     const watcher = view.slice(start, view.indexOf("const autoStartedVibeRun", start));

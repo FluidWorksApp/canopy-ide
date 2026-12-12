@@ -21,7 +21,7 @@ export interface IndexableAgent {
   note?: string;
 }
 
-/** Every CLI whose own on-disk store Canopy can read. Amp is deliberately
+/** Every CLI whose own on-disk store ztide can read. Amp is deliberately
  *  absent: its threads live on Sourcegraph's servers, so there is nothing on
  *  this machine to index. */
 const LEGACY_INDEXABLE_AGENTS: IndexableAgent[] = [
@@ -29,7 +29,7 @@ const LEGACY_INDEXABLE_AGENTS: IndexableAgent[] = [
     id: "gemini",
     label: "Gemini CLI",
     store: "~/.gemini/tmp/<project>/chats/*.json",
-    note: "Only projects open in Canopy can be found.",
+    note: "Only projects open in ztide can be found.",
   },
 ];
 

@@ -352,7 +352,7 @@ export interface TrackRecord {
   unproven: number;
   contradicted: number;
   reverted: number;
-  /** A displayed recommendation only. Nothing in Canopy acts on it. */
+  /** A displayed recommendation only. Nothing in ztide acts on it. */
   eligible: boolean;
 }
 

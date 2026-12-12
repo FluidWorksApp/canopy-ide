@@ -184,7 +184,7 @@ export function IntegrationsPanel({
         </div>
         <div className="integration-catalog-intro">
           <strong>Add a service</strong>
-          <span>Canopy uses a linked API first, then a provider CLI when needed.</span>
+          <span>ztide uses a linked API first, then a provider CLI when needed.</span>
         </div>
         <div className="integration-catalog-list">
           {groups.map(([category, categoryProviders]) => (

@@ -30,7 +30,7 @@ describe("resolveServerRoot", () => {
   const rust = SERVERS.find((s) => s.id === "rust")!;
 
   it("walks up to the nearest Cargo.toml, not the project root", async () => {
-    // The case this exists for: Canopy opens the repo, Cargo.toml is in src-tauri.
+    // The case this exists for: ztide opens the repo, Cargo.toml is in src-tauri.
     const root = await resolveServerRoot(
       "/repo/src-tauri/src/lsp.rs",
       "/repo",

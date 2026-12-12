@@ -501,7 +501,7 @@ describe("VibeBuilderPane", () => {
     expect(screen.getByText(/learn the project before suggesting/i)).toBeTruthy();
   });
 
-  it("does not ask for a reply to something Canopy is already handling", () => {
+  it("does not ask for a reply to something ztide is already handling", () => {
     // Shipped state: the crash-loop incident said "The app server keeps
     // stopping. I'm reading its output to find out why." and then, underneath,
     // "Reply below." — telling the person to act on the one thing a repair

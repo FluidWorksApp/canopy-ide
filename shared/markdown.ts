@@ -52,7 +52,7 @@ export interface RenderOptions {
    *
    *  Off by default, and only ever on for content the app owns. On a GitHub
    *  issue body it would be both meaningless — nobody writing a ticket means a
-   *  Canopy note — and a phishing surface, since an internal-looking link is
+   *  ztide note — and a phishing surface, since an internal-looking link is
    *  exactly what you would forge to get someone to click it. */
   wikilinks?: boolean;
 }

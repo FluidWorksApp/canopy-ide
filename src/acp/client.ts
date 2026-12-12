@@ -1,5 +1,6 @@
 import type { StructuredRunnerHost } from "../structuredEvents";
 import type { StructuredRunnerAuthority } from "../structuredRunners";
+import type { RunnerModels } from "../projectRunner";
 import { AcpEventMapper } from "./events";
 import { checkFsAccess } from "./fsGuard";
 import { constrainChoice, decidePermission } from "./permissions";
@@ -28,7 +29,7 @@ const HANDSHAKE_TIMEOUT_MS = 180_000;
 /** `session/close` is a courtesy on the way out; never hold a stop for it. */
 const CLOSE_TIMEOUT_MS = 2_000;
 
-/** File access Canopy lends the agent. Injected so this module stays free of
+/** File access ztide lends the agent. Injected so this module stays free of
  *  Tauri; transport.ts supplies the real implementation. */
 export interface AcpFileSystem {
   readTextFile(path: string): Promise<string>;
@@ -49,7 +50,7 @@ export interface AcpSessionOptions {
   /** Sent as `systemPrompt` (mode append) when the agent advertises support.
    *  `briefDelivered` says whether that happened. */
   systemPrompt?: string;
-  /** Shown to the person when the agent needs a sign-in Canopy cannot do. */
+  /** Shown to the person when the agent needs a sign-in ztide cannot do. */
   authHint?: string;
   /** When present, `fs/read_text_file` and `fs/write_text_file` are served
    *  (and advertised), under the rules in fsGuard.ts. */
@@ -111,7 +112,7 @@ export class AcpSession {
     this.initialized = await this.rpc.request<AcpInitializeResult>("initialize", {
       protocolVersion: ACP_PROTOCOL_VERSION,
       clientCapabilities: acpClientCapabilities(this.opts.fs),
-      clientInfo: { name: "canopy", title: "Canopy", version: "1" },
+      clientInfo: { name: "canopy", title: "ztide", version: "1" },
     }, this.handshakeMs());
     const caps = this.initialized.agentCapabilities;
     const brief = this.opts.systemPrompt;
@@ -192,7 +193,7 @@ export class AcpSession {
   }
 
   /** Calls `authenticate` with the first method the agent can complete by
-   *  itself. `terminal` methods need an interactive login, which Canopy does
+   *  itself. `terminal` methods need an interactive login, which ztide does
    *  not offer, so the person is told what to run instead. */
   private async authenticate(cause: AcpRpcError): Promise<void> {
     const method = this.initialized?.authMethods?.find((m) => !m.type || m.type === "agent");
@@ -231,15 +232,36 @@ export class AcpSession {
     const option = this.configOptions.find((o) => o.category === category);
     if (!option || option.currentValue === value) return;
     if (!flattenValues(option).some((v) => v.value === value)) return;
-    try {
-      const result = await this.rpc.request<{ configOptions?: AcpConfigOption[] } | null>(
-        "session/set_config_option",
-        { sessionId: this.sessionId, configId: option.id, value },
-      );
-      if (result?.configOptions) this.configOptions = result.configOptions;
-    } catch {
-      // Same as set_mode: the agent keeps its default.
+    // Same as set_mode: on failure the agent keeps its default.
+    await this.requestConfig(option, value).catch(() => {});
+  }
+
+  private async requestConfig(option: AcpConfigOption, value: string): Promise<void> {
+    const result = await this.rpc.request<{ configOptions?: AcpConfigOption[] } | null>(
+      "session/set_config_option",
+      { sessionId: this.sessionId, configId: option.id, value },
+    );
+    this.configOptions =
+      result?.configOptions ??
+      this.configOptions.map((o) => (o.id === option.id ? { ...o, currentValue: value } : o));
+  }
+
+  /** The agent's own model list: per account, so never ztide's to guess. */
+  models(): RunnerModels | null {
+    const option = this.configOptions.find((o) => o.category === "model");
+    if (!option) return null;
+    const choices = flattenValues(option).map((v) => ({ id: v.value, label: v.name ?? v.value }));
+    return choices.length > 0 ? { current: option.currentValue ?? "", choices } : null;
+  }
+
+  /** Unlike the model applied at start, a person asked for this one, so a
+   *  refusal is reported instead of swallowed. */
+  async selectModel(value: string): Promise<void> {
+    const option = this.configOptions.find((o) => o.category === "model");
+    if (!option || !flattenValues(option).some((v) => v.value === value)) {
+      throw new Error(`The agent does not offer the model "${value}".`);
     }
+    if (option.currentValue !== value) await this.requestConfig(option, value);
   }
 
   /** Runs one turn. Resolves after `turnEnd` has been emitted. */

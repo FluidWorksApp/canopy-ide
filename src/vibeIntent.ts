@@ -70,7 +70,7 @@ function parseSpec(raw: string, dev: boolean): PackageRequest | null {
   return { name: token, dev };
 }
 
-/** What the user asked Canopy to do, or null when they were talking to the
+/** What the user asked ztide to do, or null when they were talking to the
  *  agent — which is almost always. */
 export function parseVibeIntent(message: string): VibeIntent | null {
   const text = message.trim();

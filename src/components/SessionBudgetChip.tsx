@@ -73,7 +73,7 @@ export function SessionBudgetChip({ sessionId, cost }: { sessionId: string; cost
   const title = budget
     ? `${fmtUsd(spent)} of a ${fmtUsd(budget.usd)} budget, ${SOURCE_TEXT[budget.source]}. ` +
       (level === "over"
-        ? "Over budget: Canopy pauses the agent. Raise the budget, then tell it to continue."
+        ? "Over budget: ztide pauses the agent. Raise the budget, then tell it to continue."
         : "Warns at 80%, pauses at 100%. Click to change.")
     : 'No budget. Click to set one, or write "Budget $5" in a prompt.';
 

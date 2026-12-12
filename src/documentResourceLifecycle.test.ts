@@ -22,9 +22,7 @@ describe("inactive document resource lifecycle wiring", () => {
     expect(source).toContain("<FileView\n            active={active}");
     expect(source).toContain('modelOwnerId={`${project.id}:${tab.id}`}');
     expect(source).toContain("closeEditorModelOwner(");
-    expect(source).toContain("for (const session of shared.current.values())");
     expect(source).toContain("for (const tab of tabsRef.current)");
-    expect(source).toContain("<CollabView");
     expect(source).toContain("active={active}");
   });
 

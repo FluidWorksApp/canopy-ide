@@ -52,7 +52,7 @@ export function approvalPrompt(
 ): string {
   return op === "read"
     ? `An agent is asking for the password for “${label}” (${host}) in plain text. It will be able to read it, repeat it, and send it wherever it is working.`
-    : `An agent wants to fill your “${label}” login into ${host}. Canopy types it into the page; the agent never sees the password itself.`;
+    : `An agent wants to fill your “${label}” login into ${host}. ztide types it into the page; the agent never sees the password itself.`;
 }
 
 /** Ask, unless this domain has already been approved for this op. Returns

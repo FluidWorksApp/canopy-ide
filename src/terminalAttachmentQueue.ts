@@ -257,7 +257,7 @@ export function projectForTerminalCwd(
   const candidate = normalize(cwd);
   const direct = match(candidate);
   if (direct) return direct;
-  // Canopy-created sibling worktrees use `<repo>-wt-<name>`. Fold just that
+  // ztide-created sibling worktrees use `<repo>-wt-<name>`. Fold just that
   // checkout segment back onto the owning component while preserving any cwd
   // beneath it. Nested `.claude/worktrees/*` already matches directly.
   const folded = candidate.replace(/-wt-[^/]*/, "");

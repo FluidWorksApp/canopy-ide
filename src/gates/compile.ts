@@ -32,7 +32,7 @@ function failure(reason: string, message: string): string {
     case "timeout":
       return "The brain took too long — try again.";
     case "invalid-output":
-      return "The brain's answer wasn't a gate Canopy can enforce — try rewording the rule.";
+      return "The brain's answer wasn't a gate ztide can enforce — try rewording the rule.";
     default:
       return message || "The brain couldn't answer.";
   }

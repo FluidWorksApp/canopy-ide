@@ -57,7 +57,7 @@ describe("who to send a PR change request to", () => {
     );
     expect(got.kind).toBe("elsewhere");
     expect(got.ptyId).toBeUndefined();
-    expect(got.why).toMatch(/another Canopy window/);
+    expect(got.why).toMatch(/another ztide window/);
   });
 
   it("falls to cold when the directory it worked in is gone", () => {

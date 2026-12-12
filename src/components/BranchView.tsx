@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PatchFileList } from "./PatchFileList";
 import * as ipc from "../ipc";
-import type { Notify, RelayHandle } from "../types";
 import { askDialog, heldBadge } from "../branchSwitch";
 import { useBranchSwitch } from "../useBranchSwitch";
 import { splitPatch } from "./PrView";
@@ -22,10 +21,6 @@ interface BranchViewProps {
     commit: { hash: string; short: string; subject: string },
   ) => void;
   onOpenTerminal: (cwd: string, label: string) => void;
-  onNotice: Notify;
-  /** When connected to a relay, a branch can be sent to a teammate for review
-   *  — the diff travels with the request, so they needn't have the code. */
-  relay?: RelayHandle;
   /** Launch a one-shot micro-task agent ("Raise PR"). Always offered — with no
    *  agent CLI installed the launcher explains instead of launching, and the
    *  compare-link path below still works regardless. */
@@ -39,8 +34,6 @@ export function BranchView({
   branch,
   onOpenCommit,
   onOpenTerminal,
-  onNotice,
-  relay,
   onMicroTask,
 }: BranchViewProps) {
   const [commits, setCommits] = useState<ipc.CommitInfo[] | null>(null);
@@ -50,51 +43,10 @@ export function BranchView({
   const [patch, setPatch] = useState<ipc.CommitPatch | null>(null);
   const [split, setSplit] = useState(true);
   const [remote, setRemote] = useState("");
-  const [askReview, setAskReview] = useState(false);
   // Bumped by the "Try again" any failed read offers. A dialog that only says
   // what went wrong is a dead end; this is what makes its way out real.
   const [retry, setRetry] = useState(0);
   const { switchTo, openThere, ask } = useBranchSwitch();
-
-  const teammates =
-    relay && relay.status.role !== "off"
-      ? relay.status.members.filter((m) => m.id !== relay.status.self_id)
-      : [];
-
-  /** Send this branch's cumulative diff to a teammate as a review request. The
-   *  full branch patch (vs base) goes over the encrypted channel, so they can
-   *  review a branch they don't have — and a truncated one says so. */
-  const sendForReview = async (
-    memberId: string,
-    memberName: string,
-  ): Promise<void> => {
-    setAskReview(false);
-    try {
-      const p = await ipc.gitBranchPatch(repo, branch.branch, branch.worktree, false);
-      await relay!.sendCommand(memberId, "review", {
-        title: branch.branch,
-        branch: branch.branch,
-        insertions: p.insertions,
-        deletions: p.deletions,
-        truncated: p.truncated,
-        patch: p.patch,
-      });
-      onNotice(`Sent ${branch.branch} to ${memberName} for review.`, "success");
-    } catch (err) {
-      const again = await ask(
-        askDialog({
-          title: `Couldn't send ${branch.branch} to ${memberName}`,
-          body: "The diff didn't make it over. Nothing on your side changed — the branch is exactly as it was.",
-          detail: String(err),
-          choices: [
-            { action: "retry", label: "Try again", recommended: true },
-            { action: "cancel", label: "Leave it for now" },
-          ],
-        }),
-      );
-      if (again === "retry") await sendForReview(memberId, memberName);
-    }
-  };
 
   useEffect(() => {
     let live = true;
@@ -237,28 +189,6 @@ export function BranchView({
               }>
               Test a snapshot
             </Button>
-          )}
-          {teammates.length > 0 && (
-            <div className="review-send">
-              <Button
-                title="Send this branch's diff to a teammate for review"
-                onClick={() => setAskReview((v) => !v)}>
-                Request review ▾
-              </Button>
-              {askReview && (
-                <div className="cli-menu review-menu" onMouseLeave={() => setAskReview(false)}>
-                  {teammates.map((m) => (
-                    <button
-                      key={m.id}
-                      className="cli-menu-item"
-                      onClick={() => void sendForReview(m.id, m.name)}
-                    >
-                      {m.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
           )}
           {remote && (
             <>

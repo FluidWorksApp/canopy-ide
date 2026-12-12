@@ -156,7 +156,7 @@ export interface TerminalMenuActions {
   clear: () => void;
 }
 
-/** Canopy's terminal context menu — replaces the webview's, whose Copy can
+/** ztide's terminal context menu — replaces the webview's, whose Copy can
  *  never see xterm's selection. */
 export function terminalMenuItems(a: TerminalMenuActions, mac = IS_MAC): MenuItem[] {
   const items: MenuItem[] = [

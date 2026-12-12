@@ -76,7 +76,7 @@ export function workspaceChip(ws: Workspace & { workingSetBytes: number }, selfI
   return { parts, title };
 }
 
-/** Local desktop chip: Canopy's own footprint, with this computer's free
+/** Local desktop chip: ztide's own footprint, with this computer's free
  *  memory beside it. */
 export function desktopFree(app: AppStats): { text: string; className?: string; title: string } | null {
   if (!app.system || !(app.system.totalBytes > 0)) return null;
@@ -93,7 +93,7 @@ export function desktopFree(app: AppStats): { text: string; className?: string; 
 /** CPU and memory use as fractions of what's available (0–1), for the
  *  status bar's little graph. Null when that number isn't reported. On a
  *  cloud workspace both are the workspace's own; on a desktop, memory is the
- *  computer's and CPU is Canopy's share of its cores. */
+ *  computer's and CPU is ztide's share of its cores. */
 export function loadSample(app: AppStats, cores: number): { cpu: number | null; mem: number | null } {
   const clamp = (x: number) => Math.min(1, Math.max(0, x));
   const ws = app.workspace;

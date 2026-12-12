@@ -1,7 +1,7 @@
 // How the companion's chat reaches an agent CLI.
 //
 // Two transports behind one interface, because the user picks the CLI and
-// Canopy does not get to require a particular one. The split is the tier in
+// ztide does not get to require a particular one. The split is the tier in
 // companion.ts:
 //
 //   structured — the CLI documents a streaming JSON protocol on stdio. Replies
@@ -183,7 +183,7 @@ export class OneshotTransport implements CompanionTransport {
    *  never violate, so fail immediately instead of waiting for the ceiling. */
   handleStderr(text: string): void {
     if (WAITING_FOR_STDIN.test(text)) {
-      if (this.failTurn("Codex waited for stdin instead of starting the turn. Retry after updating Canopy.")) {
+      if (this.failTurn("Codex waited for stdin instead of starting the turn. Retry after updating ztide.")) {
         void this.abort();
       }
       return;
@@ -291,7 +291,7 @@ export class OneshotTransport implements CompanionTransport {
       case "turn.failed": {
         const message = msg.error?.message || "The agent ended the turn with an error.";
         // Silent on purpose when it heals: the user asked a question, and a
-        // dead thread id is Canopy's problem to fix, not a failure to report.
+        // dead thread id is ztide's problem to fix, not a failure to report.
         if (this.healIfConversationGone(message)) return;
         this.failTurn(message);
         return;

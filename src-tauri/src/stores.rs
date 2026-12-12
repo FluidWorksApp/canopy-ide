@@ -5,9 +5,9 @@
 // want one digest per conversation. Both come from here, so an agent supported
 // in search is an agent you can also reopen.
 //
-// Canopy's hook writes ~/.canopy/sessions for any CLI that will run it; this
+// ztide's hook writes ~/.canopy/sessions for any CLI that will run it; this
 // module is for what the CLIs write themselves, which is the only thing that
-// exists for a session started outside Canopy — or by a CLI whose plugin API
+// exists for a session started outside ztide — or by a CLI whose plugin API
 // never fired.
 //
 // What each agent keeps, verified against real files on disk:
@@ -1051,7 +1051,7 @@ fn stamp_of(path: &Path) -> i64 {
 /// hands the frontend. Metadata only — the bodies stay in the search index.
 ///
 /// `skip` is for conversations another source already describes better: a
-/// claude session Canopy's hook recorded knows which terminal it ran in, which
+/// claude session ztide's hook recorded knows which terminal it ran in, which
 /// the file on disk cannot say.
 pub fn digests(
     roots: &[String],

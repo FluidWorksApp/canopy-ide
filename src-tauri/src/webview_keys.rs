@@ -2,7 +2,7 @@
 //!
 //! WebView2 is Edge, embedded, and it ships the browser's accelerator keys
 //! switched on — sensibly, since it is built for displaying web content. Those
-//! shortcuts assume "the page" is a document you are visiting. In Canopy the
+//! shortcuts assume "the page" is a document you are visiting. In ztide the
 //! page is the whole application, so each one does something between useless
 //! and destructive:
 //!
@@ -10,7 +10,7 @@
 //!                      comments and dialog state go with it (the PTYs
 //!                      survive; they live in this process, not the webview)
 //!   Ctrl+F             Edge's find bar, floating over the IDE as chrome the
-//!                      user cannot dismiss from anything Canopy drew
+//!                      user cannot dismiss from anything ztide drew
 //!   Ctrl+S             "Save As", offering to write the app's own HTML to disk
 //!   Ctrl+Plus/Minus/0  zooms the webview *on top of* the app's own zoom
 //!                      (App.tsx), so one press moved two things
@@ -21,7 +21,7 @@
 //! problem: the registry is supposed to be the whole answer to "what does this
 //! key do", and on one platform a second, invisible set sat underneath it.
 //!
-//! Only the chords Canopy binds as *menu accelerators* already beat WebView2 —
+//! Only the chords ztide binds as *menu accelerators* already beat WebView2 —
 //! muda installs an accelerator table that `TranslateAcceleratorW` drains in
 //! the message pump, ahead of the webview — which is why Ctrl+P opens Quick
 //! Open rather than the print dialog. Everything above is what is left over.
@@ -33,7 +33,7 @@
 ///
 /// Debug builds keep them: `Ctrl+R` to reload and `F12` for devtools are how
 /// you work on the thing, and the divergence is deliberate rather than
-/// accidental — a released Canopy should not be reloadable out from under
+/// accidental — a released ztide should not be reloadable out from under
 /// someone's unsaved work, and a dev build should.
 ///
 /// Best-effort by design. The setting needs WebView2 Runtime 92.0.902.0 or

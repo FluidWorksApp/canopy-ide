@@ -39,7 +39,6 @@ function itemsInSource(){
 
 /** Where every setting is meant to live. Moving one is a deliberate act: change it here too. */
 const EXPECTED:Record<string,string[]>={
-  "account":["Accounts"],
   "agents":["Accounts", "Agent delegation", "CLI commands", "CLI updates", "Claude Code editor link", "Default agent", "Fleet readiness", "Intent & evidence review", "Other CLIs", "Plan before an agent starts", "Proof receipts", "Session documents", "Skip permission prompts", "Tools available", "Turn rollback", "Use ACP"],
   "appearance":["Accent color", "Side panel", "Skin"],
   "browser":["Preview browser"],
@@ -48,9 +47,8 @@ const EXPECTED:Record<string,string[]>={
   "dictation":["Indicator", "Key", "Language", "Live preview", "Model", "Mute while recording", "Recent dictation", "Shortcut", "Trigger"],
   "editor":["File associations", "Font and cursor", "Keyboard shortcuts"],
   "mascot":["Mascot"],
-  "notifications":["Ask for attention", "Notification pop-ups", "Team messages"],
-  "privacy":["Crash reporting","Files outside projects"],
-  "remote":["Open on your phone", "Public link", "Remote access", "Remote access", "Scan to connect", "Tailscale", "Your link"],
+  "notifications":["Ask for attention", "Notification pop-ups"],
+  "privacy":["Files outside projects"],
   "rules":["Rules"],
   "sessions":["At the budget", "Ctrl+Tab switching", "Hibernate idle agents", "Live agents per project", "New agents get a workspace", "Prototype session cap", "Restore sessions I close", "Session budget", "Set up new workspaces", "Settle into Idle after", "Spend & outcomes", "Stack tabs by status", "Workspace ports"],
   "spotsearch":["Conversations to index", "Keep history for", "Scope", "Terminal scrollback", "The index"],
@@ -70,7 +68,7 @@ describe('the settings index',()=>{
     for(const r of itemsInSource())(found[r.tab]??=[]).push(r.name);
     for(const tab of Object.keys(found))found[tab].sort();
     expect(found).toEqual(EXPECTED);
-    expect(Object.values(found).flat().length).toBe(85);// none lost, none doubled
+    expect(Object.values(found).flat().length).toBe(75);// none lost, none doubled
   });
   it('shows each setting\'s current description, so a reworded one cannot leave search showing the old text',()=>{
     const stale:string[]=[];
@@ -122,15 +120,6 @@ describe('searchSettings',()=>{
   });
   it('can match the tab itself, so a tab name lists its settings',()=>{
     expect(names('dictation',{tabLabels:{dictation:'Dictation'}})).toEqual(expect.arrayContaining(['Trigger','Model']));
-  });
-  it('shows one result for a setting that is indexed twice',()=>{
-    const remote=searchSettings('remote access').filter(h=>h.entry.tab==='remote'&&h.entry.name==='Remote access');
-    expect(remote).toHaveLength(1);
-  });
-  it('offers billing under Accounts only, not under the agent CLI accounts',()=>{
-    const hits=searchSettings('billing').map(h=>`${h.entry.tab}:${h.entry.name}`);
-    expect(hits).toContain('account:Accounts');
-    expect(hits).not.toContain('agents:Accounts');
   });
   it('returns nothing for an empty query, and gives a panel no row to scroll to',()=>{
     expect(searchSettings('   ')).toEqual([]);

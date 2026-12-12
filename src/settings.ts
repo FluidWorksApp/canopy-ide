@@ -166,6 +166,7 @@ export type DictationModKey =
  *  press is discarded as soon as another key is used with it. */
 export const DEFAULT_DICTATION_MOD_KEY: DictationModKey = "ShiftLeft";
 const DICTATION_TRIGGER_REVISION = 2;
+const SIDEBAR_LAYOUT_REVISION = 1;
 
 function isFormerDefaultDictationHotkey(h: Hotkey | undefined): boolean {
   if (!h || h.code !== "KeyD" || h.shift) return false;
@@ -234,7 +235,7 @@ export const EDITOR_FONT_DEFAULT =
 
 export interface Settings {
   scrollback: number;
-  /** Vocabulary used for Canopy's generated terminal/session callsigns. The
+  /** Vocabulary used for ztide's generated terminal/session callsigns. The
    * native PTY manager owns generation so detached and Remote launches follow
    * it too; the frontend publishes this preference on launch and on change. */
   sessionNameTheme: SessionNameTheme;
@@ -320,16 +321,16 @@ export interface Settings {
    *  by default: a panel that appears because you passed over an icon on the
    *  way somewhere else is a panel you didn't ask for. */
   sidebarHover: boolean;
-  /** A click in the content area puts the panel away. On by default — while
-   *  the panel overlays the editor, a click past it is someone reaching for
-   *  what's underneath, and having to click twice is the one thing an overlay
-   *  must not do. */
+  /** A click in the content area puts the panel away. Off by default: a docked
+   *  panel covers nothing, so it stays until it is toggled. */
   sidebarClickOutsideCloses: boolean;
-  /** The panel floats over the content instead of taking a column from it. On
-   *  by default: docking it reflows the main area every time it opens, which
-   *  re-wraps every terminal in it. Turn it off to have the panel push the
-   *  editor aside and stay out of its way. */
+  /** The panel floats over the content instead of taking a column from it. Off
+   *  by default: the panel sits beside the editor. */
   sidebarOverlay: boolean;
+  /** The projects column beside the side panel is showing. */
+  projectListOpen: boolean;
+  /** Internal revision for the one-time move to the docked panel. */
+  sidebarLayoutRevision: number;
 
   // ---- Personalize: font + cursor, Editor (Monaco) and Terminal (xterm)
   // independently — different rendering engines, so neither shares the
@@ -341,8 +342,8 @@ export interface Settings {
   terminalFontFamily: string;
   terminalCursorStyle: CursorStyle;
   terminalCursorBlink: boolean;
-  /** What draws a terminal tab: "ghostty" is Canopy's own engine (the one the
-   *  native Canopy Terminal uses, compiled for the webview), "xterm" is
+  /** What draws a terminal tab: "ghostty" is ztide's own engine (the one the
+   *  native ztide Terminal uses, compiled for the webview), "xterm" is
    *  xterm.js. New terminals only. A terminal falls back to xterm by itself
    *  when the engine cannot run here (see shared/terminalEngine). */
   terminalEngine: "ghostty" | "xterm";
@@ -353,7 +354,7 @@ export interface Settings {
   editorCursorStyle: CursorStyle;
   editorCursorBlink: boolean;
   /** File pattern -> Monaco language id, the user's own overrides only
-   *  (Settings → Editor → File associations). Canopy's shipped table lives in
+   *  (Settings → Editor → File associations). ztide's shipped table lives in
    *  fileAssociations.ts and is deliberately NOT copied in here: storing it
    *  would freeze today's list into every existing install, so a mapping added
    *  in a later version would never reach anyone who has opened this screen.
@@ -396,7 +397,7 @@ export interface Settings {
   accountRotation: boolean;
   /** Accounts at a limit, keyed `cli:profile`, until the time they reset. */
   accountLimits: Record<string, { until: number; message?: string }>;
-  /** Agent CLIs Canopy ships no entry for, described by the user (Settings →
+  /** Agent CLIs ztide ships no entry for, described by the user (Settings →
    *  Agents). Machine-wide for the same reason as `cliBins`: an in-house agent
    *  is a property of the workstation, not of one repo. See CustomAgentCli for
    *  what an entry can and deliberately cannot say. */
@@ -404,10 +405,6 @@ export interface Settings {
   /** Per-agent "Use ACP" switch. Absent means on for any agent that has an ACP
    *  entrypoint; only an explicit false selects the vendor runner. */
   acpAgents: Record<string, boolean>;
-  /** Display name on the team relay, remembered from the last host/join. */
-  relayName: string;
-  /** Last relay address joined, prefilled on the next join. */
-  relayAddr: string;
   /** Reclaim memory from finished background agents automatically. Off by
    *  default: hibernating kills the terminal, and a terminal's scrollback
    *  exists nowhere else — so this stays a choice, never a surprise. When on,
@@ -453,13 +450,13 @@ export interface Settings {
    *  update badge alone relied on someone noticing it.
    *
    *  On means: CLIs that update themselves (Claude Code, Grok, Antigravity)
-   *  are left to do so, and Canopy runs every other installed CLI's
+   *  are left to do so, and ztide runs every other installed CLI's
    *  install-matched updater about once a day — never while that CLI is
-   *  running. Off means Canopy runs nothing *and* tells the self-updating ones
+   *  running. Off means ztide runs nothing *and* tells the self-updating ones
    *  to stop (each one's documented variable, put into every agent process).
    *
    *  Desktop-local only. Remote workspaces follow the image's
-   *  agents.lock.json, which pins exact versions with checksums; Canopy never
+   *  agents.lock.json, which pins exact versions with checksums; ztide never
    *  updates or un-pins a CLI there.
    *
    *  This reaches existing installs too: nobody has the key stored yet, and
@@ -485,7 +482,7 @@ export interface Settings {
    *  no entry is capped only by the daily total. */
   brainFeatureBudgetsUsd: Record<string, number>;
   /** "Tell agents about each other's changes" (src/awareness). On by default:
-   *  when an agent finishes a turn, Canopy works out which other live agents
+   *  when an agent finishes a turn, ztide works out which other live agents
    *  on the same repository it may have affected, asks the brain (background
    *  tier) to write each a short note, and types it into their terminal as a
    *  mesh message; hotspot files touched by two agents get a claim. Off means
@@ -525,18 +522,18 @@ export interface Settings {
   receiptMode: "auto" | "manual" | "off";
   /** Per-project check commands, keyed by the repo's canonical root (the
    *  ledger root). A project with an entry runs exactly these, one shell line
-   *  each, instead of what Canopy detects from its manifests. */
+   *  each, instead of what ztide detects from its manifests. */
   receiptCommands: Record<string, string[]>;
   /** Session documents (src/sessionDoc): when one opens and has no current
    *  written summary, ask the brain for one on the background tier. Off = the
    *  summary is written only when the person presses the button. */
   sessionDocAutoSummary: boolean;
-  /** Commits made from Canopy's Changes panel get an `Agent-Session:` trailer
+  /** Commits made from ztide's Changes panel get an `Agent-Session:` trailer
    *  for each agent session whose journaled edits are in the commit — the
    *  session-to-lines provenance a reviewer can follow back. Off by default:
    *  it changes what lands in other people's history. */
   commitSessionTrailers: boolean;
-  /** Plans (src/plans): work dispatched to an agent through Canopy gets a
+  /** Plans (src/plans): work dispatched to an agent through ztide gets a
    *  brain-written plan first — shown inline for tiny low-risk work, held for
    *  approval otherwise. Off = agents start straight from the brief. */
   planBeforeDispatch: boolean;
@@ -546,11 +543,11 @@ export interface Settings {
   /** Most changed lines one reviewable slice may carry before the review view
    *  says so and offers to ask the agent to split it. */
   reviewSliceBudgetLines: number;
-  /** Connect Claude Code to Canopy as its IDE, the way it connects to VS Code:
+  /** Connect Claude Code to ztide as its IDE, the way it connects to VS Code:
    *  proposed edits open as a diff to accept, tweak or reject, the editor
-   *  selection reaches the prompt, and the CLI reads diagnostics off Canopy's
+   *  selection reaches the prompt, and the CLI reads diagnostics off ztide's
    *  language servers. On by default. Off starts no server, writes no lock and
-   *  adds nothing to the terminal's env; Claude then uses Canopy's MCP editor
+   *  adds nothing to the terminal's env; Claude then uses ztide's MCP editor
    *  tools like every other CLI. Takes effect for terminals started after the
    *  change — a running CLI keeps the connection it was launched with. */
   claudeIdeIntegration: boolean;
@@ -565,24 +562,10 @@ export interface Settings {
    * is a presentation preference only — every item stays in the shared queue
    * and remains available from the top-right bell. */
   notificationPopupsEnabled: boolean;
-  /** Announce messages from teammates (DMs and team channels) that arrive while
-   *  their conversation is not on screen. Unread badges are shown either way. */
-  teamMessageNotifications: boolean;
-  /** Include the first line of a teammate's message in its notification. Off
-   *  shows only who wrote, so message text never appears in banners or the bell. */
-  teamMessagePreviews: boolean;
-  /** Read receipts in team chat, reciprocal: on tells teammates (on Canopy
+  /** Read receipts in team chat, reciprocal: on tells teammates (on ztide
    *  0.4.11 or later) when you have read their messages and shows when they
    *  have read yours; off does neither. */
   teamReadReceipts: boolean;
-  /** Notify about messages that name you (@you), review requests to you and
-   *  replies to your messages even when team message notifications are off or
-   *  the conversation is muted. @channel does not count. */
-  teamMentionNotifications: boolean;
-  /** Muted conversations, as `${teamId}:${peerId}` or `${teamId}:#` for a
-   *  team's channel. Muted ones still count unread, in grey, and never notify
-   *  except for the personal cases above. Kept on this device only. */
-  teamMutedConversations: string[];
   /** Show the terminal memory warning flyout and governor decision card. The
    *  governor continues measuring in the background when this is off; only its
    *  user-facing prompts and attention items are suppressed. On by default so
@@ -603,7 +586,7 @@ export interface Settings {
    *  this screen. */
   spotDisabledSources: string[];
   /** Agent CLIs whose conversations must not be indexed, by registry id. Also
-   *  exceptions-only, so an agent Canopy learns to read later is covered
+   *  exceptions-only, so an agent ztide learns to read later is covered
    *  without anyone revisiting this screen. Switching one off purges what is
    *  already indexed on the next ingest — "don't index my conversations with X"
    *  has to mean the ones already in there too. */
@@ -665,20 +648,10 @@ export interface Settings {
   dictationWaveStyle: DictationWaveStyle;
   /** Silence the speakers while the mic is open, so whatever is playing does
    *  not end up in the transcript. Mutes the default output device — it cannot
-   *  pause a player, and it is system-wide, not just Canopy. Restored the
+   *  pause a player, and it is system-wide, not just ztide. Restored the
    *  moment recording ends. */
   dictationMuteOutput: boolean;
 
-  // ---- Remote access ----
-  /** Reach for the remote control panel: "local" (this network only) or
-   *  "internet" (public link via a tunnel). The server toggle and the tunnel
-   *  are backend state, but this is a UI selection that would otherwise reset
-   *  to "local" every time Settings is reopened. */
-  remoteReach: "local" | "internet";
-  /** Which tunnel provider the Public link section had selected (see TUNNELS
-   *  in SettingsDialog.tsx). Persisted alongside remoteReach so reopening
-   *  Settings restores the whole choice, not just the running link. */
-  remoteTunnelProvider: string;
 
   // ---- Browser ----
   /** The browsing choice: "proxy" is Embedded (the project-scoped iframe),
@@ -720,12 +693,6 @@ export interface Settings {
    *  a tab can still be the thing someone is reading. */
   closeAgentOnMerge: boolean;
 
-  // ---- Crash reporting ----
-  /** Opt-in, default off: when a panel crashes (or a native panic is found on
-   *  the next launch), offer to send an anonymous report — message + stack,
-   *  app version, OS/arch — to the collector baked into the build. Nothing
-   *  leaves the machine unless this is on. */
-  crashReporting: boolean;
   /** Let a click on a terminal link open a file outside every project folder.
    *  Off by default: an agent can print any path, and opening it reads that file
    *  into the editor. Only the clicked file is allowed, never its folder. */
@@ -753,8 +720,6 @@ export const DEFAULTS: Settings = {
   accountLimits: {},
   customClis: [],
   acpAgents: {},
-  relayName: "",
-  relayAddr: "",
   autoHibernate: false,
   restoreUserClosedSessions: false,
   maxLiveAgents: 8,
@@ -788,11 +753,7 @@ export const DEFAULTS: Settings = {
   claudeIdeIntegration: true,
   turnRollback: true,
   notificationPopupsEnabled: true,
-  teamMessageNotifications: true,
-  teamMessagePreviews: true,
   teamReadReceipts: true,
-  teamMentionNotifications: true,
-  teamMutedConversations: [],
   terminalMemoryPromptsEnabled: true,
   disabledTools: [],
   trackerKeys: {},
@@ -816,8 +777,10 @@ export const DEFAULTS: Settings = {
   // mascots.test.ts asserts the two stay in agreement.
   mascot: "ash",
   sidebarHover: false,
-  sidebarClickOutsideCloses: true,
-  sidebarOverlay: true,
+  sidebarClickOutsideCloses: false,
+  sidebarOverlay: false,
+  projectListOpen: true,
+  sidebarLayoutRevision: SIDEBAR_LAYOUT_REVISION,
   terminalFontFamily: TERMINAL_FONT_DEFAULT,
   terminalCursorStyle: "block",
   terminalCursorBlink: true,
@@ -848,8 +811,6 @@ export const DEFAULTS: Settings = {
   dictationStreaming: false,
   dictationWaveStyle: "classic",
   dictationMuteOutput: true,
-  remoteReach: "local",
-  remoteTunnelProvider: "cloudflare",
   browserEngine: "proxy",
   previewChrome: true,
   previewCaptureMode: "visible",
@@ -858,7 +819,6 @@ export const DEFAULTS: Settings = {
   workspaceBootstrap: true,
   agentWorkspaceByDefault: false,
   closeAgentOnMerge: false,
-  crashReporting: false,
   allowOutsideFileLinks: false,
 };
 
@@ -967,6 +927,14 @@ export function getSettings(): Settings {
     if (value.terminalEngine !== "xterm") value.terminalEngine = "ghostty";
     if (!isSessionNameTheme(value.sessionNameTheme))
       value.sessionNameTheme = DEFAULTS.sessionNameTheme;
+    if (stored.sidebarLayoutRevision !== SIDEBAR_LAYOUT_REVISION) {
+      // Saved settings are full snapshots, so the old floating default looks
+      // like a choice. Move everyone to the docked panel once.
+      value.sidebarHover = DEFAULTS.sidebarHover;
+      value.sidebarClickOutsideCloses = DEFAULTS.sidebarClickOutsideCloses;
+      value.sidebarOverlay = DEFAULTS.sidebarOverlay;
+      value.sidebarLayoutRevision = SIDEBAR_LAYOUT_REVISION;
+    }
     if (stored.dictationTriggerRevision !== DICTATION_TRIGGER_REVISION) {
       // Full settings snapshots made the old combo look user-selected on every
       // existing install. Move only its unchanged default to the new gesture;
@@ -1003,14 +971,6 @@ export function getSettings(): Settings {
       }
       value.lastProfileByCli = clean;
     }
-    if (
-      !Array.isArray(value.teamMutedConversations) ||
-      !value.teamMutedConversations.every(
-        (key) => typeof key === "string" && key.length <= 600,
-      )
-    )
-      value.teamMutedConversations = [];
-    else value.teamMutedConversations = value.teamMutedConversations.slice(-500);
     // Budgets gate spending, so a hand-edited or corrupt value must fail
     // towards "no cap" rather than towards a NaN that compares false forever
     // or a negative that blocks every call.

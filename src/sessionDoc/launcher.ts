@@ -56,7 +56,7 @@ export function launchProjects(): LaunchProject[] {
 
 /** Start the agent and say plainly whether it started. Never throws. */
 export async function launchAgent(req: LaunchRequest): Promise<LaunchResult> {
-  if (!launcher) return { started: false, note: "Canopy isn't ready to start agents yet — try again in a moment." };
+  if (!launcher) return { started: false, note: "ztide isn't ready to start agents yet — try again in a moment." };
   try {
     const r = await launcher.start(req);
     return { started: r.started, note: r.note };

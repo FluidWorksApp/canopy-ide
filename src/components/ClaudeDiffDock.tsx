@@ -1,4 +1,4 @@
-// Claude Code's proposed edits, answered in Canopy.
+// Claude Code's proposed edits, answered in ztide.
 //
 // When `claude` in one of this project's terminals wants to edit a file, its
 // IDE link (claude_ide.rs) sends the whole proposed file here and holds the
@@ -63,7 +63,7 @@ export function ClaudeDiffDock({ ptyIds, onNotice }: ClaudeDiffDockProps) {
 
 const diffKey = (d: PendingClaudeDiff) => `${d.ptyId}\u0000${d.tabName}`;
 
-/** The file as it is now: the open model if Canopy has one (unsaved edits
+/** The file as it is now: the open model if ztide has one (unsaved edits
  *  included — that is what the user is comparing against), disk otherwise,
  *  and empty for a file Claude is creating. */
 async function currentText(path: string): Promise<string> {

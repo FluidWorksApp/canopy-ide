@@ -6,7 +6,7 @@
 // (https://github.com/pingdotgg/t3code, commit d5290e9, MIT License,
 // Copyright (c) 2026 T3 Tools Inc.). Everything from `DuoPanelSinks` down is T3's
 // code unchanged, so the wire handling is the same byte for byte. The only
-// change is above it: T3 validates hub JSON with Effect `Schema`, which Canopy
+// change is above it: T3 validates hub JSON with Effect `Schema`, which ztide
 // does not ship, so the decoders below are written out by hand with the same
 // accept and reject rules (finite positive sizes, the four orientations, an
 // integer request id, a hinge angle in 0..180, ...). Each returns T3's

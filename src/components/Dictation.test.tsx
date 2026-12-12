@@ -36,7 +36,7 @@ describe("Dictation engine startup failure", () => {
 
   it("notifies in plain language and lets the user retry", async () => {
     const message =
-      "Dictation can't load its speech model — the speech runtime wasn't found. Restart Canopy and try again.";
+      "Dictation can't load its speech model — the speech runtime wasn't found. Restart ztide and try again.";
     seams.start.mockRejectedValue(new Error(message));
     const notify = vi.fn();
     render(<Dictation notify={notify} />);

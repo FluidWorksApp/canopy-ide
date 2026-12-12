@@ -87,7 +87,7 @@ describe("plan lifecycle in the ledger", () => {
 
   it("links by the plan marker in the prompt, even from another directory", async () => {
     await createPlan(data("pl-b-2"), "approved");
-    await linkTurnStart(turn({ cwd: "/elsewhere", prompt: "[Canopy plan pl-b-2] Goal: g" }));
+    await linkTurnStart(turn({ cwd: "/elsewhere", prompt: "[ztide plan pl-b-2] Goal: g" }));
     const [head] = await plansForSession("/repo", "s1");
     expect(head.data.planId).toBe("pl-b-2");
   });

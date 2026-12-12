@@ -8,7 +8,7 @@
 //
 // The rungs are the answer to "and if not?", in order. Each one is a different
 // thing the caller can actually do, which is why there are four and not three:
-// a session running in another Canopy window is neither reachable (no terminal
+// a session running in another ztide window is neither reachable (no terminal
 // this window can type into) nor resumable (it is *running*; a second process
 // on one conversation id is how you corrupt it).
 
@@ -18,7 +18,7 @@ import type { ProvenanceEdge } from "./ipc";
 export type PrAgentKind =
   /** Running here, with a terminal to type into. */
   | "live"
-  /** Running, but in another Canopy window — readable, not reachable. */
+  /** Running, but in another ztide window — readable, not reachable. */
   | "elsewhere"
   /** Not running, but the conversation and its directory both survive. */
   | "resumable"
@@ -45,7 +45,7 @@ export interface PrAgent {
 
 export interface ResolveContext {
   /** Every session running right now: id → its terminal, or null when it
-   *  belongs to another Canopy window. */
+   *  belongs to another ztide window. */
   live: Map<string, number | null>;
   /** Whether a directory is still on disk. Resolved by the caller, because it
    *  is IO and this has to stay pure enough to test. */
@@ -100,7 +100,7 @@ export function resolveAgentForPr(
     if (ctx.live.has(e.session_id)) {
       return of(e, {
         kind: "elsewhere",
-        why: "running in another Canopy window, which this one cannot type into",
+        why: "running in another ztide window, which this one cannot type into",
       });
     }
   }

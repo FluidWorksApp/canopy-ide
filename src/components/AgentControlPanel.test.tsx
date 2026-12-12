@@ -193,7 +193,7 @@ describe("the control panel graph", () => {
     expect(container.querySelector(".acp-group-name")?.textContent).toBe("CORAA");
   });
 
-  it("keeps a Canopy sibling worktree inside its owning project frame", async () => {
+  it("keeps a ztide sibling worktree inside its owning project frame", async () => {
     seams.messages = [];
     seams.severed = [];
     seams.digests = [];

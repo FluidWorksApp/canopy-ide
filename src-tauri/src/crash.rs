@@ -1,32 +1,10 @@
-//! Opt-in crash reporting. Two crash sources funnel into one payload: the
-//! renderer (a React error boundary catching a JS throw) and native (a Rust
-//! panic). A renderer crash POSTs immediately when the user chooses to report
-//! it; a native panic can't be trusted to do network I/O mid-unwind, so it's
-//! written to `~/.canopy/pending-crash.json` and offered on the next launch.
-//!
-//! There are two destinations, and they make opposite privacy trades:
-//!
-//!   * **A GitHub issue** (preferred) — filed through the user's own `gh` login
-//!     against Canopy's public tracker. It needs no server of ours, and the
-//!     reporter gets a URL they can watch. It is also public and permanently
-//!     attributed to their account, so this path is never automatic: the
-//!     frontend shows the exact body first and the user edits or cancels it.
-//!   * **The email collector** — anonymous, but depends on our infrastructure.
-//!     Gated on the `crashReporting` opt-in (default off), which is what the
-//!     Settings toggle governs.
-//!
-//! Either way the payload is deliberately minimal: message + stack, app
-//! version, OS/arch and a timestamp. No file contents, repo names or account
-//! data — and anything bound for a public issue has the user's home directory
-//! scrubbed out of it first.
+//! Crash reports. A native panic is parked in `~/.canopy/pending-crash.json`
+//! so there is a trace of it. A renderer crash can be filed as a GitHub issue
+//! on this fork, through the user's own `gh` login and only after the exact
+//! body has been shown; the home directory is scrubbed out of it first.
+//! Nothing is ever sent on its own.
 
 use serde::{Deserialize, Serialize};
-
-/// Collector URL the app ships with — baked in at build time. Reports POST here
-/// (see the canopyide.dev `POST /api/crash` route, which emails them internally
-/// via Resend). Empty would make reporting a no-op; to change where reports go,
-/// edit this and rebuild.
-pub const CRASH_ENDPOINT: &str = "https://canopyide.dev/api/crash";
 
 /// The minimal crash payload. Built entirely in the backend so the version,
 /// OS and arch are the ones that actually shipped, not whatever the webview
@@ -61,33 +39,6 @@ fn build_report(source: &str, message: String, stack: Option<String>) -> CrashRe
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
         timestamp_ms: now_ms(),
-    }
-}
-
-async fn post_report(report: &CrashReport) -> Result<(), String> {
-    let url = CRASH_ENDPOINT.trim();
-    if url.is_empty() {
-        return Err("No crash-report endpoint is configured in this build.".to_string());
-    }
-    let body = serde_json::to_string(report).map_err(|e| e.to_string())?;
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client
-        .post(url)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(body)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if resp.status().is_success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "collector returned HTTP {}",
-            resp.status().as_u16()
-        ))
     }
 }
 
@@ -133,42 +84,12 @@ pub fn install_panic_hook() {
     }));
 }
 
-/// Report a renderer (React) crash. The frontend passes the raw error; the
-/// collector is the one baked into this build (CRASH_ENDPOINT).
-#[tauri::command]
-pub async fn report_crash(
-    source: String,
-    message: String,
-    stack: Option<String>,
-) -> Result<(), String> {
-    let report = build_report(&source, message, stack);
-    post_report(&report).await
-}
-
-/// POST a report that's already assembled — used to flush the pending native
-/// crash the frontend picked up via `take_pending_crash`.
-#[tauri::command]
-pub async fn send_crash(report: CrashReport) -> Result<(), String> {
-    post_report(&report).await
-}
-
-/// Read and clear the parked native-crash report, if any. Clearing on read is
-/// deliberate: a report is offered exactly once, so a crash loop can't nag on
-/// every launch.
-#[tauri::command]
-pub async fn take_pending_crash() -> Option<CrashReport> {
-    let path = pending_path()?;
-    let data = std::fs::read_to_string(&path).ok()?;
-    let _ = std::fs::remove_file(&path);
-    serde_json::from_str(&data).ok()
-}
-
 // ---------- GitHub issue path ----------
 
-/// Where crash issues are filed. Hardcoded on purpose: a Canopy crash belongs
-/// in Canopy's tracker, never in whatever repo the user happens to have open —
+/// Where crash issues are filed. Hardcoded on purpose: a crash of this app
+/// belongs in this fork's tracker, never in whatever repo the user happens to have open —
 /// that one is very likely private, and very likely someone else's.
-pub const CRASH_ISSUE_REPO: &str = "FluidWorksApp/canopy-ide";
+pub const CRASH_ISSUE_REPO: &str = "KaykyOne/ztide-ide";
 
 /// Longest stack we paste into an issue. Well under any argv limit, and past
 /// this point a backtrace stops being the useful part of a bug report.
@@ -300,7 +221,7 @@ fn draft_from(report: &CrashReport, home: &str) -> CrashIssueDraft {
          \n\
          {stack_block}\n\
          \n\
-         <sub>Filed from Canopy's crash reporter. Home paths are replaced with `~`.</sub>\n\
+         <sub>Filed from ztide's crash reporter. Home paths are replaced with `~`.</sub>\n\
          \n\
          <!-- fingerprint: {fp} -->\n",
         source = report.source,

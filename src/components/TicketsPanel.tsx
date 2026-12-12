@@ -28,7 +28,7 @@ import type { WorkflowTriggerProvenance } from "../workflowDefinition";
 
 export interface AgentTarget {
   tabId: string;
-  /** Stable Canopy-assigned session name. */
+  /** Stable ztide-assigned session name. */
   name?: string;
   title: string;
   /** Agent-published current focus. */

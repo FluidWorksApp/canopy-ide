@@ -2,7 +2,7 @@
 //
 // Everything a turn records — verification observations, the verdict, the route
 // each attempt actually ran on, the checkpoint decision, the capped artifacts
-// and Canopy's own transcript — was write-only. `taskEvents` and
+// and ztide's own transcript — was write-only. `taskEvents` and
 // `listTranscript` appeared exactly once each in `src`, at their own
 // definitions, and the three vibe artifacts were never fetched by anything.
 // Evidence nobody can read is not evidence; it is storage.
@@ -140,7 +140,7 @@ const OBSERVATION_ARTIFACT: Partial<
 };
 
 /** What the checkpoint policy decided, as recorded. `held` is neither a pass
- *  nor a policy refusal: the policy allowed the commit and Canopy declined to
+ *  nor a policy refusal: the policy allowed the commit and ztide declined to
  *  make it automatically because it has never been observed working here. */
 export interface CheckpointEvidence {
   outcome: "saved" | "refused" | "held";
@@ -182,7 +182,7 @@ export interface TaskRunEvidence {
   goal: string;
   acceptance: string[];
   attempts: AttemptEvidence[];
-  /** Canopy's own transcript, oldest first — the record that outlives the CLI
+  /** ztide's own transcript, oldest first — the record that outlives the CLI
    *  session it was taken from. */
   transcript: TaskTranscriptEntry[];
   /** Events recorded before any attempt owned them. Rare, and dropping them

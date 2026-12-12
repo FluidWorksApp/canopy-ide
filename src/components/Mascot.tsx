@@ -15,7 +15,7 @@ export interface MascotProps {
   state: MascotState;
   /** Rendered box in px. Drives each mascot's own size ladder. */
   size?: number;
-  /** Overrides the state's own colour, for a lifecycle Canopy reads
+  /** Overrides the state's own colour, for a lifecycle ztide reads
    *  differently from the face (a lost agent wears `sleeping` in warn). */
   tone?: AshTone;
   /** The agent's own colour, when one is talking. Beats `tone`. */

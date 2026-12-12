@@ -11,7 +11,7 @@
 //   reworked   — a different session edited one of the session's files within
 //                7 days after it did.
 //   pass rate  — receipts with verdict "proven" over all receipts.
-//   time in review — PR opened (first seen by Canopy) to its merge commit.
+//   time in review — PR opened (first seen by ztide) to its merge commit.
 
 import { UNPLANNED, type OutcomeData, type ReceiptLike, type SpendData } from "./types";
 
@@ -25,7 +25,7 @@ export interface RevertCommit {
 
 export interface PrEdge {
   prNumber: number;
-  /** Ms; when Canopy first knew the PR existed. */
+  /** Ms; when ztide first knew the PR existed. */
   openedAt: number | null;
 }
 

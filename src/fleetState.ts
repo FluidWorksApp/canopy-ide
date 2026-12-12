@@ -1,4 +1,4 @@
-// Whether one CLI route is usable right now — the composition Canopy never
+// Whether one CLI route is usable right now — the composition ztide never
 // had. Install state, sign-in state, plan headroom and integration health each
 // exist today, read by three different surfaces that never agree; this module
 // folds one route's signals into a single verdict so the launcher, the router
@@ -42,7 +42,7 @@ export const FLEET_REASON_LABELS: Record<FleetReason, string> = {
   "plan-critical": "plan nearly spent",
   "plan-warn": "plan running low",
   "plan-stale": "usage reading is stale",
-  "integration-unhealthy": "Canopy integration needs repair",
+  "integration-unhealthy": "ztide integration needs repair",
 };
 
 /** ready — launch freely (cautions are notes, not objections).

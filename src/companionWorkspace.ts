@@ -239,7 +239,7 @@ export function agentReports(
       // Hedged, because this is asserted from digests: a CLI whose hooks are
       // not installed writes none at all, and the flat claim was false for
       // exactly the people most likely to ask.
-      : "No coding sessions reported in these projects — note that a CLI without Canopy's hooks installed reports nothing at all.",
+      : "No coding sessions reported in these projects — note that a CLI without ztide's hooks installed reports nothing at all.",
   };
 }
 

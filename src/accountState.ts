@@ -76,7 +76,7 @@ export function cliLoginText(
     case "unverified-in":
       return {
         text: `${who ?? "signed in"} (unverified)`,
-        title: `Canopy could not read ${cliName}'s login store (locked or access denied). This is the CLI's last record, not a checked login.`,
+        title: `ztide could not read ${cliName}'s login store (locked or access denied). This is the CLI's last record, not a checked login.`,
         signedIn: true,
       };
     case "signed-out":
@@ -88,7 +88,7 @@ export function cliLoginText(
     case "unknown":
       return {
         text: "—",
-        title: `Canopy can't read ${cliName}'s sign-in state — it keeps credentials somewhere we haven't verified`,
+        title: `ztide can't read ${cliName}'s sign-in state — it keeps credentials somewhere we haven't verified`,
         signedIn: false,
       };
     default:

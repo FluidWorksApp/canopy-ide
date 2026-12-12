@@ -96,7 +96,7 @@ describe("WorkflowView", () => {
     render(
       <WorkflowView
         projectId="project-1"
-        projectName="Canopy"
+        projectName="ztide"
         projectRoot="/repo"
         componentRoots={["/repo"]}
         onRun={onRun}
@@ -120,7 +120,7 @@ describe("WorkflowView", () => {
   it("does not reload the catalog when a parent re-render only changes array identity", async () => {
     const props = {
       projectId: "project-1",
-      projectName: "Canopy",
+      projectName: "ztide",
       projectRoot: "/repo",
       onRun: vi.fn(),
       onAnswer: vi.fn(),
@@ -153,7 +153,7 @@ describe("WorkflowView", () => {
     render(
       <WorkflowView
         projectId="project-1"
-        projectName="Canopy"
+        projectName="ztide"
         projectRoot="/repo"
         componentRoots={["/repo"]}
         onRun={vi.fn()}
@@ -175,7 +175,7 @@ describe("WorkflowView", () => {
     render(
       <WorkflowView
         projectId="project-1"
-        projectName="Canopy"
+        projectName="ztide"
         projectRoot="/repo"
         componentRoots={["/repo"]}
         onRun={onRun}
@@ -202,7 +202,7 @@ describe("WorkflowView", () => {
     render(
       <WorkflowView
         projectId="project-1"
-        projectName="Canopy"
+        projectName="ztide"
         projectRoot="/repo"
         componentRoots={["/repo"]}
         onRun={vi.fn()}

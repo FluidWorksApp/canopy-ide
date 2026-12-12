@@ -5,7 +5,6 @@ import { memoryLedger } from "../test/memoryLedger";
 
 const ledger = memoryLedger();
 const askBrain = vi.fn();
-const openShareDialog = vi.fn();
 
 vi.mock("../brainCall", () => ({ askBrain: (...a: unknown[]) => askBrain(...a) }));
 vi.mock("../ledger", () => ({
@@ -18,7 +17,6 @@ vi.mock("../ipc", () => ({
   fsSearch: vi.fn(async () => []),
   gitLog: vi.fn(async () => []),
 }));
-vi.mock("../shareCards", () => ({ openShareDialog: (...a: unknown[]) => openShareDialog(...a) }));
 
 // The suite runs on a loaded machine: give async UI more than the 1s default.
 configure({ asyncUtilTimeout: 8000 });
@@ -52,7 +50,6 @@ const plan: PlanData = {
 beforeEach(() => {
   ledger.rows.length = 0;
   askBrain.mockReset();
-  openShareDialog.mockReset();
   resetPlanGateForTests();
   resetPlanStoreForTests();
   localStorage.clear();
@@ -112,10 +109,6 @@ describe("PlanGateHost", () => {
     });
     const dialog = await screen.findByRole("dialog", { name: /Approve the plan/ });
     expect(dialog).toHaveTextContent("Before the agent starts · Orders");
-    await userEvent.click(screen.getByRole("button", { name: "Share plan to team" }));
-    expect(openShareDialog).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "plan", card: expect.objectContaining({ type: "plan", goal: "Show orders in pages" }) }),
-    );
     await userEvent.click(screen.getByRole("radio", { name: "Infinite scroll" }));
     await userEvent.click(screen.getByRole("button", { name: "Approve & start" }));
     await act(() => done);
@@ -125,26 +118,6 @@ describe("PlanGateHost", () => {
     expect(brief).toContain("(1) npm test passes");
     expect(brief).toContain("Out of scope, do not do: Change the API");
     expect(screen.queryByRole("dialog")).toBeNull();
-  }, 30_000);
-
-  it("steps the dialog aside once the plan is shared, keeping the agent waiting in the corner", async () => {
-    askBrain.mockResolvedValue({ ok: true, text: "", costUsd: 0, inputTokens: 1, outputTokens: 1, value: { ...plan, risk: "high" } });
-    const launch = vi.fn();
-    render(<PlanGateHost />);
-    act(() => {
-      void dispatchWithPlan({ request: "paginate orders", dir: "/repo", source: "task", label: "Orders" }, launch);
-    });
-    await screen.findByRole("dialog", { name: /Approve the plan/ });
-    await userEvent.click(screen.getByRole("button", { name: "Share plan to team" }));
-    const req = openShareDialog.mock.calls[0][0] as { onSent: (approvers: string[]) => void };
-    act(() => req.onSent(["u-dana"]));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText(/Waiting for approval:/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Open plan" }));
-    expect(await screen.findByRole("dialog", { name: /Approve the plan/ })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Wait for approval" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(launch).not.toHaveBeenCalled();
   }, 30_000);
 
   it("shows an inline plan in the corner for small work and lets the person open it", async () => {

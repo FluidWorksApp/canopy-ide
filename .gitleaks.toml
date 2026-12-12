@@ -16,7 +16,6 @@ paths = [
     '''^dist/''',
     '''^ds-bundle/''',
     '''^node_modules/''',
-    '''^portal/dist/''',
     '''^src-tauri/binaries/''',
     '''^src-tauri/target/''',
 ]
@@ -25,41 +24,6 @@ paths = [
 # Both the exact source path AND exact extracted value must match.
 [[rules]]
 id = "generic-api-key"
-
-[[rules.allowlists]]
-description = "Synthetic lifecycle idempotency UUID"
-condition = "AND"
-regexTarget = "secret"
-paths = ['''^packages/control-plane/lifecycle\.test\.mjs$''', '''^packages/control-plane/lib/credit-policy\.test\.mjs$''']
-regexes = ['''^f9b67dc0-f389-4ddb-b6c9-bb9aff258e67$''']
-
-[[rules.allowlists]]
-description = "Synthetic approve-once key id in the workspace gates test"
-condition = "AND"
-regexTarget = "secret"
-paths = ['''^packages/remote-host/gates\.test\.mjs$''']
-regexes = ['''^0123456789abcdef0123456789abcdef$''']
-
-[[rules.allowlists]]
-description = "Empty Anthropic environment override, not an API key"
-condition = "AND"
-regexTarget = "secret"
-paths = ['''^packages/remote-host/shared-agent-launch\.mjs$''']
-regexes = ['''^ANTHROPIC_API_KEY=$''']
-
-[[rules.allowlists]]
-description = "Synthetic HMAC key in the remote edge tests"
-condition = "AND"
-regexTarget = "secret"
-paths = ['''^packages/remote-edge/(edge|tokens)\.test\.mjs$''']
-regexes = ['''^synthetic-remote-edge-test-key-0123456789$''']
-
-[[rules.allowlists]]
-description = "RFC 6455 sample Sec-WebSocket-Key in the Canopy link upgrade test"
-condition = "AND"
-regexTarget = "secret"
-paths = ['''^src-tauri/src/canopy_link\.rs$''']
-regexes = ['''^dGhlIHNhbXBsZSBub25jZQ==$''']
 
 [[rules.allowlists]]
 description = "localStorage key name for remembered pinned tabs, not a credential"

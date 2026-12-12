@@ -27,7 +27,7 @@ describe("receipt markdown", () => {
   it("tells the agent only facts, on one line", () => {
     const msg = tellAgentMessage(r);
     expect(msg).not.toContain("\n");
-    expect(msg).toMatch(/^Workspace verification \(re-run by Canopy, not by you\): npm run test failed \(1 failing: src\/sum.test.ts > adds\); src\/sum.test.ts was modified/);
+    expect(msg).toMatch(/^Workspace verification \(re-run by ztide, not by you\): npm run test failed \(1 failing: src\/sum.test.ts > adds\); src\/sum.test.ts was modified/);
     expect(msg).toContain('package "left-padz" does not exist on the npm registry');
   });
 });

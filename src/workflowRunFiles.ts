@@ -16,7 +16,7 @@ export interface WorkflowRunFilesIo {
 
 const readme = (runId: string) =>
   `# Workflow run ${runId}\n\n` +
-  `Reports, verdicts and notes written by this run's agent steps. Canopy keeps ` +
+  `Reports, verdicts and notes written by this run's agent steps. ztide keeps ` +
   `this folder out of git through .git/info/exclude; delete it whenever the run ` +
   `is no longer useful.\n`;
 

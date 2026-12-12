@@ -1,4 +1,4 @@
-// Which agent CLI is Canopy's brain.
+// Which agent CLI is ztide's brain.
 //
 // The person connects one CLI they are already signed into, and that CLI powers
 // every piece of intelligence in the IDE: the companion, Build, repair, review,
@@ -32,7 +32,7 @@ export function chosenBrainId(): string {
 }
 
 /**
- * The CLI that powers Canopy's intelligence on this machine.
+ * The CLI that powers ztide's intelligence on this machine.
  *
  * The chosen brain if it is installed here, else the first CLI that is.
  * Falling through to the registry — the chosen brain again, then its first

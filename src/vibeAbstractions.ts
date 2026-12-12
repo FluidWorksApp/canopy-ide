@@ -1,4 +1,4 @@
-// The join between "what the user asked for" and "what Canopy will run".
+// The join between "what the user asked for" and "what ztide will run".
 //
 // parseVibeIntent reads the request; planInstall / planLink / planDeploy decide
 // whether it is safe and what it would take. This module is the one place that
@@ -8,11 +8,11 @@
 //
 // Two shapes come out, and the difference between them is the point:
 //
-//   - `run` is a single argv that Canopy can execute once the user agrees.
+//   - `run` is a single argv that ztide can execute once the user agrees.
 //     Installing a package and publishing a site are both of this kind.
-//   - `guide` is a sequence Canopy explicitly will NOT execute. Linking a
+//   - `guide` is a sequence ztide explicitly will NOT execute. Linking a
 //     service is the case: its steps include collecting an API key, and a
-//     secret has to come from the person who holds it. Canopy names the
+//     secret has to come from the person who holds it. ztide names the
 //     variables and where they go; it never asks a CLI to produce the value
 //     and never sees it.
 //
@@ -66,7 +66,7 @@ export interface AbstractionContext {
   deploy: Omit<DeployContext, "confirmed" | "verification">;
 }
 
-/** What Canopy proposes to do about an intent, or why it won't.
+/** What ztide proposes to do about an intent, or why it won't.
  *
  *  `verification` is a separate argument for the same reason it is absent from
  *  the context: it must come from whoever actually watched the checks run. */
@@ -128,7 +128,7 @@ function proposeLink(providerId: string, ctx: AbstractionContext): AbstractionPr
     };
   }
   // Deliberately never a `run`. One of these steps is "give me your API key",
-  // and the moment Canopy executes that on the user's behalf it is handling a
+  // and the moment ztide executes that on the user's behalf it is handling a
   // secret it has no business holding.
   const lines = plan.steps.map((step) => {
     switch (step.kind) {

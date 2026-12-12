@@ -86,7 +86,7 @@ export interface AssociationGroup {
 }
 
 /**
- * The mappings Canopy ships. Each one is a file type Monaco's bundled grammars
+ * The mappings ztide ships. Each one is a file type Monaco's bundled grammars
  * miss, pointed at the closest grammar that does exist — the same trade VS Code
  * users make by hand with `files.associations` when an extension isn't
  * installed. Close beats grey: Astro's markup, script and style blocks all
@@ -286,7 +286,7 @@ export function customLanguageFor(
   return bestMatch(custom, name);
 }
 
-/** Canopy's gap-filling mapping for this file, if any. Checked after Monaco's
+/** ztide's gap-filling mapping for this file, if any. Checked after Monaco's
  *  registry, so a real grammar always wins over an approximation. */
 export function extraLanguageFor(path: string): string | undefined {
   const name = path.split(/[\\/]/).pop() ?? path;
@@ -296,7 +296,7 @@ export function extraLanguageFor(path: string): string | undefined {
 export interface AssociationRow {
   pattern: string;
   language: string;
-  /** Shipped by Canopy (as opposed to added by the user). */
+  /** Shipped by ztide (as opposed to added by the user). */
   builtin: boolean;
   /** Shipped, but pointed somewhere else by the user. */
   overridden: boolean;

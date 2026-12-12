@@ -575,7 +575,7 @@ export function updateTaskRun(
 }
 
 /** Settle anything left `running` by a previous app launch. Micro-task tabs are
- *  never restored, so a task in flight when Canopy quit has no terminal to come
+ *  never restored, so a task in flight when ztide quit has no terminal to come
  *  back to and no way to ever report — without this it stays `running` for
  *  good: invisible to the history tab (which lists only finished runs), yet
  *  still taking up one of the 200 slots. Call once, on startup, before anything
@@ -694,7 +694,7 @@ export function resolveTaskFile(file: string, cwd: string): string {
   return `${repo}/${absolute.slice(cwd.length + 1)}`;
 }
 
-/** Is this path inside Canopy's research store?
+/** Is this path inside ztide's research store?
  *
  *  Those artifacts are real and worth opening, but they live outside every
  *  registered workspace root by design, so the editor's reader cannot reach

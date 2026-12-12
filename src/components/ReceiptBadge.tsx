@@ -13,7 +13,6 @@ import { reverify, tellAgent, verifyNow } from "../receipts/engine";
 import { receiptMarkdown, tellAgentMessage } from "../receipts/markdown";
 import { getSettings, subscribeSettings, updateSettings } from "../settings";
 import { ledgerRoot } from "../ledger";
-import { buildReportCard, shareWith } from "../shareCards";
 import * as ipc from "../ipc";
 import "./receipts.css";
 
@@ -112,15 +111,6 @@ export function ReceiptBadge({
                         .catch(() => setNotice("Could not copy the receipt."))
                   : undefined
               }
-              onShare={
-                record
-                  ? () =>
-                      shareWith(async () => ({
-                        kind: "share",
-                        card: await buildReportCard("Canopy workspace", `Proof receipt: ${STATUS_META[record.status].label}`, receiptMarkdown(record), record.cwd),
-                      }))
-                  : undefined
-              }
               onTellAgent={
                 record?.ptyId != null
                   ? () =>
@@ -137,7 +127,7 @@ export function ReceiptBadge({
                       if (lines.length) next[root] = lines;
                       else delete next[root];
                       updateSettings({ receiptCommands: next });
-                      setNotice(lines.length ? "Saved. Re-verify to run them." : "Cleared — Canopy will detect checks again.");
+                      setNotice(lines.length ? "Saved. Re-verify to run them." : "Cleared — ztide will detect checks again.");
                     }
                   : undefined
               }

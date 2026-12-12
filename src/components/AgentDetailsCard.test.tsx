@@ -101,13 +101,9 @@ vi.mock("../sessionActivity", async (importOriginal) => ({
     compactions: [],
   }),
 }));
-vi.mock("../remoteExecution/workspace", () => ({
-  activeWorkspace: () => undefined,
-}));
 
 import { AgentDetailsCard, prStatusLabel } from "./AgentDetailsCard";
 import { workingCheckout } from "../agentCheckout";
-import { liveEnvironments } from "../environments/live";
 import * as ipc from "../ipc";
 import * as links from "../links";
 
@@ -154,83 +150,6 @@ beforeEach(async () => {
   vi.mocked(runCommitPushPr).mockClear();
 });
 
-describe("AgentDetailsCard on another machine", () => {
-  it("reads branch and changes from that machine and does not look up a PR from this Mac", async () => {
-    const invoke = vi.fn(async () => ({
-      is_repo: true,
-      branch: "agent/claude-x",
-      entries: [{}],
-    }));
-    liveEnvironments.register(
-      {
-        id: "remote:w1",
-        name: "Coraa Workstation",
-        host: { invoke } as never,
-        status: "connected",
-        readOnly: false,
-      },
-      { secondary: true },
-    );
-    vi.mocked(ipc.gitStatus).mockClear();
-    vi.mocked(ipc.ghPrList).mockClear();
-    setup({
-      machine: { env: "remote:w1", name: "Coraa Workstation" },
-      repo: undefined,
-      cwd: "/w/app-wt-agent",
-    });
-    expect(screen.getByText("Coraa Workstation")).toBeInTheDocument();
-    expect(await screen.findByText("agent/claude-x")).toBeInTheDocument();
-    expect(invoke).toHaveBeenCalledWith("git_status", {
-      path: "/w/app-wt-agent",
-    });
-    expect(ipc.gitStatus).not.toHaveBeenCalled();
-    expect(ipc.ghPrList).not.toHaveBeenCalled();
-    liveEnvironments.unregister("remote:w1");
-  });
-});
-
-describe("file assets of an agent on another machine", () => {
-  it("opens read-only through that machine, not through this window's file tabs", async () => {
-    const invoke = vi.fn(async (command: string) =>
-      command === "git_status"
-        ? { is_repo: true, branch: "agent/x", entries: [] }
-        : { b64: "" },
-    );
-    liveEnvironments.register(
-      {
-        id: "remote:w1",
-        name: "Coraa Workstation",
-        host: { invoke } as never,
-        status: "connected",
-        readOnly: false,
-      },
-      { secondary: true },
-    );
-    const seen = vi.fn();
-    window.addEventListener("canopy:open-remote-file", seen);
-    const onOpenAsset = vi.fn();
-    setup({
-      machine: { env: "remote:w1", name: "Coraa Workstation" },
-      repo: undefined,
-      cwd: "/w/app",
-      onOpenAsset,
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Assets/ }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: /risk report\.md/ }),
-    );
-    expect(onOpenAsset).not.toHaveBeenCalled();
-    expect(seen).toHaveBeenCalledTimes(1);
-    expect((seen.mock.calls[0][0] as CustomEvent).detail).toMatchObject({
-      env: "remote:w1",
-      machine: "Coraa Workstation",
-      path: "/w/app/docs/risk report.md",
-    });
-    window.removeEventListener("canopy:open-remote-file", seen);
-    liveEnvironments.unregister("remote:w1");
-  });
-});
-
 describe("workingCheckout", () => {
   const trees = [{ path: "/code/app" }, { path: "/code/app-wt-gpu" }, { path: "/code/app-wt-docs" }];
   it("is the worktree of the newest edit outside where the agent started", () => {
@@ -252,9 +171,8 @@ describe("workingCheckout", () => {
 });
 
 describe("AgentDetailsCard", () => {
-  it("shows machine, branch, PR, changes, subagents and a task summary", async () => {
+  it("shows branch, PR, changes, subagents and a task summary", async () => {
     setup();
-    expect(screen.getByText("This Mac")).toBeInTheDocument();
     expect(await screen.findByText("feat/x")).toBeInTheDocument();
     expect(await screen.findByText("#12")).toBeInTheDocument();
     expect(screen.getByText("Ready")).toBeInTheDocument();
@@ -569,13 +487,6 @@ describe("AgentDetailsCard", () => {
     const bar = screen.getByRole("progressbar", { name: "Tasks done" });
     expect(bar).toHaveAttribute("aria-valuenow", "1");
     expect(bar).toHaveAttribute("aria-valuemax", "3");
-  });
-
-  it("offers to send the project to a workspace only when asked to, and calls back", () => {
-    const onSendToWorkspace = vi.fn();
-    setup({ onSendToWorkspace });
-    fireEvent.click(screen.getByRole("button", { name: /To a workspace/ }));
-    expect(onSendToWorkspace).toHaveBeenCalledOnce();
   });
 
   it("settles the agent from the card", () => {

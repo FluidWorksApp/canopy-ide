@@ -112,7 +112,6 @@ function Harness({ life, deps, initial }: { life: string; deps: CompactionDeps; 
     cwd: "/repo",
     live: true,
     lifeState: life,
-    remote: false,
     activity: act0,
     deps,
     refresh: () => {},

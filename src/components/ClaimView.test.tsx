@@ -99,7 +99,7 @@ describe("a claim's detail page", () => {
     expect(onOpenFile).toHaveBeenCalledWith("/repo/src/auth.ts");
   });
 
-  it("admits when Canopy no longer has the claim, instead of showing it as live", async () => {
+  it("admits when ztide no longer has the claim, instead of showing it as live", async () => {
     history.length = 0;
     view();
     await waitFor(() => expect(screen.getByText(/no longer has a record/)).toBeTruthy());

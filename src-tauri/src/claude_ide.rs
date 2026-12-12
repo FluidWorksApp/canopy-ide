@@ -1,11 +1,11 @@
-//! Claude Code's own IDE protocol, served by Canopy.
+//! Claude Code's own IDE protocol, served by ztide.
 //!
 //! `claude` running in a VS Code or JetBrains terminal finds its editor through
 //! a lock file and talks to it over a loopback WebSocket: the editor shows each
 //! proposed edit as a diff the user can accept, tweak or reject; it feeds the
 //! CLI the user's selection; it answers "what errors does this file have" from
 //! the language server it keeps warm. This module is that editor end, so a
-//! Claude agent tab in Canopy behaves like one in an IDE — without Canopy
+//! Claude agent tab in ztide behaves like one in an IDE — without ztide
 //! pretending to be VS Code.
 //!
 //! The wire contract is the one verified against Claude Code 2.1.310 by capture
@@ -14,11 +14,11 @@
 //!
 //!   - One server per agent PTY, its port handed to the PTY as
 //!     `CLAUDE_CODE_SSE_PORT`. That variable alone turns auto-connect on, pins
-//!     the CLI to *this* server even when several Canopy locks match its cwd,
+//!     the CLI to *this* server even when several ztide locks match its cwd,
 //!     and skips the VS Code ancestor-pid rule — so `TERM_PROGRAM` is never
 //!     spoofed.
 //!   - The lock goes into the `CLAUDE_CONFIG_DIR` the PTY actually gets, which
-//!     Canopy sets per CLI profile. A lock in the wrong directory is a server
+//!     ztide sets per CLI profile. A lock in the wrong directory is a server
 //!     nobody finds.
 //!   - The upgrade must echo `Sec-WebSocket-Protocol: mcp`, or the CLI drops
 //!     the socket before `initialize`.
@@ -64,7 +64,7 @@ pub const LAUNCH_MARKER: &str = "CANOPY_CLAUDE_IDE";
 
 const AUTH_HEADER: &str = "x-claude-code-ide-authorization";
 /// What `/ide`, the selection echo and "Opened changes in …" call us.
-const IDE_NAME: &str = "Canopy";
+const IDE_NAME: &str = "ztide";
 /// Anything but "Claude Code JetBrains Plugin", which makes the CLI skip the
 /// diagnostics baseline.
 const SERVER_NAME: &str = "canopy";
@@ -154,7 +154,7 @@ impl Launch {
     /// The variables that point the CLI at this server. `SSE_PORT` is a
     /// misleading name kept from the old transport: it only selects which lock
     /// to use, and the lock says "ws". Auto-install is skipped because there is
-    /// no extension to install: Canopy is the IDE.
+    /// no extension to install: ztide is the IDE.
     pub fn env(&self) -> [(&'static str, String); 2] {
         [
             ("CLAUDE_CODE_SSE_PORT", self.port.to_string()),
@@ -332,7 +332,7 @@ impl ClaudeIde {
         }
     }
 
-    /// The user answered a diff in Canopy. `Err` when it is no longer pending —
+    /// The user answered a diff in ztide. `Err` when it is no longer pending —
     /// answered in the terminal first, which is the race this protocol has by
     /// design, so the caller just closes its view.
     pub fn resolve_diff(
@@ -399,7 +399,7 @@ impl ClaudeIde {
             .iter()
             .find(|s| Some(s.pty_id) == prefer)
             .or_else(|| targets.iter().max_by_key(|s| last_input_ms(s.pty_id)))
-            .ok_or("No Claude Code session in this component is connected to Canopy")?;
+            .ok_or("No Claude Code session in this component is connected to ztide")?;
         let mut params = json!({"filePath": path});
         if let (Some(start), Some(end)) = (line_start, line_end) {
             params["lineStart"] = start.into();
@@ -780,7 +780,7 @@ async fn tool_call(hub: &Arc<Hub>, session: &Arc<Session>, name: &str, args: &Va
             ToolReply::Result(text_content(&[&shaped.to_string()]))
         }
         "executeCode" => ToolReply::Result(json!({
-            "content": [{"type": "text", "text": "executeCode is not supported: Canopy has no Jupyter kernel to run code in."}],
+            "content": [{"type": "text", "text": "executeCode is not supported: ztide has no Jupyter kernel to run code in."}],
             "isError": true,
         })),
         other => ToolReply::Error(-32602, format!("Unknown tool: {other}")),
@@ -972,7 +972,7 @@ fn tools() -> Value {
 
 // ---- Tauri commands ----------------------------------------------------------
 
-/// Accept (with the final contents) or reject a diff shown in Canopy.
+/// Accept (with the final contents) or reject a diff shown in ztide.
 #[tauri::command]
 pub fn claude_ide_resolve_diff(
     state: tauri::State<'_, ClaudeIde>,
@@ -1152,7 +1152,7 @@ mod tests {
         let lock: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(
             lock,
-            json!({"pid": 4242, "workspaceFolders": ["/w/app"], "ideName": "Canopy", "transport": "ws", "authToken": launch.token})
+            json!({"pid": 4242, "workspaceFolders": ["/w/app"], "ideName": "ztide", "transport": "ws", "authToken": launch.token})
         );
         assert_eq!(launch.token.len(), 64);
         #[cfg(unix)]

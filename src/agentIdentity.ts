@@ -14,7 +14,7 @@
 // The rule the whole thing exists to enforce: a near-miss produces no brand.
 // Rungs 1-4 are exact, and only they set an `id`; rung 5 gets a row and its own
 // name, never someone else's logo. Nothing here asks the user anything — rung 3
-// is derived by watching the hook stream, so an in-house CLI Canopy has never
+// is derived by watching the hook stream, so an in-house CLI ztide has never
 // heard of names itself the first time it reports a single event.
 
 import { POLICY, agentLife } from "../shared/agentLife";

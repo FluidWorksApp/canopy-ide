@@ -157,7 +157,7 @@ export function workspaceRows(
 //
 // Two checkouts of the same repo both run `npm run dev`, both read the same
 // hard-coded port out of the same vite config, and the second one either dies
-// or silently picks another number that nothing else in Canopy knows about.
+// or silently picks another number that nothing else in ztide knows about.
 // That is the whole reason parallel workspaces didn't work in practice.
 //
 // A lease fixes the number *per workspace folder* instead: stable across
@@ -293,7 +293,7 @@ export function portForPath(cwd: string): number | null {
 // ---------------------------------------------------------------------------
 // Who is working where.
 //
-// A run, a workspace and an agent were three facts Canopy held separately: the
+// A run, a workspace and an agent were three facts ztide held separately: the
 // Servers panel knew a dev server was up in a directory, the Git panel knew a
 // branch had a folder, and the Agents panel knew a session existed — and
 // nothing joined them. So "which agent is running this server, and on what
@@ -309,7 +309,7 @@ export function portForPath(cwd: string): number | null {
 export interface AgentRef {
   sessionId: string;
   /** The terminal it runs in — how it is messaged, and how its liveness is
-   *  answered. Null for a session with no Canopy terminal behind it. */
+   *  answered. Null for a session with no ztide terminal behind it. */
   ptyId: number | null;
   /** The CLI, e.g. "claude". Not the branch and not the tab title. */
   name: string;

@@ -1,6 +1,6 @@
 //! The preview browser: a real headless Chromium on this computer, owned by a
 //! Node process (`packages/remote-host/preview-host.mjs`, T3 Code's server
-//! browser on the pieces Canopy already ported), streamed into preview tabs.
+//! browser on the pieces ztide already ported), streamed into preview tabs.
 //! Cookies are first-party and the profile persists, so logins hold.
 //!
 //! This module only starts and stops that process. It is started once, on the

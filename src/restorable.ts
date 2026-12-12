@@ -31,7 +31,7 @@ export interface Restorable {
  * Where a resume of this session has to run.
  *
  * Never `cwd` on its own. That is where the agent was when it last reported,
- * and it moves: an agent that cds, a session Canopy relocates into a worktree,
+ * and it moves: an agent that cds, a session ztide relocates into a worktree,
  * or — the one that bites — a resume that already went to the wrong place and
  * whose hooks then wrote *that* directory back onto the digest. Agents that
  * namespace a conversation by directory (claude, gemini, cursor) only find it

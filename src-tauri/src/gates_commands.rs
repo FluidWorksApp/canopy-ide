@@ -20,7 +20,7 @@ fn now_ms() -> u64 {
 /// Write the approved gates for the repository `cwd` belongs to. Keyed by the
 /// ledger's canonical root, so every worktree of a repo shares one policy just
 /// as it shares one ledger. Returns the file written.
-/// Tell the hook whether "Skip permission prompts" is on, so Canopy's own
+/// Tell the hook whether "Skip permission prompts" is on, so ztide's own
 /// confirmation for deleting files outside the project follows the same switch.
 #[tauri::command]
 pub async fn gates_set_global(skip_permissions: bool) -> Result<(), String> {

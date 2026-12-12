@@ -1,7 +1,7 @@
 // What a turn actually proved, read back out of the durable ledger.
 //
 // Every attempt records verification observations, a verdict, the route it ran
-// on, a checkpoint decision, capped artifacts and Canopy's own transcript — and
+// on, a checkpoint decision, capped artifacts and ztide's own transcript — and
 // until this component none of it was ever read. It hangs under an expanded row
 // in TaskHistoryView rather than in a panel of its own: the question it answers
 // ("what was actually checked, and on what?") is the same question that row is
@@ -213,7 +213,7 @@ function Attempt({ evidence }: { evidence: AttemptEvidence }) {
                   checkpoint.commit ? ` as ${checkpoint.commit.slice(0, 12)}` : ""
                 }.`
               : checkpoint.outcome === "held"
-                ? "The policy allowed an automatic save; Canopy held it because no checkpoint has been observed working on this machine yet."
+                ? "The policy allowed an automatic save; ztide held it because no checkpoint has been observed working on this machine yet."
                 : `Not saved automatically: ${
                     checkpoint.reasons.length > 0
                       ? checkpoint.reasons.join(", ")
@@ -330,7 +330,7 @@ export function TaskEvidence({ runId }: TaskEvidenceProps) {
         ))
       )}
 
-      {/* Canopy's own transcript, not the CLI's. It is the copy that survives
+      {/* ztide's own transcript, not the CLI's. It is the copy that survives
           the session being forgotten, which is the only reason it is written. */}
       {evidence.transcript.length > 0 && (
         <details className="task-history-fold task-evidence-transcript">

@@ -115,11 +115,11 @@ const ENGINE_INIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 const ENGINE_INIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
 
 const RUNTIME_UNAVAILABLE_MESSAGE: &str =
-    "Dictation can't load its speech model — the speech runtime wasn't found. Restart Canopy and try again.";
+    "Dictation can't load its speech model — the speech runtime wasn't found. Restart ztide and try again.";
 const ENGINE_INIT_TIMEOUT_MESSAGE: &str =
-    "Dictation can't load its speech model — startup took too long. Restart Canopy and try again.";
+    "Dictation can't load its speech model — startup took too long. Restart ztide and try again.";
 const ENGINE_INIT_FAILED_MESSAGE: &str =
-    "Dictation can't load its speech model — the speech runtime couldn't start. Restart Canopy and try again.";
+    "Dictation can't load its speech model — the speech runtime couldn't start. Restart ztide and try again.";
 
 // How far either side of a chunk boundary to hunt for the quietest frame, so
 // splits land in a pause rather than mid-word.
@@ -296,7 +296,7 @@ impl EngineInitFailure {
 /// In load-dynamic builds, a failure in that lookup is particularly dangerous:
 /// ort rc.12 constructs its error while its global API OnceLock is initializing,
 /// which can re-enter the same lock and deadlock before our outer timeout gets
-/// a useful error. Canopy has one supported runtime source — the path set from
+/// a useful error. ztide has one supported runtime source — the path set from
 /// the app bundle in production, or explicitly by a bare dev launch — so prove
 /// that source exists before entering ort at all.
 fn speech_runtime_path(value: Option<std::ffi::OsString>) -> Result<PathBuf, String> {
@@ -1112,7 +1112,7 @@ pub async fn dictation_stop(
             return Err(
                 "The microphone delivered no audio — macOS is blocking mic access. \
                  Allow it in System Settings → Privacy & Security → Microphone \
-                 (for dev builds: allow the terminal app Canopy is launched from), \
+                 (for dev builds: allow the terminal app ztide is launched from), \
                  then try again."
                     .to_string(),
             );
@@ -1140,7 +1140,7 @@ pub async fn dictation_stop(
     );
     if peak < 0.004 {
         return Err(
-            "Mic captured only silence — check the input device and Canopy's \
+            "Mic captured only silence — check the input device and ztide's \
              microphone permission (System Settings → Privacy & Security → Microphone)"
                 .into(),
         );

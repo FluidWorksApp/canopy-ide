@@ -27,7 +27,7 @@ import {
  *  "Add to Claude" mention went to. */
 export const CLAUDE_MENTIONED_EVENT = "canopy:claude-mentioned";
 
-/** How long a `{uri}` baseline waits for a file Canopy didn't have open to get
+/** How long a `{uri}` baseline waits for a file ztide didn't have open to get
  *  its first markers. Inside the CLI's 500 ms, with room for the round trip;
  *  a cold server misses it and the file is answered as unknown (`[]`). */
 const BASELINE_WAIT_MS = 300;
@@ -78,7 +78,7 @@ const fileDiagnostics = (resource: monaco.Uri, uri = resource.toString()) => ({
 });
 
 /** The `{uri}` baseline the CLI takes just before it writes a file. A file
- *  Canopy has open answers from its markers at once; one it doesn't is opened
+ *  ztide has open answers from its markers at once; one it doesn't is opened
  *  for the language server and kept warm for the fetch after the write, and
  *  answered only if the server publishes in time — an empty baseline for a
  *  file with existing errors would report all of them as new. */
@@ -210,7 +210,7 @@ export async function addToClaude(
   if (model.uri.scheme !== "file") return "Only a file on disk can be sent to Claude.";
   const path = model.uri.path;
   if (!hasSessionFor(claudeIdeState(), path))
-    return "No Claude Code session in this component is connected to Canopy.";
+    return "No Claude Code session in this component is connected to ztide.";
   try {
     const ptyId = await ipc.claudeIdeAtMention({
       path,

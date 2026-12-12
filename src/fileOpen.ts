@@ -15,7 +15,7 @@ import type { ViewerKind } from "./components/viewers";
  * media and model weights — opening one is always a mistake, at any size, so
  * these are refused before the size test.
  *
- * Deliberately absent: everything Canopy *does* render natively — .pdf, .docx,
+ * Deliberately absent: everything ztide *does* render natively — .pdf, .docx,
  * .xlsx, .ipynb and the image formats are binary too, and they have viewers.
  */
 const BINARY_EXTENSIONS = new Set([

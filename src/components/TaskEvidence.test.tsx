@@ -204,7 +204,7 @@ describe("TaskEvidence", () => {
     expect(read).toHaveBeenCalledWith("artifact_check");
   });
 
-  it("shows Canopy's own transcript", async () => {
+  it("shows ztide's own transcript", async () => {
     ledger({
       transcript: [
         { seq: 1, runId: "run-1", kind: "user", body: "Make it blue", createdAt: 1 },

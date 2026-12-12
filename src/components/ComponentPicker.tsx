@@ -8,26 +8,14 @@ import {
   rankComponents,
   type PickerComponent,
 } from "../componentPicker";
-import {
-  automaticPreference,
-  preferenceKey,
-  targetKey,
-  targetPreference,
-  type DisplayTarget,
-  type Preference,
-} from "../placement/types";
 
-/** Selects a component and, for agent launches, the concrete execution machine.
- * Shell launches omit machineTargets and retain their existing component-only
- * behavior. */
+/** Selects the component an agent or shell opens in, and the CLI account. */
 export function ComponentPicker({
   title,
   components,
   recents,
   activePath,
   preferPath,
-  machineTargets,
-  initialMachine = automaticPreference(),
   accounts,
   fixedComponent,
   onPick,
@@ -42,22 +30,18 @@ export function ComponentPicker({
   activePath?: string | null;
   /** A component the person pointed at (a right-click on it): it comes first and is preselected, ahead of recents. */
   preferPath?: string | null;
-  /** Present for an agent launch. Includes This Mac and connected machines. */
-  machineTargets?: DisplayTarget[];
-  initialMachine?: Preference;
   /** Present for an agent launch whose CLI has several accounts. */
   accounts?: { profiles: { id: string; label: string }[]; initial: string };
   /** The component is already decided (an agent starts in the one in front), so
    *  the list and the question are left out and only the choices that remain
-   *  (where to run, which account) are asked. */
+   *  (which account) are asked. */
   fixedComponent?: PickerComponent;
-  onPick: (component: PickerComponent, machine?: Preference, profileId?: string) => void;
+  onPick: (component: PickerComponent, profileId?: string) => void;
   onCancel: () => void;
 }) {
   useEscapeLayer(true, { onEscape: () => cancel() });
   const [query, setQuery] = useState("");
   const [selectedRow, setSelectedRow] = useState(0);
-  const [machine, setMachine] = useState<Preference>(initialMachine);
   const [profileId, setProfileId] = useState<string | undefined>(accounts?.initial);
   const fixed = fixedComponent;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -72,23 +56,6 @@ export function ComponentPicker({
   const ghost = completion(query, rows[0]);
   const lastUsed = recents.length ? ordered[0]?.id : undefined;
   const current = preferPath ? undefined : componentAt(components, activePath)?.id;
-  const machineChoices = machineTargets
-    ? [
-        { key: "automatic", label: "Automatic", preference: automaticPreference() },
-        ...machineTargets.map((item) => ({
-          key: targetKey(item.target),
-          label: item.name,
-          preference: targetPreference(item.target),
-        })),
-        ...(machine.mode === "target" && !machineTargets.some((item) => targetKey(item.target) === targetKey(machine.target))
-          ? [{
-              key: targetKey(machine.target),
-              label: `Unavailable machine (${machine.target.kind === "remote" ? machine.target.workspaceId : "This Mac"})`,
-              preference: targetPreference(machine.target),
-            }]
-          : []),
-      ]
-    : [];
 
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => setSelectedRow(0), [query]);
@@ -105,14 +72,8 @@ export function ComponentPicker({
   // The account is passed only when this launch offered a choice, so a picker
   // without one calls `onPick` exactly as it always did.
   const pick = (component: PickerComponent) => {
-    const where = machineTargets ? machine : undefined;
-    if (profileId === undefined) onPick(component, where);
-    else onPick(component, where, profileId);
-  };
-
-  const selectMachineByKey = (key: string) => {
-    const choice = machineChoices.find((item) => item.key === key);
-    if (choice) setMachine(choice.preference);
+    if (profileId === undefined) onPick(component);
+    else onPick(component, profileId);
   };
 
   return (
@@ -141,39 +102,6 @@ export function ComponentPicker({
             <span className="cpick-title-dim"> in which component?</span>
           )}
         </div>
-        {machineTargets && (
-          <div className="cpick-machine">
-            <span className="cpick-machine-label">Run on</span>
-            <div className="cpick-machine-options" role="radiogroup" aria-label="Run on machine">
-              {machineChoices.map((choice) => {
-                const checked = preferenceKey(machine) === choice.key;
-                return (
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={checked}
-                    tabIndex={checked ? 0 : -1}
-                    className={checked ? "is-selected" : ""}
-                    key={choice.key}
-                    onClick={() => setMachine(choice.preference)}
-                    onKeyDown={(event) => {
-                      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-                      event.preventDefault();
-                      const direction = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
-                      const currentIndex = machineChoices.findIndex((item) => item.key === choice.key);
-                      const next = (currentIndex + direction + machineChoices.length) % machineChoices.length;
-                      selectMachineByKey(machineChoices[next].key);
-                      const buttons = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("button[role=radio]");
-                      buttons?.[next]?.focus();
-                    }}
-                  >
-                    {choice.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
         {accounts && (
           <div className="cpick-machine">
             <span className="cpick-machine-label">Account</span>

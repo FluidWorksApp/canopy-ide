@@ -11,7 +11,7 @@ rust-version.workspace = true
 default-run = "canopy"
 
 [workspace]
-members = ["../crates/canopy-core", "../crates/canopy-service", "../crates/canopy-pty-host"]
+members = ["../crates/canopy-core", "../crates/canopy-pty-host"]
 
 [workspace.package]
 rust-version = "1.82"
@@ -43,10 +43,6 @@ default = ["dictation"]
 # The selftest (and the CI job that runs it) builds with it for exactly that
 # reason: it must test the frontend it was built with.
 custom-protocol = ["tauri/custom-protocol"]
-# Remote desktop control (desk.rs): real screen capture (xcap) and input
-# injection (enigo). Off by default builds still run the whole protocol and
-# consent flow, but report that native capture is unavailable.
-desk-native = ["dep:enigo", "dep:xcap"]
 dictation = [
     "dep:transcribe-rs",
     "dep:ort",
@@ -56,12 +52,6 @@ dictation = [
 
 [dependencies]
 canopy-core = { path = "../crates/canopy-core" }
-# Settings → Remote access → Tailscale: talks to the INSTALLED Tailscale through
-# its CLI (version / status / whois only) and holds the tailnet allowlist.
-# No default features: the iroh transport is not used by the app yet, and
-# pulling it would add its whole dependency tree to the build and the notices.
-canopy-term-net = { path = "../crates/canopy-term-net", default-features = false }
-enigo = { version = "=0.6.1", optional = true }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # io-util: the MCP client reads its stdio servers a line at a time (AsyncBufReadExt).
 # rt-multi-thread: Tauri already builds its shared runtime multi-threaded, but
@@ -69,33 +59,16 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # this feature — relying on Tauri's own feature set to enable it would compile
 # today and break the day Tauri changes it.
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "process", "net", "io-util", "fs"] }
-# Canopy Remote: an embedded HTTP + WebSocket server that serves the mobile
-# control portal and bridges it to the local command surface (projects, agent
-# status, PTY I/O). axum is the tokio-native choice and reuses the runtime Tauri
-# already runs; include_dir bakes the built portal SPA into the binary so it
-# ships offline with no runtime asset-path resolution.
+# Local HTTP + WebSocket servers: the agent context bridge, the preview proxy,
+# the device hub and Claude Code's IDE bridge. Reuses Tauri's tokio runtime.
 axum = { version = "0.7", features = ["ws"] }
-# Team relay over WebSocket: the relay's transport-agnostic crypto rides a
-# WebSocket so a team session travels the SAME axum ingress — and thus the same
-# LAN URL or active tunnel — as Canopy Remote (one endpoint, two PIN-gated
-# routes). tokio-tungstenite is the join-side dial (wss through the tunnel); the
-# host side upgrades axum's own WebSocket. rustls-webpki-roots so public tunnel
-# certs (Cloudflare / ngrok) validate; futures-util drives the sink/stream.
-tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "handshake"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
-include_dir = "0.7"
 # Preview proxy: the raw-byte WebSocket tunnel (dev-server HMR through the
 # in-app browser) needs hyper's upgrade types and hyper-util's Tokio IO shim.
 # Both are already in the tree under axum, so this adds names, not weight.
 hyper = { version = "1", default-features = false, features = ["server", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio", "service"] }
-# A scannable QR of the portal URL so pairing a phone is "scan + type the PIN".
-# Pure-Rust encoder; the SVG is hand-built from the matrix (no render feature).
-qrcode = { version = "0.14", default-features = false }
-# rustls (ring provider) is installed process-wide at startup so tokio-tungstenite's
-# wss:// connector — the team relay's internet transport through a tunnel — has a
-# default crypto provider. No direct rustls types are used beyond that install.
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
 serde_json = "1.0"
 toml = "0.8"
 serde = { version = "1.0", features = ["derive"] }
@@ -106,8 +79,6 @@ tauri-plugin-log = "2"
 tauri-plugin-dialog = "2"
 # PTY: cross-platform pseudo-terminal, the core of the terminal feature
 portable-pty = "0.9"
-# portable-pty's error type, which the proxy MasterPty (tailnet_client.rs) must name
-anyhow = "1"
 # File watching for external-change detection (diff-first workflow)
 notify = "8"
 # .gitignore semantics for the file walk behind quick-open, find-in-files and
@@ -129,7 +100,6 @@ trash = "5.2.3"
 # derives keys and integrity-checks transferred files. All pure-Rust RustCrypto
 # — the relay transport itself stays std::net, no async/TLS stack pulled in.
 sha2 = "0.10"
-spake2 = "0.4"
 hkdf = "0.12"
 chacha20poly1305 = "0.10"
 # Compact text encoding for binary file chunks tunnelled as JSON relay frames.
@@ -157,10 +127,6 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 # OS CSPRNG for per-transfer key-derivation salts (nonce separation across
 # file-transfer retries). Already present transitively via spake2/rand_core.
 getrandom = "0.2"
-# Long-term identity keys for trust-on-first-use: each Canopy signs its relay
-# session with an Ed25519 key so a reused join code can't silently impersonate
-# a teammate across sessions.
-ed25519-dalek = "2"
 hex = "0.4"
 # Rules compiled into gates (gates.rs): globs for protected paths and linear-time
 # regexes for command patterns. Both already in the tree via `ignore`.
@@ -192,8 +158,6 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 # Unpack the .tar.gz model bundles (dictation) and the System One server (system_one.rs).
 flate2 = "1"
 tar = "0.4"
-tauri-plugin-updater = "2.10.1"
-tauri-plugin-process = "2.3.1"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 # Registers canopy:// with the OS so a browser's "Open in Canopy" launches the
@@ -208,12 +172,6 @@ tauri-plugin-notification = "2"
 libc = "0.2"
 # Hosted terminals (on by default on Unix, a Settings toggle) (pty_hosted.rs); the host binary is its own crate.
 canopy-pty-host = { path = "../crates/canopy-pty-host" }
-
-# desk.rs screen capture. xcap on Linux pulls libpipewire (libspa-sys) which the
-# build and CI images do not carry, so Linux capture is not wired up and
-# reports a clear error. Windows and macOS use it behind `desk-native`.
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-xcap = { version = "=0.9.9", optional = true }
 
 # canopy_screenshot: the webview's own snapshot API, so capturing our own window
 # needs no Screen Recording permission. Same objc2 generation wry already links,
@@ -283,8 +241,6 @@ codegen-units = 1
 
 [dev-dependencies]
 keepass = { version = "0.13", default-features = false, features = ["save_kdbx4"] }
-# The crate's scripted CliRunner and anonymised fixtures, for tailnet.rs tests only.
-canopy-term-net = { path = "../crates/canopy-term-net", default-features = false, features = ["test-support"] }
 # `test` feature enables tauri::test::mock_app for exercising PTY spawn/attach
 # against a mock runtime. Dev-only, so the release build is unaffected.
 tauri = { version = "2.11.3", features = ["test", "unstable"] }

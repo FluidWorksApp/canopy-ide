@@ -9,7 +9,7 @@
 // page appears frozen under the overlay, which is what a still image of a page
 // looks like, rather than gone.
 //
-// A frame is captured when the view first appears, whenever Canopy knows the
+// A frame is captured when the view first appears, whenever ztide knows the
 // page changed, and once more as the native view is hidden. Do not photograph a
 // quiet page on a timer: every capture crosses the native/renderer boundary as
 // a fresh base64 string and used to become a unique decoded data URL. WebKit

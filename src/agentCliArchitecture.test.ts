@@ -38,7 +38,7 @@ describe("first-class agent CLI architecture", () => {
       "src/structuredRunners.ts",
     ]);
     const vendorLiteral = /(["'])(?:claude|codex|amp|aider|agy|opencode|omp|grok|kiro)\1/g;
-    const violations = [resolve(root, "src"), resolve(root, "shared"), resolve(root, "portal/src")]
+    const violations = [resolve(root, "src"), resolve(root, "shared")]
       .flatMap((dir) => sources(dir))
       .flatMap((path) => {
       const name = relative(root, path).replaceAll("\\", "/");
@@ -61,6 +61,7 @@ describe("first-class agent CLI architecture", () => {
       "src-tauri/src/agents.rs",
       "src-tauri/src/bin/canopy_hook.rs",
       "src-tauri/src/instructions.rs",
+      "src-tauri/src/login_probe.rs",
       "src-tauri/src/mcp.rs",
       "src-tauri/src/profiles.rs",
       "src-tauri/src/stores.rs",

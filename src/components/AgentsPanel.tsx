@@ -381,7 +381,7 @@ export function AgentsPanel({
   // leave the panel silently blind.
   const noHookSignal =
     agentSessions.length > 0 && agentSessions.every((x) => !x.digest);
-  // Only offer setup for CLIs whose configuration Canopy knows how to edit.
+  // Only offer setup for CLIs whose configuration ztide knows how to edit.
   // Unknown agents remain visible, but we must not imply they have a safe
   // one-click integration path.
   const setupAgents = useMemo(
@@ -789,7 +789,7 @@ export function AgentsPanel({
         className="ap2-chip ap2-chip-port"
         title={
           onPreviewUrl
-            ? `Preview http://localhost:${p} in Canopy — ${format("open-external")}-click for your browser`
+            ? `Preview http://localhost:${p} in ztide — ${format("open-external")}-click for your browser`
             : `Open http://localhost:${p} in your browser`
         }
         onClick={(e) => {
@@ -1348,7 +1348,7 @@ export function AgentsPanel({
                   key={m.id}
                   className={`mesh-msg ${m.submitted ? "" : "mesh-msg-unsent"}`}
                   title={[
-                    `${m.from_cwd ?? "the Canopy companion"} → terminal ${m.to_pty_id}`,
+                    `${m.from_cwd ?? "the ztide companion"} → terminal ${m.to_pty_id}`,
                     m.from_task ? `from: ${m.from_task}` : null,
                     m.to_task ? `to: ${m.to_task}` : null,
                     new Date(m.at_ms).toLocaleString(),

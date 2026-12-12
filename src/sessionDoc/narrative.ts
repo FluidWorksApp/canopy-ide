@@ -1,6 +1,6 @@
 // The brain's reading of a session: what happened, what was decided and why,
 // what is still open. The session document's facts (turns, files, receipts)
-// come from Canopy's stores; this is the part only judgment can write.
+// come from ztide's stores; this is the part only judgment can write.
 //
 // One background-tier call per session *state*: the answer is cached against
 // the document's `lastTurnKey`, so reopening a document costs nothing, a new
@@ -103,7 +103,7 @@ export function validateNarrative(v: unknown): SessionNarrative | null {
 // ------------------------------------------------------------ prompt
 
 /** What the brain is shown. Everything it needs is in here: brain calls have
- *  no Canopy tools, and the session it reads may be in a checkout that is
+ *  no ztide tools, and the session it reads may be in a checkout that is
  *  gone. */
 export function narrativePrompt(doc: SessionDocument): string {
   const files = doc.files

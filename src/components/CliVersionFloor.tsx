@@ -1,4 +1,4 @@
-// A launcher badge for a CLI installed below the oldest version Canopy's
+// A launcher badge for a CLI installed below the oldest version ztide's
 // launches are written for (harness.ts HARNESS_MIN_VERSION). Renders nothing
 // when the version is fine, unknown, or the CLI has no floor.
 import { HARNESS_MIN_VERSION, harnessVersionWarning } from "../harness";

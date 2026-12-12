@@ -1,4 +1,4 @@
-// Canopy preview storage keeper — inlined at the top of <head> on every page
+// ztide preview storage keeper — inlined at the top of <head> on every page
 // the proxy serves, ahead of the page's own scripts (see preview.rs).
 //
 // The page is a third-party frame, and WebKit keeps a third-party frame's
@@ -12,7 +12,7 @@
 (function () {
   "use strict";
   var PATH = "/__canopy__/storage";
-  var HEADER = "X-Canopy-Storage";
+  var HEADER = "X-ztide-Storage";
   var store;
   try {
     store = window.localStorage;
@@ -88,7 +88,7 @@
       send
         .call(window, PATH, {
           method: "POST",
-          headers: { "X-Canopy-Storage": "1", "Content-Type": "application/json" },
+          headers: { "X-ztide-Storage": "1", "Content-Type": "application/json" },
           body: body,
           credentials: "same-origin",
           // keepalive lets the last save outlive the page, within its 64 KiB cap.

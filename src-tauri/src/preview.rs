@@ -578,12 +578,6 @@ pub async fn preview_start(
     Ok(PreviewInfo { port, host, origin })
 }
 
-/// The forwarded ports a workspace page may reach, replacing any earlier list.
-#[tauri::command]
-pub fn preview_allow_ports(state: tauri::State<'_, PreviewManager>, ports: Vec<u16>) {
-    *state.allowed_ports.lock().unwrap() = ports.into_iter().collect();
-}
-
 #[tauri::command]
 pub async fn preview_stop(
     state: tauri::State<'_, PreviewManager>,
@@ -638,7 +632,7 @@ async fn proxy_handler(State(ctx): State<Arc<ProxyCtx>>, req: Request) -> Respon
         let resp = tunnel_upgrade(ctx.clone(), req).await.unwrap_or_else(|e| {
             plain(
                 StatusCode::BAD_GATEWAY,
-                format!("Canopy preview: websocket tunnel failed: {e}"),
+                format!("ztide preview: websocket tunnel failed: {e}"),
             )
         });
         record_request(&ctx, &method, &path, &resp, started, true);
@@ -659,7 +653,7 @@ async fn proxy_handler(State(ctx): State<Arc<ProxyCtx>>, req: Request) -> Respon
         }
         plain(
             StatusCode::BAD_GATEWAY,
-            format!("Canopy preview: the server didn't answer: {e}\n\nIs it still running?"),
+            format!("ztide preview: the server didn't answer: {e}\n\nIs it still running?"),
         )
     });
     record_request(&ctx, &method, &path, &resp, started, false);
@@ -737,13 +731,13 @@ async fn storage_endpoint(ctx: &ProxyCtx, req: Request) -> Response {
     if !storage_request_allowed(ctx, req.headers()) {
         return plain(
             StatusCode::FORBIDDEN,
-            "Canopy preview: saved storage is only for the previewed page".into(),
+            "ztide preview: saved storage is only for the previewed page".into(),
         );
     }
     let Some(path) = ctx.storage.as_deref() else {
         return plain(
             StatusCode::NOT_FOUND,
-            "Canopy preview: no saved storage".into(),
+            "ztide preview: no saved storage".into(),
         );
     };
     let json = |status: StatusCode, body: Vec<u8>| {
@@ -764,7 +758,7 @@ async fn storage_endpoint(ctx: &ProxyCtx, req: Request) -> Response {
             else {
                 return plain(
                     StatusCode::PAYLOAD_TOO_LARGE,
-                    "Canopy preview: storage too large".into(),
+                    "ztide preview: storage too large".into(),
                 );
             };
             let snapshot =
@@ -774,7 +768,7 @@ async fn storage_endpoint(ctx: &ProxyCtx, req: Request) -> Response {
             let Some(snapshot) = snapshot else {
                 return plain(
                     StatusCode::BAD_REQUEST,
-                    "Canopy preview: storage must be an object of strings".into(),
+                    "ztide preview: storage must be an object of strings".into(),
                 );
             };
             match write_saved_storage(path, &snapshot) {
@@ -783,14 +777,14 @@ async fn storage_endpoint(ctx: &ProxyCtx, req: Request) -> Response {
                     log::warn!(target: "preview", "save preview storage: {e}");
                     plain(
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("Canopy preview: {e}"),
+                        format!("ztide preview: {e}"),
                     )
                 }
             }
         }
         _ => plain(
             StatusCode::METHOD_NOT_ALLOWED,
-            "Canopy preview: GET or POST".into(),
+            "ztide preview: GET or POST".into(),
         ),
     }
 }

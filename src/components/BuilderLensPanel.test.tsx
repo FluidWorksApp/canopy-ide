@@ -47,21 +47,12 @@ vi.mock("../agentTurns", () => ({
     };
   },
 }));
-const share = vi.hoisted(() => ({ openShareDialog: vi.fn() }));
-vi.mock("../shareCards", async (orig) => ({
-  ...(await orig<typeof import("../shareCards")>()),
-  openShareDialog: share.openShareDialog,
-  repoRefFor: async () => ({ host: "github.com", slug: "acme/shop" }),
-}));
-
 import { fakeLedger } from "../test/fakeLedger";
 import { BuilderLensPanel } from "./BuilderLensPanel";
 import { resetLensCheckpointsForTests } from "../lensCheckpoints";
 import { resetLensLayersForTests } from "../lensLayers";
 import { recordStep, resetLensStepsForTests } from "../lensSteps";
 import { registerRulesEditor, resetGateNoticesForTests } from "../gates/events";
-import { setTeamIdentityFetchForTests } from "../teamIdentity";
-import { resetLensApprovalsForTests } from "../lensApprovals";
 import type { BuilderSession } from "../vibeBuilderSessionTypes";
 
 const project = {
@@ -105,8 +96,6 @@ beforeEach(() => {
   resetLensLayersForTests();
   resetLensStepsForTests();
   resetGateNoticesForTests();
-  resetLensApprovalsForTests();
-  setTeamIdentityFetchForTests(async () => ({ user: { id: "u-alex", name: "Alex", email: "alex@example.test" } }));
   vi.clearAllMocks();
   localStorage.clear();
   gitCalls.length = 0;
@@ -189,38 +178,6 @@ describe("BuilderLensPanel — checkpoints", () => {
     expect(screen.queryByText("nope")).toBeNull();
   });
 
-  it("makes layer ownership visible with a one-click approval request", async () => {
-    brainAnswers({ summary: null });
-    await fakeLedger.appendLedger("/repo", {
-      kind: "memory",
-      ref: { kind: "lens-layers", id: "project" },
-      data: {
-        map: {
-          areas: { data: { summary: "d", files: [] }, logic: { summary: "l", files: [] }, view: { summary: "v", files: [] } },
-          globs: { data: [], auth: ["src/auth/**"], deploy: [], integration: [] },
-        },
-      },
-    });
-    await fakeLedger.appendLedger("/repo", {
-      kind: "rule",
-      ref: { kind: "lens-layer", id: "auth" },
-      data: { type: "layer-owner", layer: "auth", owner: "Sam", ownerId: "u-sam" },
-    });
-    render(<BuilderLensPanel project={project} session={session()} />);
-    fireEvent.click(screen.getByRole("tab", { name: "What changed" }));
-    expect(await screen.findByText(/Sign-in & accounts is owned by Sam — changes to it wait for their approval\./)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Send for approval" }));
-    await waitFor(() => expect(share.openShareDialog).toHaveBeenCalled());
-    // A layer-approval card, addressed to the owner, carrying the files.
-    expect(share.openShareDialog.mock.calls[0][0]).toMatchObject({
-      kind: "share",
-      to: "u-sam",
-      card: { type: "layer-approval", layer: "auth", owner: "u-sam", files: ["src/auth/login.ts"], project: "Shop" },
-    });
-    // Once asked, the banner gives way to where the request stands.
-    expect(await screen.findByText("Waiting for Sam to approve the Sign-in & accounts change.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Send for approval" })).toBeNull();
-  });
 });
 
 describe("BuilderLensPanel — something's wrong", () => {
@@ -290,60 +247,6 @@ describe("BuilderLensPanel — something's wrong", () => {
 });
 
 describe("BuilderLensPanel — layers and notices", () => {
-  it("shows the brain's Data / Logic / View map with clickable file lists and lets an engineer claim a layer", async () => {
-    brainAnswers({
-      layers: {
-        data: { summary: "Keeps orders and customers.", files: ["prisma/schema.prisma"] },
-        logic: { summary: "Handles checkout.", files: ["src/api/checkout.ts"] },
-        view: { summary: "The shop pages.", files: ["src/pages/index.tsx"] },
-        globs: { data: ["prisma/**"], auth: ["src/auth/**"], deploy: [], integration: [] },
-      },
-    });
-    render(<BuilderLensPanel project={project} session={session()} />);
-    fireEvent.click(screen.getByRole("tab", { name: "How it’s built" }));
-    expect(await screen.findByText("Keeps orders and customers.")).toBeTruthy();
-    expect(screen.queryByText("prisma/schema.prisma")).toBeNull();
-    fireEvent.click(screen.getByText("Keeps orders and customers."));
-    expect(screen.getByText("prisma/schema.prisma")).toBeTruthy();
-    expect(screen.getByText("src/auth/**")).toBeTruthy();
-
-    // Who claims is the signed-in team member, not a typed name.
-    expect(screen.queryByLabelText("Your name")).toBeNull();
-    expect((await screen.findByText("Others’ agents need owner approval.")).getAttribute("title")).toMatch(/Signed in as Alex/);
-    fireEvent.click(screen.getByRole("button", { name: "I own sign-in & accounts" }));
-    expect(await screen.findByText("Owned by Alex")).toBeTruthy();
-    expect(
-      fakeLedger.rows.some((r) => r.kind === "rule" && (r.data as { ownerId?: string }).ownerId === "u-alex"),
-    ).toBe(true);
-    // Ownership is enforced: the policy now carries the layer's gate, with
-    // the owner's own sessions exempt.
-    await waitFor(() => expect(ipcMock.gatesPolicyWrite).toHaveBeenCalled());
-    const calls = ipcMock.gatesPolicyWrite.mock.calls as unknown as [string, { gates: { id: string; exceptMembers?: string[] }[] }][];
-    const policy = calls[calls.length - 1][1];
-    expect(policy.gates).toContainEqual(expect.objectContaining({ id: "lens-layer:auth", exceptMembers: ["u-alex"] }));
-  });
-
-  it("asks a signed-out person to sign in before claiming", async () => {
-    setTeamIdentityFetchForTests(async () => {
-      throw new Error("unauthorized");
-    });
-    brainAnswers({});
-    render(<BuilderLensPanel project={project} session={session()} />);
-    fireEvent.click(screen.getByRole("tab", { name: "How it’s built" }));
-    expect(await screen.findByText(/Sign in to Canopy to own a layer/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "I own sign-in & accounts" }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("recommends team rules on a shared repository, without blocking", async () => {
-    brainAnswers({});
-    ipcMock.gitRemoteUrl.mockResolvedValue("git@github.com:acme/shop.git");
-    render(<BuilderLensPanel project={project} session={session()} />);
-    expect(await screen.findByText(/aren’t checked against team rules yet/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Team rules" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
-    expect(screen.queryByText(/aren’t checked against team rules yet/)).toBeNull();
-  });
-
   it("links to this project's Rules panel when it's there to open", async () => {
     brainAnswers({});
     ipcMock.gitRemoteUrl.mockResolvedValue("https://github.com/acme/shop");
@@ -357,16 +260,4 @@ describe("BuilderLensPanel — layers and notices", () => {
     off();
   });
 
-  it("says nothing once an enforced team rule exists", async () => {
-    brainAnswers({});
-    ipcMock.gitRemoteUrl.mockResolvedValue("https://github.com/acme/shop");
-    await fakeLedger.appendLedger("/repo", {
-      kind: "rule",
-      data: { type: "rule", text: "No migrations", tag: "enforced", approved: true, gate: { type: "deny-path-write", globs: ["migrations/"] } },
-    });
-    render(<BuilderLensPanel project={project} session={session()} />);
-    fireEvent.click(screen.getByRole("tab", { name: "What changed" }));
-    await screen.findByText("add buy button");
-    expect(screen.queryByText(/aren’t checked against team rules yet/)).toBeNull();
-  });
 });

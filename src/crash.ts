@@ -1,48 +1,8 @@
-// Frontend half of crash reporting. The backend (crash.rs) owns the payload,
-// the issue body, the POST and the pending-native-crash file; this module is
-// the thin bridge the renderer uses — report the React crash the user just hit,
-// and on startup flush a native panic parked from a previous run.
-//
-// Two destinations, deliberately different in character:
-//   * a GitHub issue, filed through the user's own `gh` login — no server of
-//     ours involved, and they get a URL back. Public and attributed, so it is
-//     always previewed and never gated on a stored preference;
-//   * the anonymous email collector, gated on the `crashReporting` opt-in
-//     (default off) — that toggle governs this path and only this path.
+// Crash reports. The backend (crash.rs) builds the issue body; filing goes
+// through the user's own `gh` login to this fork's repository, and is always
+// previewed first. Nothing is sent on its own.
 import { invoke } from "./host";
-import { getSettings } from "./settings";
 import * as ipc from "./ipc";
-
-/** Whether the user has turned the *anonymous* (email collector) path on. */
-export function crashReportingEnabled(): boolean {
-  return getSettings().crashReporting === true;
-}
-
-/** Send a renderer (React) crash. Resolves on success; rejects with the
- *  backend's error string (e.g. no endpoint baked in, or the collector's
- *  status) so the caller can show why it failed. */
-export async function reportRendererCrash(
-  message: string,
-  stack: string | null,
-): Promise<void> {
-  await invoke("report_crash", { source: "renderer", message, stack });
-}
-
-/** On startup, look for a native panic the previous run parked. The backend
- *  clears it on read (offered once, never a nag loop), so we only send when the
- *  user is opted in — otherwise the read simply discards it. Best-effort:
- *  swallows all errors so a failed report never blocks launch. */
-export async function flushPendingCrash(): Promise<void> {
-  try {
-    const report = await invoke<unknown>("take_pending_crash");
-    if (!report || !crashReportingEnabled()) return;
-    await invoke("send_crash", { report });
-  } catch {
-    // Reporting is a courtesy, never a launch dependency.
-  }
-}
-
-// ---------- GitHub issue path ----------
 
 /** The exact issue that would be published — built in the backend so the
  *  version, OS and arch are the ones that shipped, and shown to the user

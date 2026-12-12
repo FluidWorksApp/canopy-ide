@@ -25,7 +25,6 @@ import {
   type DeviceAnnotation,
 } from "../android";
 import * as ipc from "../ipc";
-import { activeWorkspace } from "../remoteExecution/workspace";
 import {
   deviceHubAttach,
   deviceHubBoot,
@@ -42,7 +41,7 @@ import {
 import { DeviceSetup } from "../devices/DeviceSetup";
 import { DeviceStreamView } from "../devices/DeviceStreamView";
 import type { DevicePlatform } from "../devices/stream";
-import { AgentLaunchButton, type LaunchPlacement } from "./AgentLaunchButton";
+import { AgentLaunchButton } from "./AgentLaunchButton";
 import type { AgentTarget } from "./TicketsPanel";
 import { Button } from "./ui";
 
@@ -65,7 +64,6 @@ interface DeviceViewProps {
   }) => void;
   agentTargets: AgentTarget[];
   installed: Record<string, boolean>;
-  placement?: LaunchPlacement;
   onSendToAgent: (target: AgentTarget, text: string) => void;
   onStartNew: (
     agentId: string,
@@ -95,7 +93,6 @@ export default function DeviceView({
   onPatch,
   agentTargets,
   installed,
-  placement,
   onSendToAgent,
   onStartNew,
   projects,
@@ -240,58 +237,6 @@ export default function DeviceView({
       if (timer) clearTimeout(timer);
     };
   }, [visible, serial, dir, streaming, platform]);
-
-  // A remote workspace's servers are forwarded onto this computer's loopback
-  // (workspace_forward.rs), so `adb reverse` is all a local device needs to open
-  // them as localhost:<port>. Re-checked while the tab is open, because ports
-  // appear as servers start; each is reversed once per device.
-  const [reachable, setReachable] = useState<number[]>([]);
-  const reversed = useRef(new Set<number>());
-  useEffect(() => {
-    if (!visible || !serial || platform !== "android") return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let failures = 0;
-    const sync = async () => {
-      const ports = activeWorkspace()?.forwardedLoopbackPorts() ?? [];
-      const fresh = ports.filter((p) => !reversed.current.has(p));
-      if (fresh.length > 0) {
-        try {
-          const ok = await ipc.androidReverse(serial, fresh, dir);
-          for (const p of ok) reversed.current.add(p);
-          failures = 0;
-          if (!stopped)
-            setReachable([...reversed.current].sort((a, b) => a - b));
-        } catch {
-          // adb refused (device offline or unauthorized): the tab already says
-          // so. Ask less and less often rather than spawning adb every 5s.
-          failures += 1;
-        }
-      }
-      if (!stopped) {
-        timer = setTimeout(
-          () => void sync(),
-          Math.min(60_000, 5_000 * 2 ** Math.min(failures, 4)),
-        );
-      }
-    };
-    void sync();
-    return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [visible, serial, dir, platform]);
-  // Undo the mappings when the device changes or the tab goes away, so nothing
-  // is left reversed on a phone that is no longer being looked at.
-  useEffect(() => {
-    const done = reversed.current;
-    return () => {
-      const ports = [...done];
-      done.clear();
-      if (serial && ports.length > 0)
-        void ipc.androidReverseRemove(serial, ports, dir).catch(() => {});
-    };
-  }, [serial, dir]);
 
   // Drop the last frame when the tab unmounts; nothing else owns this URL.
   useEffect(
@@ -798,14 +743,6 @@ export default function DeviceView({
               Screenshots only. Change device to set up live streaming.
             </span>
           )}
-        {reachable.length > 0 && (
-          <span
-            className="device-row-sub"
-            title="Servers in your remote workspace, reachable from this device as localhost:<port> through adb reverse"
-          >
-            Workspace ports on this device: {reachable.join(", ")}
-          </span>
-        )}
         {resolving && <span className="device-busy">Reading the screen…</span>}
       </div>
       <div className="preview-body">
@@ -1052,7 +989,6 @@ export default function DeviceView({
                   label="Send feedback"
                   agentTargets={agentTargets}
                   installed={installed}
-                  placement={placement}
                   newAgentLabel="New agent on this feedback"
                   primaryTitle={(cli) => `Start ${cli} on this feedback`}
                   onStart={(agentId) =>

@@ -1,4 +1,4 @@
-// The agent control panel: every agent working in Canopy, as one live picture.
+// The agent control panel: every agent working in ztide, as one live picture.
 //
 // Two views of one dataset. The graph draws each agent session as a node in
 // its project's group, with an edge wherever the mesh has recorded traffic
@@ -15,7 +15,6 @@
 // speaks over the store-change channel — never by a polling loop here.
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as ipc from "../ipc";
-import { subscribeRemoteHarness, withRemoteMesh } from "../remoteExecution/harnessStores";
 import { basename } from "../paths";
 import { LIFE_META } from "../../shared/agentLife";
 import { ReceiptBadge } from "./ReceiptBadge";
@@ -66,7 +65,7 @@ const GRAPH_PAD_X = 24;
 const Y0 = 96;
 const NODE_R = 44;
 
-/** Resolve a terminal to the Canopy project that owns its component root.
+/** Resolve a terminal to the ztide project that owns its component root.
  *  A project may contain several independent repositories; grouping by each
  *  checkout and then labelling every box with the project name produced the
  *  repeated CORAA frames this surface used to show. The project index is the
@@ -167,15 +166,13 @@ export function AgentControlPanel({
     const load = () => {
       void ipc
         .contextMessages()
-        .then((local) => setMessages(withRemoteMesh(local)))
+        .then(setMessages)
         .catch(() => {});
       void ipc.meshSevered().then(setSevered).catch(() => {});
     };
     load();
-    const unRemote = subscribeRemoteHarness((store) => store === "mesh" && load());
     const unMesh = subscribeMesh(load);
     return () => {
-      unRemote();
       unMesh();
     };
   }, [active]);
@@ -312,7 +309,7 @@ export function AgentControlPanel({
   if (nodes.length === 0) {
     return (
       <p className="acp-empty">
-        No agents are running anywhere in Canopy — the graph draws itself as
+        No agents are running anywhere in ztide — the graph draws itself as
         they start.
       </p>
     );

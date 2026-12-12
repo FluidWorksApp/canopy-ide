@@ -3,16 +3,16 @@
 //! A note can carry a time to be brought back at (`notes::Reminder`). The
 //! obvious way to honour that is a timer in the running app — and the app is
 //! exactly the thing that is not running at 9am on Monday. A reminder you only
-//! get while you already have Canopy open is a reminder for something you were
+//! get while you already have ztide open is a reminder for something you were
 //! already looking at, which is not the case anyone sets one for.
 //!
 //! So a reminder is handed to the operating system. On macOS that is a launchd
 //! agent per reminder: a plist in `~/Library/LaunchAgents` with a
 //! `StartCalendarInterval` at the due minute, running `canopy-hook --remind`.
-//! launchd owns the clock — it survives quitting Canopy, logging out, and a
+//! launchd owns the clock — it survives quitting ztide, logging out, and a
 //! reboot, and it fires on wake for a time that passed while the machine was
 //! asleep. The helper posts the banner itself and, when clicked, execs the
-//! Canopy binary with the note's `canopy://note?…` link, which either raises
+//! ztide binary with the note's `canopy://note?…` link, which either raises
 //! the running app onto the note or launches it there (see `cli.rs`).
 //!
 //! Two consequences worth stating, because the rest of the feature is built on
@@ -40,7 +40,7 @@ use std::path::{Path, PathBuf};
 /// What actually holds the reminder now that it has been set.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scheduled {
-    /// launchd has it. Fires with Canopy closed; the app stays quiet.
+    /// launchd has it. Fires with ztide closed; the app stays quiet.
     System,
     /// Nothing outside the app has it — the in-app tick is the only alarm.
     InApp,
@@ -283,7 +283,7 @@ fn run_launchctl(args: &[&str]) -> bool {
 
 /// `~/.canopy/bin/canopy-hook` — the copy `agents::install_hook_helper` keeps
 /// current at startup. Deliberately not the one inside the app bundle: a
-/// launchd job written today has to still resolve after Canopy is updated,
+/// launchd job written today has to still resolve after ztide is updated,
 /// moved, or opened from a disk image.
 #[cfg(target_os = "macos")]
 fn helper_bin() -> Option<PathBuf> {

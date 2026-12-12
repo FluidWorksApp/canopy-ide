@@ -3,7 +3,7 @@
 // Ported from T3 Code apps/web/src/components/device/deviceStreamSession.ts
 // (https://github.com/pingdotgg/t3code, commit d5290e9, MIT License,
 // Copyright (c) 2026 T3 Tools Inc.). T3 keeps the session in an Effect atom family
-// whose finalizer stops the client; Canopy has no atom runtime, so the same
+// whose finalizer stops the client; ztide has no atom runtime, so the same
 // session object is created by `createDeviceStreamSession` and owned by the
 // `useDeviceStreamSession` hook, whose effect cleanup is that finalizer. The
 // state, events and reconnect behaviour are T3's. The 3D viewer hooks

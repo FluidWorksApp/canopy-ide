@@ -101,11 +101,17 @@ describe("tiers", () => {
   it("does not pass a stale model override to picker-based Codex", () => {
     expect(companionModelForCli("codex", "default")).toBe("");
     expect(companionModelForCli("claude", "default")).toBe("default");
-    expect(companionModelForCli("claude", "not-a-claude-model")).toBe("");
+  });
+
+  it("leaves a model to an ACP agent's own list, and checks it when ACP is off", () => {
+    expect(companionModelForCli("claude", "claude-opus-5")).toBe("claude-opus-5");
+    updateSettings({ acpAgents: { claude: false } });
+    expect(companionModelForCli("claude", "claude-opus-5")).toBe("");
+    expect(companionModelForCli("claude", "sonnet")).toBe("sonnet");
   });
 
   it("puts every unlisted CLI in the terminal tier rather than refusing it", () => {
-    // The point of the fallback: an agent Canopy ships no runner for still
+    // The point of the fallback: an agent ztide ships no runner for still
     // works as a companion on the day the user installs it.
     expect(tierFor("amp")).toBe("terminal");
     expect(tierFor("aider")).toBe("terminal");
@@ -149,7 +155,7 @@ describe("tiers", () => {
   });
 
   it("keeps codex read-only at every authority, as claude's writers are", () => {
-    // Codex's built-in tools never pass Canopy's gate, same as claude's — and
+    // Codex's built-in tools never pass ztide's gate, same as claude's — and
     // the answer has to be the same one, or "the companion does not edit
     // files" would depend on which CLI the user happened to pick. Codex
     // defaults to workspace-write, so anything less than this let it edit on
@@ -214,7 +220,7 @@ describe("tiers", () => {
     // "asks before it changes anything" false — and the companion does not
     // edit files at all, which is a statement about what it is rather than a
     // caution that relaxes as the user trusts it more. "Act freely" is freedom
-    // with Canopy's own tools; the code is written by a coding agent in a
+    // with ztide's own tools; the code is written by a coding agent in a
     // checkout the user can watch.
     for (const authority of ["read", "confirm", "auto"] as const) {
       const args = permissionArgs(authority);
@@ -301,7 +307,7 @@ describe("which CLI it runs on", () => {
     expect(companionCli(anyInstalled)?.id).toBe("amp");
   });
 
-  it("never overrules the user with a CLI Canopy happens to have verified", () => {
+  it("never overrules the user with a CLI ztide happens to have verified", () => {
     // The defect this pins: a dead resolver preferred a CLI with an entry in
     // COMPANION_RUNNERS. A tier says which flags were checked against which
     // binary — it says nothing about which agent the user wants to talk to,

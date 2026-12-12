@@ -19,8 +19,6 @@ import { previewRestore, restoreVersion, type RestorePreview } from "../lensRest
 import { gateNotices, leadFinding, subscribeGateNotices } from "../gates/events";
 import { isActiveGate, loadRules, republishPolicy } from "../gates/rules";
 import { layerApprovals, layerOfGateId, APPROVAL_TTL_MS, type LayerApprovalData } from "../lensGates";
-import { requestLayerApproval, subscribeLayerApprovals } from "../lensApprovals";
-import { shareLayerClaim, subscribeClaimSync } from "../lensClaimSync";
 import { peekTeamIdentity, subscribeTeamIdentity, teamIdentity, type TeamIdentity } from "../teamIdentity";
 import {
   RISK_LABEL,
@@ -235,7 +233,6 @@ function blockedHits(root: string, owners: LayerOwners): (OwnedLayerHit & { atte
 }
 
 function ChangesSection({
-  project,
   root,
   session,
 }: {
@@ -258,8 +255,6 @@ function ChangesSection({
   const stepsVersion = useSyncExternalStore(subscribeLensSteps, lensStepsVersion);
   const steps = useMemo(() => lensSteps(root), [root, stepsVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const notices = useSyncExternalStore(subscribeGateNotices, gateNotices);
-  const [syncTick, setSyncTick] = useState(0);
-  useEffect(() => subscribeClaimSync(() => setSyncTick((t) => t + 1)), []);
 
   // Saved versions come from git; refreshed whenever a turn ends.
   useEffect(() => {
@@ -333,13 +328,11 @@ function ChangesSection({
     return () => {
       live = false;
     };
-  }, [items, root, me, syncTick]);
+  }, [items, root, me]);
 
   // Files already sent for approval (waiting, or approved within the day)
   // don't ask again.
   const [asked, setAsked] = useState<LayerApprovalData[]>([]);
-  const [approvalTick, setApprovalTick] = useState(0);
-  useEffect(() => subscribeLayerApprovals(() => setApprovalTick((t) => t + 1)), []);
   useEffect(() => {
     let live = true;
     void layerApprovals(root).then((all) => {
@@ -355,7 +348,7 @@ function ChangesSection({
     return () => {
       live = false;
     };
-  }, [root, approvalTick]);
+  }, [root]);
 
   const blocked = useMemo(() => blockedHits(root, owners), [root, owners, notices]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useMemo(() => {
@@ -375,13 +368,7 @@ function ChangesSection({
   return (
     <div className="builder-lens-body">
       {shown.map((hit) => (
-        <OwnershipBanner
-          key={hit.layer}
-          hit={hit}
-          root={root}
-          projectName={project.name}
-          goal={items[0]?.goal ?? ""}
-        />
+        <OwnershipBanner key={hit.layer} hit={hit} />
       ))}
       <ApprovalStatus root={root} session={session} />
       {note && (
@@ -573,42 +560,13 @@ function RestoreDialog({
   );
 }
 
-function OwnershipBanner({
-  hit,
-  root,
-  projectName,
-  goal,
-}: {
-  hit: OwnedLayerHit & { attempted?: string[] };
-  root: string;
-  projectName: string;
-  goal: string;
-}) {
-  const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
-  const send = async () => {
-    setState({ busy: true, error: null });
-    const diff = (
-      await Promise.all(hit.files.slice(0, 8).map((f) => ipc.gitDiff(root, f, false).catch(() => "")))
-    ).join("\n");
-    const result = await requestLayerApproval({ root, projectName, hit, goal, attempted: hit.attempted, diff }).catch(
-      (e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }),
-    );
-    setState({ busy: false, error: result.ok ? null : result.message });
-  };
+function OwnershipBanner({ hit }: { hit: OwnedLayerHit & { attempted?: string[] } }) {
   return (
     <div className="builder-lens-owned" role="status">
       <span>
         {ownershipNotice(hit)}
         {hit.attempted?.length ? " Build was stopped before changing it." : ""}
       </span>
-      <Button size="sm" variant="accent" disabled={state.busy} onClick={() => void send()}>
-        {state.busy ? "Preparing…" : "Send for approval"}
-      </Button>
-      {state.error && (
-        <span className="builder-lens-note" role="alert">
-          {state.error}
-        </span>
-      )}
     </div>
   );
 }
@@ -618,8 +576,6 @@ function OwnershipBanner({
 function ApprovalStatus({ root, session }: { root: string; session: BuilderSession | null }) {
   const [rows, setRows] = useState<LayerApprovalData[]>([]);
   const [told, setTold] = useState<Set<string>>(new Set());
-  const [tick, setTick] = useState(0);
-  useEffect(() => subscribeLayerApprovals(() => setTick((t) => t + 1)), []);
   useEffect(() => {
     let live = true;
     void layerApprovals(root).then((all) => {
@@ -630,7 +586,7 @@ function ApprovalStatus({ root, session }: { root: string; session: BuilderSessi
     return () => {
       live = false;
     };
-  }, [root, tick]);
+  }, [root]);
   if (!rows.length) return null;
   return (
     <ul className="builder-lens-approvals" aria-label="Approvals">
@@ -983,16 +939,11 @@ function LayersSection({ project, root }: { project: BuilderLensPanelProps["proj
 
   // Ownership is enforced (lensGates.ts), so every change to it republishes
   // the policy the hook reads.
-  // A teammate's claim or release, applied here by lensClaimSync.
-  useEffect(() => subscribeClaimSync(() => void layerOwners(root).then(setOwners)), [root]);
-  // Ownership is shared with the team (lensClaimSync.ts) so every teammate's
-  // Canopy enforces it.
   const claim = async (layer: OwnedLayer) => {
     if (!me) return;
-    const entry = await claimLayer(root, layer, me).catch(() => null);
+    await claimLayer(root, layer, me).catch(() => null);
     setOwners(await layerOwners(root));
     await republishPolicy(root).catch(() => undefined);
-    if (entry) void shareLayerClaim(root, "claim", entry);
   };
   const release = async (layer: OwnedLayer) => {
     const c = owners[layer];
@@ -1000,7 +951,6 @@ function LayersSection({ project, root }: { project: BuilderLensPanelProps["proj
     await releaseLayer(root, c).catch(() => undefined);
     setOwners(await layerOwners(root));
     await republishPolicy(root).catch(() => undefined);
-    void shareLayerClaim(root, "release", c);
   };
   const saveGlobs = async (layer: OwnedLayer) => {
     const next = await saveLayerGlobs(root, layer, draft.split(/\n|,/).map((g) => g.trim()));
@@ -1047,13 +997,13 @@ function LayersSection({ project, root }: { project: BuilderLensPanelProps["proj
       )}
       <div className="builder-lens-head">Who looks after what</div>
       {me ? (
-        <p className="builder-lens-note" title={`Signed in as ${me.name}. Your own agents can change what you own; what you own is shared with your team, so their Canopy enforces it too.`}>
+        <p className="builder-lens-note" title={`Signed in as ${me.name}. Your own agents can change what you own; what you own is shared with your team, so their ztide enforces it too.`}>
           Others’ agents need owner approval.
         </p>
       ) : (
         known && (
           <div className="builder-lens-notice" role="note">
-            <span>Sign in to Canopy to own a layer, so your team knows it’s you.</span>
+            <span>Sign in to ztide to own a layer, so your team knows it’s you.</span>
             <Button
               size="sm"
               onClick={() => window.dispatchEvent(new CustomEvent("canopy:open-settings", { detail: { tab: "account" } }))}
@@ -1079,7 +1029,7 @@ function LayersSection({ project, root }: { project: BuilderLensPanelProps["proj
                   <Button
                     size="sm"
                     disabled={!me || (!!owner && !mine)}
-                    title={!me ? "Sign in to Canopy first" : owner ? `${owner} owns this` : undefined}
+                    title={!me ? "Sign in to ztide first" : owner ? `${owner} owns this` : undefined}
                     onClick={() => void claim(layer)}
                   >
                     {`I own ${LAYER_LABEL[layer].toLowerCase()}`}

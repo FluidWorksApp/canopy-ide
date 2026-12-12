@@ -26,7 +26,6 @@ import {
   ServersIcon,
   SymbolIcon,
   TasksIcon,
-  TeamIcon,
   TerminalIcon,
   TrackerIcon,
 } from "./icons";
@@ -53,8 +52,6 @@ export const SPOT_ICONS: Record<string, () => ReactNode> = {
   task: () => <TasksIcon size={14} />,
   "task-history": () => <TasksIcon size={14} />,
   workflows: () => <GitBranchIcon size={14} />,
-  collab: () => <TeamIcon />,
-  "shared-project": () => <TeamIcon />,
   agent: () => <AgentsIcon size={14} />,
   clip: () => <ClipboardIcon />,
 };

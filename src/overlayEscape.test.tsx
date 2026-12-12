@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { terminalKeyBlocked, useEscape, useEscapeBackstop, useEscapeLayer } from "./useEscape";
 import { Dialog } from "./components/Dialog";
-import { WorkspacePanel } from "./remoteExecution/WorkspacePanel";
 
 // The bug: with a popup open, Escape (pressed to close it) went to the agent
 // CLI in the terminal behind it — and to Claude Code, Escape is "interrupt".
@@ -116,20 +115,6 @@ describe("Escape with an overlay open", () => {
     expect(document.activeElement).toBe(terminal());
   });
 
-  it("never reaches the terminal from a real overlay: the Workspaces panel", () => {
-    const onClose = vi.fn();
-    render(
-      <>
-        <FakeTerminal />
-        <WorkspacePanel open title="Workspaces" onClose={onClose}>
-          <p>rows</p>
-        </WorkspacePanel>
-      </>,
-    );
-    press("Escape");
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(write).not.toHaveBeenCalled();
-  });
 });
 
 describe("nested overlays", () => {
@@ -139,9 +124,11 @@ describe("nested overlays", () => {
     return (
       <>
         <FakeTerminal />
-        <WorkspacePanel open={panel} title="Workspaces" onClose={() => setPanel(false)}>
-          <button onClick={() => setConfirm(true)}>Delete</button>
-        </WorkspacePanel>
+        {panel && (
+          <Dialog title="Workspaces" dismissLabel="Close" onDismiss={() => setPanel(false)}>
+            <button onClick={() => setConfirm(true)}>Delete</button>
+          </Dialog>
+        )}
         {confirm && (
           <Dialog title="Delete workspace?" dismissLabel="Cancel" onDismiss={() => setConfirm(false)} />
         )}

@@ -14,7 +14,7 @@ interface AgentQueryBarProps {
   /** Run it as a one-shot task: an agent that does this one job, reports the
    *  outcome and closes itself. */
   onRunTask: (query: string) => void;
-  /** The tasks that already exist — the ones you saved and the ones Canopy
+  /** The tasks that already exist — the ones you saved and the ones ztide
    *  ships. Built by the caller (ProjectView owns the launcher, see
    *  taskMenu.ts), so this stays a presentation component. Left off when there
    *  is nothing to list, and then there is no caret either: a dropdown that
@@ -65,7 +65,7 @@ export function AgentQueryBar({
         </Button>
         {tasks && (
           <Button variant="accent" className="agent-query-more"
-            title="Run a task you've already written, or one Canopy ships"
+            title="Run a task you've already written, or one ztide ships"
             onClick={(e) => menu.openUnder(e, tasks())}>
             <ChevronIcon size={13} className="chevron-down" />
           </Button>

@@ -4,11 +4,11 @@
 //! (https://github.com/pingdotgg/t3code, commit d5290e9, MIT License,
 //! Copyright (c) 2026 T3 Tools Inc.). The route allowlist, method rules, dropped
 //! headers, `Cache-Control: no-transform`, ticket stripping and MJPEG still
-//! re-send are T3's. Differences Canopy forces are commented in place:
+//! re-send are T3's. Differences ztide forces are commented in place:
 //!
 //! * T3 mounts the proxy on its environment server and authenticates an
 //!   environment session (cookie, or a short-lived `wsTicket` minted over
-//!   authenticated HTTP). Canopy has no environment server, so the proxy has
+//!   authenticated HTTP). ztide has no environment server, so the proxy has
 //!   its own loopback listener and only the `wsTicket` path exists; tickets are
 //!   minted by a Tauri command, which only the app's own webview can call.
 //! * T3 grants read or operate scope per session. A desktop app has one user,
@@ -332,7 +332,7 @@ async fn handler(State(state): State<Arc<ProxyState>>, req: Request) -> Response
     let hub_path = if hub_path.is_empty() { "/" } else { hub_path }.to_string();
     let upgrade = is_websocket_upgrade(req.headers());
 
-    // Canopy-only: answer CORS preflights for allowlisted routes. A preflight
+    // ztide-only: answer CORS preflights for allowlisted routes. A preflight
     // carries no credentials and reaches nothing; the request that follows is
     // checked like any other.
     if req.method() == Method::OPTIONS && !upgrade {

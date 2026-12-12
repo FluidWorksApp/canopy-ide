@@ -1,4 +1,4 @@
-//! A small detached process that owns terminal PTYs so they survive the Canopy
+//! A small detached process that owns terminal PTYs so they survive the ztide
 //! app quitting, updating or crashing. The app talks to it over a Unix socket,
 //! or on Windows a per-user named pipe (`windows.rs`), with the same protocol.
 //!

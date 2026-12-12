@@ -211,7 +211,7 @@ export function ClipboardHistory({ visible }: { visible: boolean }) {
       </div>
       {!enabled ? (
         <div className="clipboard-history-empty">
-          <span>History is off. Canopy is not reading your clipboard.</span>
+          <span>History is off. ztide is not reading your clipboard.</span>
           <button
             className="btn-mini"
             onClick={() => updateSettings({ clipboardHistory: true })}

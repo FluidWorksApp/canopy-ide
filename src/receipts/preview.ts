@@ -1,7 +1,7 @@
 // Preview evidence for a receipt: the page the turn affected, before and after.
 //
 // Checks prove the code holds together; for a change someone will *look* at,
-// the page is evidence too. When the project has a preview open (Canopy's
+// the page is evidence too. When the project has a preview open (ztide's
 // preview browser, or Chrome streamed from a Linux workspace), the workspace
 // photographs it as an agent's turn starts and again when the receipt is
 // built, and reads the page's own text and controls both times. The receipt

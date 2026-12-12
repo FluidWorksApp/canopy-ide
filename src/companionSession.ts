@@ -32,6 +32,7 @@ import {
   type CompanionTransport,
 } from "./companionTransport";
 import type { StructuredRunnerEvent } from "./structuredEvents";
+import type { RunnerModels } from "./projectRunner";
 import { getSettings, updateSettings } from "./settings";
 import { brainLaunchEnv } from "./profiles";
 import { isWorkspaceHost } from "./host";
@@ -103,6 +104,9 @@ export interface CompanionState {
   error: string | null;
   /** Which CLI is carrying it, for the panel header. */
   cliName: string;
+  /** What the running agent offers, for the panel's model picker. Absent when
+   *  it reports no list. */
+  models?: RunnerModels | null;
   /** Bumped on restart so a stale transcript cannot look like a continuation. */
   generation: number;
 }
@@ -112,6 +116,7 @@ const EMPTY: CompanionState = {
   messages: [],
   error: null,
   cliName: "",
+  models: null,
   generation: 0,
 };
 
@@ -186,7 +191,10 @@ function onEvent(event: StructuredRunnerEvent): void {
       }
       // It came up: the ladder starts fresh for whatever goes wrong next week.
       failures = 0;
-      set({ status: state.status === "working" ? "working" : "ready" });
+      set({
+        status: state.status === "working" ? "working" : "ready",
+        models: transport?.models?.() ?? null,
+      });
       return;
     case "delta":
       amendReply((m) => ({ ...m, text: m.text + event.text }));
@@ -347,7 +355,7 @@ export async function startCompanion(
     const s = getSettings();
     // One resolver, in companion.ts. This used to be a second copy of the same
     // three lines, and a third lived in the settings screen — which is how the
-    // dead one drifted into ranking CLIs by whether Canopy had a verified
+    // dead one drifted into ranking CLIs by whether ztide had a verified
     // runner for them, a preference the user never expressed.
     const cli = companionCli(opts.installed);
     if (!cli) {
@@ -399,6 +407,7 @@ export async function startCompanion(
       status: "starting",
       error: null,
       cliName: cli.name,
+      models: null,
       generation: state.generation + 1,
     });
     // The active account (Settings → Accounts), as the brain uses it: the
@@ -514,6 +523,27 @@ export async function stopCompanion(): Promise<void> {
   set({ ...EMPTY, generation: state.generation });
   await t?.stop().catch(() => {});
   await ipc.companionKill().catch(() => {});
+}
+
+/** Use this model from now on, in the conversation already open. Empty means
+ *  the agent's default. Remembered only once the agent has accepted it. */
+export async function selectCompanionModel(id: string): Promise<void> {
+  const t = transport;
+  if (t?.setModel && state.models) {
+    const model = id || "default";
+    // Nothing to ask for: this agent has no entry that means "its default".
+    const offered = state.models.choices.some((c) => c.id === model);
+    if (id || offered) {
+      try {
+        await t.setModel(model);
+      } catch (err) {
+        if (transport === t) set({ error: `Could not change the model: ${err instanceof Error ? err.message : String(err)}` });
+        return;
+      }
+      if (transport === t) set({ models: t.models?.() ?? null, error: null });
+    }
+  }
+  if (getSettings().companionModel !== id) updateSettings({ companionModel: id });
 }
 
 /** Stop the work in flight without making the user hunt for the underlying
@@ -639,20 +669,20 @@ async function ensureRunning(
 ): Promise<CompanionTransport> {
   if (transport && state.status === "ready") return transport;
   if (state.status === "unavailable") {
-    throw new Error("Canopy has no agent CLI installed to run the companion on this computer.");
+    throw new Error("ztide has no agent CLI installed to run the companion on this computer.");
   }
   if (!getSettings().companionEnabled || !lastStart) {
-    throw new Error("The companion is turned off in Canopy right now.");
+    throw new Error("The companion is turned off in ztide right now.");
   }
   if (!transport && !starting) void startCompanion(lastStart);
   try {
     await until(() => state.status !== "starting", WAKE_TIMEOUT_MS);
   } catch {
-    throw new Error("The companion is still starting in Canopy. Try again in a minute.");
+    throw new Error("The companion is still starting in ztide. Try again in a minute.");
   }
   if (!transport || state.status !== "ready") {
     throw new Error(
-      `The companion could not start in Canopy${state.error ? `: ${state.error}` : "."}`,
+      `The companion could not start in ztide${state.error ? `: ${state.error}` : "."}`,
     );
   }
   return transport;

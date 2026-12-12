@@ -1,4 +1,4 @@
-//! `canopy <dir>` — open a directory as a project from the command line.
+//! `ztide <dir>` — open a directory as a project from the command line.
 //! `canopy <file>[:line[:col]]` — open a file in the editor, inside a project
 //! or not. Files the OS hands over (Finder, Explorer, a Linux file manager)
 //! take the same route: see [`OpenTarget`] and [`deliver_targets`].
@@ -27,7 +27,7 @@ pub struct PendingOpen(pub Mutex<Option<String>>);
 /// This is the cold-start half of a deep link, and until reminders there was
 /// nothing that needed it: every link came from a notification this process had
 /// posted, so this process was by definition running. A note reminder is the
-/// opposite case — launchd posts the banner precisely when Canopy is closed,
+/// opposite case — launchd posts the banner precisely when ztide is closed,
 /// and the click launches us with the link in argv. Without this the app would
 /// come up on whatever was last open, which is the exact failure notify.rs was
 /// written to end.
@@ -41,43 +41,10 @@ pub struct LinkListenerReady(pub std::sync::atomic::AtomicBool);
 /// (see `src/deepLinks.ts`), reachable from a terminal: `canopy
 /// 'canopy://panel?name=tasks'` raises the running app and lands there. The
 /// scheme is also registered with the OS ([`install_deep_links`]), so a
-/// browser's "Open in Canopy" arrives here too: in argv on Windows and Linux,
+/// browser's "Open in ztide" arrives here too: in argv on Windows and Linux,
 /// as an Apple event on macOS.
-///
-/// A readable Canopy link (`https://canopyide.dev/<team>/<workspace>`, see
-/// docs/seamless-sharing.md) counts too: `canopy https://canopyide.dev/acme/api`
-/// arrives as `canopy://link?url=…`, and the app resolves it against the
-/// signed-in account before opening anything.
 pub fn link_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
-    args.into_iter().skip(1).find_map(|a| {
-        if a.starts_with("canopy://") {
-            Some(a)
-        } else if is_readable_link(&a) {
-            Some(format!("canopy://link?url={}", percent_encode(&a)))
-        } else {
-            None
-        }
-    })
-}
-
-/// The canonical host only. The app re-validates the path shape and the server
-/// re-checks access, so this just decides that the argument is a link and not
-/// a directory.
-pub fn is_readable_link(arg: &str) -> bool {
-    arg.strip_prefix("https://canopyide.dev/")
-        .is_some_and(|rest| rest.contains('/') && rest.len() <= 300)
-}
-
-fn percent_encode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
+    args.into_iter().skip(1).find(|a| a.starts_with("canopy://"))
 }
 
 /// First non-flag argument that resolves to an existing directory.
@@ -92,7 +59,7 @@ pub fn dir_from_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Opt
         })
 }
 
-/// Something the OS or a terminal asked Canopy to open: a folder becomes a
+/// Something the OS or a terminal asked ztide to open: a folder becomes a
 /// project, a file opens in the editor (at a line when one was given).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -118,7 +85,7 @@ pub enum OpenTarget {
 pub fn targets_from_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Vec<OpenTarget> {
     let mut out = Vec::new();
     for a in args.into_iter().skip(1) {
-        if a.starts_with('-') || a.starts_with("canopy://") || is_readable_link(&a) {
+        if a.starts_with('-') || a.starts_with("canopy://") {
             continue;
         }
         match target_from_arg(&a, cwd) {
@@ -381,7 +348,7 @@ pub fn deliver_link(app: &AppHandle, link: String) {
 /// - macOS delivers a click as an Apple event, cold start included; that is
 ///   what `on_open_url` carries.
 /// - Windows and Linux start a process with the URL in argv: on a cold start
-///   [`pending_link_from_env`] already holds it, and with Canopy running the
+///   [`pending_link_from_env`] already holds it, and with ztide running the
 ///   single-instance plugin forwards it to [`open_forwarded`]. Routing
 ///   `on_open_url` as well would open the link twice, so it is macOS only.
 /// - An AppImage (or a Windows/Linux dev build) has no installer to register
@@ -430,7 +397,7 @@ pub fn install_deep_links(app: &mut tauri::App) {
     }
 }
 
-/// Put a `canopy` command on PATH.
+/// Put a `ztide` command on PATH.
 ///
 /// macOS: a shim script in /usr/local/bin exec'ing the real binary. Not a
 /// symlink — the executable resolves its resources relative to argv[0], and a
@@ -447,16 +414,16 @@ pub fn cli_install_shim() -> Result<String, String> {
     {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let shim = format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", exe.display());
-        let dest = Path::new("/usr/local/bin/canopy");
+        let dest = Path::new("/usr/local/bin/ztide");
         if write_shim(dest, &shim).is_ok() {
-            return Ok("Installed `canopy` — run `canopy <dir>` from any terminal.".into());
+            return Ok("Installed `ztide` — run `ztide <dir>` from any terminal.".into());
         }
         // Stage in a temp file and copy with admin rights; embedding the shim
         // text itself in the AppleScript would be a quoting minefield.
         let tmp = std::env::temp_dir().join("canopy-shim");
         write_shim(&tmp, &shim).map_err(|e| e.to_string())?;
         let sh = format!(
-            "mkdir -p /usr/local/bin && cp '{}' /usr/local/bin/canopy && chmod 755 /usr/local/bin/canopy",
+            "mkdir -p /usr/local/bin && cp '{}' /usr/local/bin/ztide && chmod 755 /usr/local/bin/ztide",
             tmp.display()
         );
         let script = format!(
@@ -472,10 +439,10 @@ pub fn cli_install_shim() -> Result<String, String> {
         crate::process_capture::reject_truncated(&out, "osascript")?;
         let _ = std::fs::remove_file(&tmp);
         if out.status.success() {
-            Ok("Installed `canopy` — run `canopy <dir>` from any terminal.".into())
+            Ok("Installed `ztide` — run `ztide <dir>` from any terminal.".into())
         } else {
             Err(format!(
-                "Couldn't install (admin prompt declined?). Manual: sudo sh -c 'printf \"#!/bin/sh\\nexec \\\"{}\\\" \\\"$@\\\"\\n\" > /usr/local/bin/canopy && chmod 755 /usr/local/bin/canopy'",
+                "Couldn't install (admin prompt declined?). Manual: sudo sh -c 'printf \"#!/bin/sh\\nexec \\\"{}\\\" \\\"$@\\\"\\n\" > /usr/local/bin/ztide && chmod 755 /usr/local/bin/ztide'",
                 exe.display()
             ))
         }
@@ -484,13 +451,13 @@ pub fn cli_install_shim() -> Result<String, String> {
     {
         let Some(appimage) = std::env::var_os("APPIMAGE") else {
             return Ok(
-                "`canopy` is already on your PATH (installed by your package manager).".into(),
+                "`ztide` is already on your PATH (installed by your package manager).".into(),
             );
         };
         let home = std::env::var_os("HOME").ok_or("HOME not set")?;
         let bin = Path::new(&home).join(".local/bin");
         std::fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
-        let dest = bin.join("canopy");
+        let dest = bin.join("ztide");
         let shim = format!(
             "#!/bin/sh\nexec \"{}\" \"$@\"\n",
             Path::new(&appimage).display()
@@ -563,29 +530,6 @@ mod tests {
         // Windows and Linux launch `canopy <url>` for a registered scheme.
         let args = vec!["canopy".into(), "canopy://link?url=x".into()];
         assert_eq!(link_from_args(args).as_deref(), Some("canopy://link?url=x"));
-    }
-
-    #[test]
-    fn readable_links_become_deep_links() {
-        let args = vec![
-            "canopy".into(),
-            "https://canopyide.dev/acme/api/s/fix-login-27".into(),
-        ];
-        assert_eq!(
-            link_from_args(args).as_deref(),
-            Some("canopy://link?url=https%3A%2F%2Fcanopyide.dev%2Facme%2Fapi%2Fs%2Ffix-login-27")
-        );
-        for other in [
-            "https://canopyide.dev/downloads",
-            "https://evil.dev/acme/api",
-            "http://canopyide.dev/acme/api",
-        ] {
-            assert_eq!(link_from_args(vec!["canopy".into(), other.into()]), None);
-        }
-        assert_eq!(
-            link_from_args(vec!["canopy".into(), "canopy://app".into()]).as_deref(),
-            Some("canopy://app")
-        );
     }
 
     #[test]

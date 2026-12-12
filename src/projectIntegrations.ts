@@ -54,7 +54,7 @@ export interface IntegrationProvider {
   description: string;
   capabilities: readonly IntegrationCapability[];
   reach: readonly IntegrationReach[];
-  /** Command Canopy can probe or invoke. Omitted for API-only providers. */
+  /** Command ztide can probe or invoke. Omitted for API-only providers. */
   cliBin?: string;
   docsUrl: string;
 }

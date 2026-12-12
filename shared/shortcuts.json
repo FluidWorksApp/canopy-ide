@@ -1,6 +1,6 @@
 {
   "readme": [
-    "The one place every Canopy keyboard shortcut is defined. Both the Rust",
+    "The one place every ztide keyboard shortcut is defined. Both the Rust",
     "native menu (src-tauri/src/shortcuts.rs) and the webview key handlers",
     "(src/shortcuts.ts) read this file, so a chord is written once and both",
     "sides agree on every platform.",
@@ -25,14 +25,14 @@
     "",
     "Off macOS a chord may also move because plain Ctrl+<letter> is a readline",
     "or termios binding the shell needs (Ctrl+K kill-line, Ctrl+W werase). Those",
-    "carry a note saying which. Canopy is terminal-first: a chord that silently",
+    "carry a note saying which. ztide is terminal-first: a chord that silently",
     "eats a shell key is worse than one the user has to learn."
   ],
   "version": 2,
   "profiles": {
     "canopy": {
-      "label": "Canopy",
-      "description": "Terminal-first shortcuts designed for Canopy."
+      "label": "ztide",
+      "description": "Terminal-first shortcuts designed for ztide."
     },
     "vscode": {
       "label": "VS Code",
@@ -499,7 +499,7 @@
           "key": "KeyW"
         }
       },
-      "note": "Off macOS Mod is Ctrl, and plain Ctrl+W is unix-word-rubout (and the terminal driver's own werase) in readline — a key the shell needs far more often than Canopy does. Ctrl+Shift is the namespace every terminal emulator already reserves for app commands (Windows Terminal and GNOME Terminal put copy/paste/new-tab there), and it keeps the letter, so the chord is the Mac one plus Shift."
+      "note": "Off macOS Mod is Ctrl, and plain Ctrl+W is unix-word-rubout (and the terminal driver's own werase) in readline — a key the shell needs far more often than ztide does. Ctrl+Shift is the namespace every terminal emulator already reserves for app commands (Windows Terminal and GNOME Terminal put copy/paste/new-tab there), and it keeps the letter, so the chord is the Mac one plus Shift."
     },
     {
       "id": "quick-open",
@@ -527,7 +527,7 @@
           "key": "KeyP"
         }
       },
-      "note": "Off macOS Mod is Ctrl, and plain Ctrl+P is previous-history in readline — a key the shell needs far more often than Canopy does. Ctrl+Shift is the namespace every terminal emulator already reserves for app commands (Windows Terminal and GNOME Terminal put copy/paste/new-tab there), and it keeps the letter, so the chord is the Mac one plus Shift."
+      "note": "Off macOS Mod is Ctrl, and plain Ctrl+P is previous-history in readline — a key the shell needs far more often than ztide does. Ctrl+Shift is the namespace every terminal emulator already reserves for app commands (Windows Terminal and GNOME Terminal put copy/paste/new-tab there), and it keeps the letter, so the chord is the Mac one plus Shift."
     },
     {
       "id": "find-in-files",
@@ -567,7 +567,7 @@
           "key": "KeyK"
         }
       },
-      "note": "Off macOS Mod is Ctrl, and plain Ctrl+K is kill-line in readline — a key the shell needs far more often than Canopy does. Ctrl+Shift is the namespace every terminal emulator already reserves for app commands (Windows Terminal and GNOME Terminal put copy/paste/new-tab there), and it keeps the letter, so the chord is the Mac one plus Shift."
+      "note": "Off macOS Mod is Ctrl, and plain Ctrl+K is kill-line in readline — a key the shell needs far more often than ztide does. Ctrl+Shift is the namespace every terminal emulator already reserves for app commands (Windows Terminal and GNOME Terminal put copy/paste/new-tab there), and it keeps the letter, so the chord is the Mac one plus Shift."
     },
     {
       "id": "clipboard-history",
@@ -626,7 +626,7 @@
           "key": "KeyB"
         }
       },
-      "note": "Off macOS Mod is Ctrl, and plain Ctrl+B is backward-char — and the default tmux prefix in readline — a key the shell needs far more often than Canopy does. Ctrl+Shift is the namespace every terminal emulator already reserves for app commands (Windows Terminal and GNOME Terminal put copy/paste/new-tab there), and it keeps the letter, so the chord is the Mac one plus Shift."
+      "note": "Off macOS Mod is Ctrl, and plain Ctrl+B is backward-char — and the default tmux prefix in readline — a key the shell needs far more often than ztide does. Ctrl+Shift is the namespace every terminal emulator already reserves for app commands (Windows Terminal and GNOME Terminal put copy/paste/new-tab there), and it keeps the letter, so the chord is the Mac one plus Shift."
     },
     {
       "id": "toggle-zen",
@@ -658,7 +658,7 @@
     },
     {
       "id": "help",
-      "label": "Canopy Help",
+      "label": "ztide Help",
       "surface": "menu",
       "chord": {
         "mods": [
@@ -733,7 +733,7 @@
           "key": "Slash"
         }
       },
-      "note": "Off macOS Mod is Ctrl, and Ctrl+/ is readline's undo — a key the shell needs far more often than Canopy does. Ctrl+Shift is the namespace terminal emulators already reserve for app commands, and it keeps the key, so the chord is the Mac one plus Shift."
+      "note": "Off macOS Mod is Ctrl, and Ctrl+/ is readline's undo — a key the shell needs far more often than ztide does. Ctrl+Shift is the namespace terminal emulators already reserve for app commands, and it keeps the key, so the chord is the Mac one plus Shift."
     },
     {
       "id": "save-file",

@@ -91,7 +91,7 @@ export const SEEDS: Record<ModelFamily, ModelChoice[]> = {
 };
 
 /**
- * Families whose list Canopy can borrow but must not type into a terminal, and
+ * Families whose list ztide can borrow but must not type into a terminal, and
  * why — kept as data so the reason travels with the entry instead of living in
  * a comment somewhere else.
  *

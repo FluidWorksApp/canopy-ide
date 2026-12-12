@@ -36,7 +36,7 @@ export const CLAIM_STATE_LABEL: Record<ClaimState, string> = {
 export const CLAIM_STATE_BLURB: Record<ClaimState, string> = {
   held: "The agent still has these files. Anyone else claiming them is turned away.",
   released: "The agent let these go itself.",
-  dropped: "Dropped from Canopy — what you do for an agent that died holding a claim.",
+  dropped: "Dropped from ztide — what you do for an agent that died holding a claim.",
   superseded: "Replaced by a later claim from the same agent.",
 };
 

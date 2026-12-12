@@ -1,4 +1,4 @@
-// The dispatch gate: work handed to an agent through Canopy gets a plan first.
+// The dispatch gate: work handed to an agent through ztide gets a plan first.
 //
 //   dispatchWithPlan(request, launch)
 //     → "Planning…" (the person can skip and start now)
@@ -17,7 +17,7 @@
 // A plan waiting for approval outlives the window. The dispatch records how to
 // launch it (`resume`: a kind and a JSON payload) on the plan's ledger entry;
 // after a restart, `restoreWaitingPlans` finds the plans made on this machine
-// that still wait (or were approved in team chat while Canopy was closed and
+// that still wait (or were approved in team chat while ztide was closed and
 // never launched), puts them back on screen, and launches through the resumer
 // the surface registered for that kind.
 
@@ -164,7 +164,7 @@ async function persist(data: PlanData, status: "proposed" | "approved"): Promise
 let seq = 0;
 
 /** Wait for `entry` to be approved — here, in team chat, or (restored) while
- *  Canopy was closed — then launch it once. Resolves when it launched or was
+ *  ztide was closed — then launch it once. Resolves when it launched or was
  *  dropped. */
 function armApproval(
   id: string,
@@ -330,7 +330,7 @@ export async function dispatchWithPlan(req: DispatchRequest, launch: Launch): Pr
  *  After a restart: put the plans made on this machine that still wait for
  *  approval back on screen (tucked in the corner), armed to launch through
  *  the surface's resumer when someone approves; and launch the ones approved
- *  in team chat while Canopy was closed. `resumer` maps a launch kind to the
+ *  in team chat while ztide was closed. `resumer` maps a launch kind to the
  *  surface's launcher; kinds it does not know are left alone. */
 export async function restoreWaitingPlans(
   dirs: readonly string[],

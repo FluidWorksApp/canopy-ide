@@ -65,7 +65,7 @@ export async function loadSessionDoc(
   let hostOutdated = false;
   const soft = <T,>(what: string, p: Promise<T>, empty: T): Promise<T> =>
     p.catch((e: unknown) => {
-      if (/older Canopy host/i.test(String(e))) hostOutdated = true;
+      if (/older ztide host/i.test(String(e))) hostOutdated = true;
       missing.push(what);
       return empty;
     });

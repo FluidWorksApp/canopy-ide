@@ -16,7 +16,7 @@
 //!
 //!   2. **Switch native updaters off when the user switched the setting off**
 //!      (`cli_set_native_update_env`). Claude Code, Grok and Antigravity update
-//!      themselves; Canopy leaves them alone while the setting is on, and while
+//!      themselves; ztide leaves them alone while the setting is on, and while
 //!      it is off puts each one's documented "don't" variable into every agent
 //!      process it starts. The frontend publishes the list (it owns the
 //!      registry); every spawn path reads it here.
@@ -254,7 +254,7 @@ async fn run_update(bin: &str, command: &str, timeout_secs: u64) -> CliUpdateOut
 
     // `-ww`: unlimited width, or long node command lines lose the very path
     // that identifies them. `-ax`: every process of every terminal, not only
-    // Canopy's — a session in another terminal app breaks just the same.
+    // ztide's — a session in another terminal app breaks just the same.
     let mut ps = tokio::process::Command::new(crate::procenv::resolve_command("ps"));
     ps.args(["-axww", "-o", "args="]).kill_on_drop(true);
     let listing = tokio::time::timeout(

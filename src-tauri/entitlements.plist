@@ -7,7 +7,7 @@
   tree wherever it lives, spawn their shell, and run agent CLIs from their PATH;
   com.apple.security.app-sandbox would confine all of that to a container and
   break the entire product. Sandboxing is mandatory for the App Store, and
-  irrelevant for Developer ID + notarisation, which is how Canopy ships.
+  irrelevant for Developer ID + notarisation, which is how ztide ships.
 
   Notarisation does require the hardened runtime, which is what the rest of this
   file relaxes — narrowly.

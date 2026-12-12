@@ -285,7 +285,7 @@
     // Did it stick? A framework that owns this field can reject the write and
     // render its own state straight back, which leaves the field empty. Saying
     // "filled" then is worse than saying nothing: the caller submits a blank
-    // form and the page, not Canopy, gets blamed for it.
+    // form and the page, not ztide, gets blamed for it.
     return el.value === value;
   }
 
@@ -319,11 +319,11 @@
       form: !!(found.password && found.password.form),
       frames: found.frames.blocked,
       why: refused.length
-        ? `the page took the ${refused.join(" and ")} field back to empty straight after it was filled — it kept re-rendering the form for longer than Canopy waited`
+        ? `the page took the ${refused.join(" and ")} field back to empty straight after it was filled — it kept re-rendering the form for longer than ztide waited`
         : filled.length
           ? undefined
           : found.frames.blocked
-            ? "the login form is in a cross-origin frame, which Canopy cannot reach from the page"
+            ? "the login form is in a cross-origin frame, which ztide cannot reach from the page"
             : "no login fields on this page — it may not have rendered the form yet",
     });
   };

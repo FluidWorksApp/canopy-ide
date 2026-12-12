@@ -1,6 +1,6 @@
 //! Per-CLI account profiles: two Claude logins, two Codex logins, side by side.
 //!
-//! A profile is a directory plus the env that points a CLI at it. Canopy never
+//! A profile is a directory plus the env that points a CLI at it. ztide never
 //! reads or transports a token — the user logs in inside the profile's own
 //! terminal and the CLI owns the result.
 //!
@@ -299,7 +299,7 @@ pub fn env_for_command(home: &str, command: &str) -> Vec<(String, String)> {
     env_for(home, bin, &active(home))
 }
 
-/// Variables that pick a CLI's account. Canopy is often started from a
+/// Variables that pick a CLI's account. ztide is often started from a
 /// terminal that already runs under a named profile (a dev build launched by
 /// an agent, `open` from a profile shell), and the app inherits that
 /// terminal's account. A "Default" launch or probe that inherits them really
@@ -405,7 +405,7 @@ fn claude_account(cfg: &Path, home: &str) -> AccountStatus {
         });
     // The recorded account outlives its login: a failed token renewal leaves
     // `oauthAccount` in place. The credential store decides.
-    let probe = crate::client_mode::profile_login("claude", cfg, home);
+    let probe = crate::login_probe::profile_login("claude", cfg, home);
     verified("claude", probe, account.is_some(), account)
 }
 
@@ -413,11 +413,11 @@ fn claude_account(cfg: &Path, home: &str) -> AccountStatus {
 /// only when the store cannot be read, and the row says so.
 fn verified(
     agent: &str,
-    probe: crate::client_mode::LoginProbe,
+    probe: crate::login_probe::LoginProbe,
     recorded: bool,
     account: Option<String>,
 ) -> AccountStatus {
-    use crate::client_mode::LoginProbe;
+    use crate::login_probe::LoginProbe;
     let (state, reason) = match probe {
         LoginProbe::Ready => ("in", None),
         LoginProbe::Incomplete => ("out", Some("signed-out")),
@@ -453,7 +453,7 @@ fn codex_account(cfg: &Path, home: &str) -> AccountStatus {
             v["tokens"]["id_token"].as_str().and_then(jwt_email),
         ),
     };
-    let probe = crate::client_mode::profile_login("codex", cfg, home);
+    let probe = crate::login_probe::profile_login("codex", cfg, home);
     verified("codex", probe, recorded, account)
 }
 
@@ -760,7 +760,7 @@ mod tests {
     /// row says when it could not ask the store.
     #[test]
     fn a_recorded_account_without_a_usable_login_is_signed_out() {
-        use crate::client_mode::LoginProbe;
+        use crate::login_probe::LoginProbe;
         let row = |p, recorded| {
             let s = verified("claude", p, recorded, Some("me@example.com".into()));
             (s.state, s.reason)
@@ -783,7 +783,7 @@ mod tests {
         assert_eq!(row(LoginProbe::Absent, false), ("out", None));
     }
 
-    /// Canopy started from a profile's terminal must not hand that profile's
+    /// ztide started from a profile's terminal must not hand that profile's
     /// account to a Default tab, nor report it as Default's.
     #[test]
     fn an_inherited_profile_account_is_not_passed_to_default_launches() {

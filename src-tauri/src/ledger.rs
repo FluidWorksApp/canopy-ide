@@ -16,7 +16,7 @@
 //! Append-only, including status changes. `update_status` appends a copy that
 //! names the entry it `supersedes`; `query` folds every chain so callers see
 //! only the head. Nothing is ever rewritten in place, which is what lets two
-//! Canopy windows (and, later, the context server) write the same file without
+//! ztide windows (and, later, the context server) write the same file without
 //! a lock file: each write is a single `write_all` on an O_APPEND handle.
 
 use serde::{Deserialize, Serialize};

@@ -3,7 +3,7 @@
 // A transcript records how many tokens each reply was given, never the size
 // of the window they were given into. The CLI does say it — a headless run's
 // final result lists every model it used with its `contextWindow` — so every
-// structured run Canopy makes (brain calls, compactions) leaves the figure
+// structured run ztide makes (brain calls, compactions) leaves the figure
 // here, and the context meter shows "of 1M" only for a model the CLI has
 // actually reported. A model never seen this way shows its tokens alone.
 

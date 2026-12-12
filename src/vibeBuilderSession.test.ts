@@ -497,11 +497,11 @@ describe("VibeBuilderSession", () => {
   });
 
   it("plans a Build request through the dispatch gate and sends the planned brief", async () => {
-    const plan = vi.fn(async ({ message }: { message: string }) => `[Canopy plan pl-a-b] Goal: g. Task: ${message}`);
+    const plan = vi.fn(async ({ message }: { message: string }) => `[ztide plan pl-a-b] Goal: g. Task: ${message}`);
     const h = harness({ plan });
     await h.session.send("Add a pricing page");
     expect(plan).toHaveBeenCalledWith(expect.objectContaining({ message: "Add a pricing page" }));
-    expect(h.transport.send).toHaveBeenCalledWith("[Canopy plan pl-a-b] Goal: g. Task: Add a pricing page");
+    expect(h.transport.send).toHaveBeenCalledWith("[ztide plan pl-a-b] Goal: g. Task: Add a pricing page");
     // The person's words stay their words in the conversation.
     expect(h.transcripts).toContainEqual(expect.objectContaining({ kind: "user", body: "Add a pricing page" }));
   });
@@ -515,9 +515,9 @@ describe("VibeBuilderSession", () => {
   it("sends an already-approved plan's brief without planning it again", async () => {
     const plan = vi.fn(async () => "never");
     const h = harness({ plan });
-    await h.session.send("Add a pricing page", { planned: "[Canopy plan pl-a-b] approved brief" });
+    await h.session.send("Add a pricing page", { planned: "[ztide plan pl-a-b] approved brief" });
     expect(plan).not.toHaveBeenCalled();
-    expect(h.transport.send).toHaveBeenCalledWith("[Canopy plan pl-a-b] approved brief");
+    expect(h.transport.send).toHaveBeenCalledWith("[ztide plan pl-a-b] approved brief");
   });
 
   it("puts the verification summary on the run's history row", async () => {
@@ -729,7 +729,7 @@ describe("VibeBuilderSession", () => {
     );
   });
 
-  it("carries the active profile's env into the Build launch, without shadowing Canopy's own", async () => {
+  it("carries the active profile's env into the Build launch, without shadowing ztide's own", async () => {
     // The route this attempt is recorded against names a profile; without its
     // env the process runs on the default login and the attempt record says
     // an account the turn never used.
@@ -754,7 +754,7 @@ describe("VibeBuilderSession", () => {
     );
   });
 
-  it("allows Canopy's whole sidecar, because nobody is here to answer a prompt", async () => {
+  it("allows ztide's whole sidecar, because nobody is here to answer a prompt", async () => {
     // The list this replaced held three names, and the tools a Build turn
     // reaches for next — waiting on a port, restarting, opening the preview —
     // were refused with no one to grant them.
@@ -790,7 +790,7 @@ describe("VibeBuilderSession", () => {
     expect(policy.disallowedTools).not.toContain("Bash");
   });
 
-  it("ends the attempt when a Canopy tool is refused, in Canopy's own words", async () => {
+  it("ends the attempt when a ztide tool is refused, in ztide's own words", async () => {
     // Left alone the turn ends looking successful and hands a non-engineer the
     // model's advice to grant the tools in a screen that does not exist.
     const h = harness();
@@ -807,10 +807,10 @@ describe("VibeBuilderSession", () => {
     // spends an attempt on an identical refusal.
     expect(h.deps.reserveAttempt).not.toHaveBeenCalled();
     expect(h.session.state.persona.kind).toBe("permission-stall");
-    // Canopy's fault, said as Canopy's fault. Not "about the work itself" —
+    // ztide's fault, said as ztide's fault. Not "about the work itself" —
     // that would leave someone rewriting a request that was never the problem —
     // and not the model's advice to go and grant the tools somewhere.
-    expect(h.replies.join(" ")).toMatch(/fault in Canopy/i);
+    expect(h.replies.join(" ")).toMatch(/fault in ztide/i);
     expect(h.replies.join(" ")).not.toMatch(/grant/i);
   });
 
@@ -1753,7 +1753,7 @@ describe("managed abstractions", () => {
     const h = harness();
     await h.session.send("install stripe");
     // The agent must not see this. Its tool policy has no shell, so a forwarded
-    // install is a request it cannot carry out — and Canopy would be asking an
+    // install is a request it cannot carry out — and ztide would be asking an
     // agent to do the one job it kept for itself.
     expect(h.order).not.toContain("spawn");
     expect(h.abstractionRuns).toHaveLength(0);

@@ -26,8 +26,6 @@ import { PullRequestIcon } from "./icons";
 import { Button, TextInput } from "./ui";
 import { basename } from "../paths";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
-import type { RelayHandle } from "../types";
-import { formatDeepLink } from "../deepLinks";
 import {
   agoLabel,
   dashboardGroups,
@@ -42,7 +40,6 @@ import {
 } from "../prDashboard";
 import { cached as cachedProvenance, load as loadProvenance, PROVENANCE_EVENT } from "../provenance";
 import "./PrsDashboard.css";
-import { buildPrCard, buildReviewRequest, shareWith } from "../shareCards";
 
 interface PrsPanelProps {
   /** This project's repos. The panel shows these and nothing else — a PR queue
@@ -54,9 +51,7 @@ interface PrsPanelProps {
   /** Start the agent micro-task the row's state calls for (review, address
    *  comments, fix CI, resolve conflicts). */
   onQuickTask?: (action: PrQuickAction, repo: string, pr: ipc.PrInfo) => void;
-  relay?: RelayHandle;
   onNotice?: (message: string, kind?: "info" | "success" | "warn" | "error") => void;
-  onOpenChat?: (peer: string, name: string) => void;
 }
 
 const PANEL_ROWS = 12;
@@ -107,7 +102,7 @@ const LANE_TONE: Record<Lane, string> = {
   draft: "is-dim",
 };
 
-export function PrsPanel({ localRepos, onOpen, page = false, onOpenAll, onQuickTask, relay, onNotice, onOpenChat }: PrsPanelProps) {
+export function PrsPanel({ localRepos, onOpen, page = false, onOpenAll, onQuickTask, onNotice }: PrsPanelProps) {
   const { rows, fetchedMs, errors, remaining, nextIn, busy, viewer } = usePrWatch();
   const [mineOnly, setMineOnly] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<Lane>>(new Set());
@@ -196,22 +191,6 @@ export function PrsPanel({ localRepos, onOpen, page = false, onOpenAll, onQuickT
 
   const openMenu = (e: React.MouseEvent, row: ipc.PrRow) => {
     const pr = toPrInfo(row);
-    const peers = relay?.status.role === "off"
-      ? []
-      : (relay?.status.members ?? []).filter((m) => m.id !== relay?.status.self_id);
-    const send = async (id: string, name: string) => {
-      try {
-        const remote = await import("../ipc").then((m) => m.gitRemoteUrl(row.repo));
-        if (!remote) throw new Error("This repo has no shareable origin URL.");
-        await relay?.sendCommand(id, "open-pr", { repo: remote, pr });
-        const link = formatDeepLink({ kind: "pr", number: pr.number, url: pr.url, repo: remote });
-        await relay?.sendChat(id, `PR review request\n${link}\n#${pr.number} ${pr.title}`);
-        onOpenChat?.(id, name);
-        onNotice?.(`Asked ${name} to review #${pr.number}.`, "success");
-      } catch (err) {
-        onNotice?.(String(err), "error");
-      }
-    };
     // Merging stays a human click, and GitHub's three methods are not one
     // button: the submenu is the choice, made per PR at the moment it lands.
     const mergePr = async (method: "squash" | "merge" | "rebase") => {
@@ -246,24 +225,6 @@ export function PrsPanel({ localRepos, onOpen, page = false, onOpenAll, onQuickT
             },
           ]
         : []),
-      { separator: true },
-      {
-        label: "Send PR to…",
-        hint: "team chat",
-        onClick: () => shareWith(async () => ({ kind: "share", card: await buildPrCard(row.repo, pr) })),
-      },
-      {
-        label: "Request review in Canopy…",
-        hint: "team chat",
-        onClick: () =>
-          shareWith(async () => ({ kind: "review", card: await buildReviewRequest(row.repo, pr) })),
-      },
-      peers.length > 0
-        ? {
-            label: "Send to",
-            submenu: peers.map((m) => ({ label: m.name, onClick: () => void send(m.id, m.name) })),
-          }
-        : { label: "Send to", disabled: true, hint: "no Relay peers online" },
     ];
     menu.open(e, items);
   };

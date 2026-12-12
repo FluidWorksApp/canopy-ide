@@ -76,7 +76,7 @@ export function canBeBrain(cli: AgentCli): boolean {
 }
 
 /** What a brain pick rests on, in words, or null for a hand-verified headless
- *  runner. ACP agents work through the protocol rather than a flag set Canopy
+ *  runner. ACP agents work through the protocol rather than a flag set ztide
  *  checked against the binary, so the person is told how far that was checked.
  *  Taken from the runner's own `verification`, never invented here. */
 export function brainVerificationNote(cli: AgentCli): string | null {
@@ -85,9 +85,9 @@ export function brainVerificationNote(cli: AgentCli): string | null {
   const v = runner.verification;
   const checked =
     v.checkedOn === "unverified"
-      ? "Canopy has not verified this agent's ACP support"
-      : `Canopy verified ${cli.name} ${v.cliVersion} on ${v.checkedOn}`;
-  return `Runs over the Agent Client Protocol, which is less verified than Canopy's own runners. ${checked}. Canopy refuses every permission request, but an agent that never asks can still use its own tools.`;
+      ? "ztide has not verified this agent's ACP support"
+      : `ztide verified ${cli.name} ${v.cliVersion} on ${v.checkedOn}`;
+  return `Runs over the Agent Client Protocol, which is less verified than ztide's own runners. ${checked}. ztide refuses every permission request, but an agent that never asks can still use its own tools.`;
 }
 
 /** Why an installed CLI cannot be the brain, for the picker to say instead of
@@ -96,7 +96,7 @@ export function brainExclusionReason(cli: AgentCli): string | null {
   if (canBeBrain(cli)) return null;
   const runner = legacyRunnerFor(cli.id);
   return runner
-    ? `${cli.name} has no one-shot mode Canopy has verified.`
+    ? `${cli.name} has no one-shot mode ztide has verified.`
     : `${cli.name} has no headless or ACP mode configured. Add its ACP arguments under Settings \u2192 Agents to use it.`;
 }
 
@@ -111,7 +111,7 @@ export function brainCandidates(installed: (bin: string) => boolean): AgentCli[]
   return brainCapableClis().filter((c) => installed(c.bin));
 }
 
-/** Installed candidates split for the picker: runners Canopy verified, then
+/** Installed candidates split for the picker: runners ztide verified, then
  *  ACP agents. Registry order within each group. */
 export function groupedBrainCandidates(installed: (bin: string) => boolean): {
   verified: AgentCli[];
@@ -227,7 +227,7 @@ export function brainStateText(
       return {
         tone: "ok",
         short: "Connected",
-        detail: `${name} is signed in and answering. Canopy's smart features run on it.`,
+        detail: `${name} is signed in and answering. ztide's smart features run on it.`,
       };
     case "checking":
       return { tone: "busy", short: "Checking…", detail: `Asking ${name} a one-word question.` };
@@ -247,7 +247,7 @@ export function brainStateText(
       return {
         tone: "bad",
         short: "Not connected",
-        detail: "No agent CLI that can power Canopy is installed yet.",
+        detail: "No agent CLI that can power ztide is installed yet.",
       };
     case "error":
       return {
@@ -257,11 +257,11 @@ export function brainStateText(
       };
     case "unknown":
     default:
-      return { tone: "idle", short: "Not checked", detail: "Canopy hasn't checked the brain yet." };
+      return { tone: "idle", short: "Not checked", detail: "ztide hasn't checked the brain yet." };
   }
 }
 
-/** How to sign `cli` in, in words, for when Canopy cannot open a terminal for
+/** How to sign `cli` in, in words, for when ztide cannot open a terminal for
  *  it (no project open yet) — and as the caption beside the button when it can. */
 export function signInSteps(cli: AgentCli): string {
   return `Run \`${loginCommand(cli.bin)}\` in a terminal and follow ${cli.name}'s sign-in prompt (it opens your browser). Then come back and press Check again.`;

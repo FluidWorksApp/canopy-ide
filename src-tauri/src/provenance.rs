@@ -39,7 +39,7 @@ pub struct ProvenanceStore(Mutex<Cache>);
 
 /// Loaded once and revalidated by `stat`, not by re-reading.
 ///
-/// A second Canopy window is the reason it revalidates at all: this process is
+/// A second ztide window is the reason it revalidates at all: this process is
 /// not the only writer, and a cache that trusted itself would append a row
 /// another window already wrote. Comparing length and mtime costs one syscall
 /// against a parse of the entire file.
@@ -738,7 +738,7 @@ mod tests {
         });
     }
 
-    /// A second Canopy window is a second writer. A cache that trusted itself
+    /// A second ztide window is a second writer. A cache that trusted itself
     /// would re-append a row that window already wrote, so it revalidates
     /// against the file — by `stat`, not by re-reading.
     #[test]

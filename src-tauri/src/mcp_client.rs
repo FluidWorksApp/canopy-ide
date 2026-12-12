@@ -36,7 +36,7 @@ use crate::winproc::NoConsoleWindow;
 /// negotiates down rather than refusing.
 const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 const LEGACY_PROTOCOL_VERSION: &str = "2025-06-18";
-const CLIENT_NAME: &str = "Canopy";
+const CLIENT_NAME: &str = "ztide";
 
 /// Cold starts are the norm — `npx` may fetch a package before the server says
 /// anything at all — so the handshake gets room. A hung server still fails in
@@ -721,7 +721,7 @@ fn start_stdio(spec: &LaunchSpec) -> Result<Transport, String> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // The user closing the tab, or quitting Canopy, must not leave a server
+        // The user closing the tab, or quitting ztide, must not leave a server
         // running. Dropping the connection is how a server is stopped, so drop
         // has to be what kills it.
         .kill_on_drop(true);

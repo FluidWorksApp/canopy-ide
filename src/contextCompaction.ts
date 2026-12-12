@@ -15,7 +15,7 @@
 //     verified runner (structuredRunners.ts compactArgs), which compacts and
 //     exits — on this computer, or in a cloud workspace inside the workspace
 //     itself, where the session lives (the host's session_compact,
-//     packages/remote-host/session-compact.mjs). That run is not a Canopy
+//     packages/remote-host/session-compact.mjs). That run is not a ztide
 //     agent: no hooks, no turn snapshot.
 
 import * as ipc from "./ipc";
@@ -24,7 +24,6 @@ import { HARNESS_COMPACT_COMMAND, harnessSupport } from "./harness";
 import { StructuredRunCollector } from "./structuredEvents";
 import { BRAIN_DISALLOWED_TOOLS } from "./structuredRunners";
 import { noteContextWindows } from "./contextWindow";
-import { activeWorkspace } from "./remoteExecution/workspace";
 
 export type CompactScope =
   | { kind: "all"; note?: string }
@@ -73,7 +72,7 @@ export function compactPlan(o: {
   remote?: boolean;
 }): CompactPlan {
   if (!HARNESS_COMPACT_COMMAND[o.agent] || harnessSupport(o.agent, "compaction") === "unknown") {
-    return { route: "unavailable", why: "This agent's CLI has no compaction Canopy can drive." };
+    return { route: "unavailable", why: "This agent's CLI has no compaction ztide can drive." };
   }
   if (o.live) {
     if (o.lifeState === "idle") return { route: "terminal" };
@@ -116,7 +115,6 @@ export async function compactHeadless(
   deps: {
     spawn: typeof ipc.brainCallSpawn;
     kill: typeof ipc.brainKill;
-    remote?: typeof ipc.sessionCompact;
   } = {
     spawn: ipc.brainCallSpawn,
     kill: ipc.brainKill,
@@ -125,24 +123,6 @@ export async function compactHeadless(
   const runner = legacyRunnerFor(o.agent);
   const bin = agentCliFor(o.agent)?.bin;
   if (!runner?.compactArgs || !bin) return { ok: false, message: "This agent's CLI cannot compact a session headlessly." };
-  if (deps.remote || activeWorkspace()) {
-    // The session lives in the workspace: compact it there.
-    try {
-      const r = await (deps.remote ?? ipc.sessionCompact)({
-        agent: o.agent,
-        sessionId: o.sessionId,
-        cwd: o.cwd,
-        instructions: o.instructions ?? "",
-        profile: o.profile ?? null,
-      });
-      noteContextWindows(r.contextWindows);
-      return r.ok
-        ? { ok: true, preTokens: r.preTokens ?? null, postTokens: r.postTokens ?? null }
-        : { ok: false, message: r.message ?? "The compaction failed." };
-    } catch (e) {
-      return { ok: false, message: String(e instanceof Error ? e.message : e) };
-    }
-  }
   const args = runner.compactArgs(
     {
       bin,

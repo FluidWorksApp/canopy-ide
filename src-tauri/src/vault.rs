@@ -249,7 +249,7 @@ fn seal(key: &[u8; 32], salt: &[u8; SALT_LEN], data: &VaultData) -> Result<Vec<u
 /// The header's parameters, or an error if this is not a vault file at all.
 fn read_header(raw: &[u8]) -> Result<(u32, u32, u32, [u8; SALT_LEN], Vec<u8>), String> {
     if raw.len() <= HEADER_LEN || &raw[..MAGIC.len()] != MAGIC {
-        return Err("this is not a Canopy vault file".into());
+        return Err("this is not a ztide vault file".into());
     }
     let n = MAGIC.len();
     let num =
@@ -283,7 +283,7 @@ fn open(raw: &[u8], passphrase: &str) -> Result<([u8; 32], [u8; SALT_LEN], Vault
 }
 
 /// Write the file so a crash mid-write cannot leave half a vault: a temp file
-/// beside it, then a rename, which is atomic on every filesystem Canopy runs
+/// beside it, then a rename, which is atomic on every filesystem ztide runs
 /// on. 0600 on unix — the file is encrypted, and it still has no business being
 /// world-readable.
 fn write_file(bytes: &[u8]) -> Result<(), String> {
@@ -678,7 +678,7 @@ pub async fn fill_into_tab(
         attempt = confirm;
     }
     Err(attempt.why.unwrap_or_else(|| {
-        "no login fields on this page — it never loaded a form Canopy could fill".into()
+        "no login fields on this page — it never loaded a form ztide could fill".into()
     }))
 }
 
@@ -994,7 +994,7 @@ mod tests {
     #[test]
     fn a_file_that_is_not_a_vault_says_so_rather_than_failing_to_decrypt() {
         let err = err_of(open(b"{\"entries\":[]}", "whatever"));
-        assert!(err.contains("not a Canopy vault"), "{err}");
+        assert!(err.contains("not a ztide vault"), "{err}");
     }
 
     #[test]

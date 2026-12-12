@@ -31,7 +31,7 @@ export interface ClaimViewProps {
    *  releases and claims again is two claims with one name. */
   claimId: string;
   /** The row the tab was opened with, drawn until the history arrives and kept
-   *  as the answer if the claim is no longer in Canopy's record. */
+   *  as the answer if the claim is no longer in ztide's record. */
   fallback: ipc.AgentClaim;
   /** This tab is in front. The history is event-driven, so this only decides
    *  whether we are listening at all. */
@@ -198,7 +198,7 @@ export function ClaimView({
         </div>
 
         {/* Why, in the agent's own words. The one thing a claim carries that
-            nothing else in Canopy knows, and the list only ever showed it
+            nothing else in ztide knows, and the list only ever showed it
             truncated into the same line as the filenames. */}
         <p className={`claim-why ${claim.note ? "" : "claim-why-none"}`}>
           {claim.note ?? "No reason given — the agent claimed these without a note."}
@@ -206,7 +206,7 @@ export function ClaimView({
 
         {forgotten && (
           <div className="claim-gone">
-            Canopy no longer has a record of this claim. Claims live for as long
+            ztide no longer has a record of this claim. Claims live for as long
             as the app run that made them — the agents holding them do not
             outlive it either — so this is the copy the tab was opened with.
           </div>
@@ -279,7 +279,7 @@ export function ClaimView({
                 title={
                   {
                     released: "The agent released it",
-                    dropped: "Dropped from Canopy",
+                    dropped: "Dropped from ztide",
                     superseded: "Replaced by a later claim from this agent",
                     held: "",
                   }[state]

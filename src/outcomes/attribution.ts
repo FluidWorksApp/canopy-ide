@@ -1,10 +1,10 @@
 // Where the money went: agent session spend attributed to plan, task class,
-// person and CLI, beside Canopy's own brain spend by feature.
+// person and CLI, beside ztide's own brain spend by feature.
 //
 // Agent spend comes from the per-session `spend` records (the agent CLI's own
-// usage store, so it covers every CLI that reports tokens); Canopy's spend
+// usage store, so it covers every CLI that reports tokens); ztide's spend
 // comes from the brain meter. They are kept apart on purpose: one is work the
-// user asked agents to do, the other is what Canopy's intelligence costs on
+// user asked agents to do, the other is what ztide's intelligence costs on
 // top, and a user deciding whether either is worth it needs to see both.
 
 import type { BrainSpend } from "../brainMeter";
@@ -28,7 +28,7 @@ export interface Attribution {
   byClass: SpendSlice[];
   byPerson: SpendSlice[];
   byCli: SpendSlice[];
-  /** Canopy's own brain spend, per feature, over the same window. */
+  /** ztide's own brain spend, per feature, over the same window. */
   canopy: { feature: string; calls: number; costUsd: number }[];
   canopyUsd: number;
 }

@@ -77,7 +77,7 @@ describe("resolve", () => {
 });
 
 describe("shortcut profiles", () => {
-  it("ships the onboarding presets with Canopy as the default", () => {
+  it("ships the onboarding presets with ztide as the default", () => {
     expect(SHORTCUT_PROFILES.map((profile) => profile.id)).toEqual([
       "canopy",
       "vscode",
@@ -224,7 +224,7 @@ describe("helpRows", () => {
 });
 
 describe("the shell keeps its own keys", () => {
-  /** Canopy is terminal-first, and off macOS `Mod` is Ctrl — the same key
+  /** ztide is terminal-first, and off macOS `Mod` is Ctrl — the same key
    *  readline and the terminal driver use for line editing. A bare
    *  Ctrl+<letter> app chord is consumed before the shell ever sees it (on
    *  Windows the menu's accelerator table is drained by TranslateAcceleratorW,

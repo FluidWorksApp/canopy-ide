@@ -1,10 +1,10 @@
-// What each agent CLI — each "harness" — can natively do, as far as Canopy has
+// What each agent CLI — each "harness" — can natively do, as far as ztide has
 // actually checked.
 //
 // The brain (brain.ts) is whichever CLI the person connected; this is the
 // ledger of what that brain brings with it. Features like rewind, plan mode or
 // an IDE protocol will be surfaced from the harness when it has them and fall
-// back to a Canopy-native version when it does not — and that decision is only
+// back to a ztide-native version when it does not — and that decision is only
 // as good as the claim it is made on. So every entry here is evidence, not
 // memory: a field is "native" or "partial" only when a dated stamp elsewhere in
 // the repo (a structured runner's verification, a registry line marked
@@ -22,7 +22,7 @@
  *
  *  `native`  — the CLI does it itself, verified.
  *  `partial` — some of it is verified; `note` says which part.
- *  `none`    — verified absent; Canopy must supply the fallback.
+ *  `none`    — verified absent; ztide must supply the fallback.
  *  `unknown` — not checked. Treated like `none` for promises, but kept distinct
  *              so a fallback is never mistaken for a finding. */
 export type HarnessSupport = "native" | "partial" | "none" | "unknown";
@@ -42,13 +42,13 @@ export type HarnessFeature =
   | "planMode"
   /** Reopening a conversation by id, and branching one into a new session. */
   | "sessionsResumeFork"
-  /** Lifecycle hooks Canopy can attach to (session start, tool use, stop). */
+  /** Lifecycle hooks ztide can attach to (session start, tool use, stop). */
   | "hooks"
   /** Delegating work to child agents inside one session. */
   | "subagents"
   /** Summarising a long conversation to keep working inside the window. */
   | "compaction"
-  /** Token, cost and model figures Canopy can read for the status tray. */
+  /** Token, cost and model figures ztide can read for the status tray. */
   | "usageReporting"
   /** An in-place self-updater, as opposed to reinstalling the package. */
   | "selfUpdate"
@@ -64,7 +64,7 @@ export interface HarnessCapability {
   /** Where the evidence lives: a repo path plus the stamp it carries. Required
    *  in spirit for anything but `unknown`. */
   source?: string;
-  /** What Canopy layers on top of (or instead of) the native part, when it
+  /** What ztide layers on top of (or instead of) the native part, when it
    *  owns one — the half of the feature that does not depend on the CLI. */
   canopyLayer?: string;
 }
@@ -146,7 +146,7 @@ const CLAUDE_CODE: HarnessCapabilities = {
   },
   hooks: {
     support: "native",
-    note: "Canopy installs and consumes the full hook set.",
+    note: "ztide installs and consumes the full hook set.",
     source: "docs/agent-parity.md, Hook auto-setup: full",
   },
   usageReporting: {
@@ -178,7 +178,7 @@ const CHECKED = "checked against the vendor docs, 2026-10-27";
 
 /** How the Rules panel's gates reach each CLI, from each vendor's pre-tool
  *  hook contract. Kept apart from the full entries above because it is the
- *  one feature researched for every CLI Canopy installs hooks for; the rest
+ *  one feature researched for every CLI ztide installs hooks for; the rest
  *  of their records stay `unknown` until their own research lands. */
 export const RULE_ENFORCEMENT: Readonly<Record<string, HarnessCapability>> = {
   codex: {
@@ -208,17 +208,17 @@ export const RULE_ENFORCEMENT: Readonly<Record<string, HarnessCapability>> = {
   },
   opencode: {
     support: "native",
-    note: "Canopy's plugin asks before bash, edits, reads and fetches in tool.execute.before, and throws to refuse.",
+    note: "ztide's plugin asks before bash, edits, reads and fetches in tool.execute.before, and throws to refuse.",
     source: `opencode.ai/docs/plugins (${CHECKED})`,
   },
   omp: {
     support: "native",
-    note: "Canopy's extension answers tool_call with {block, reason}.",
+    note: "ztide's extension answers tool_call with {block, reason}.",
     source: "@oh-my-pi/pi-coding-agent 18.4.10 ToolCallEventResult types",
   },
   amp: {
     support: "native",
-    note: "Canopy's plugin answers tool.call with reject-and-continue. Amp's tool names were read from the installed binary.",
+    note: "ztide's plugin answers tool.call with reject-and-continue. Amp's tool names were read from the installed binary.",
     source: "`amp plugins show-docs`; Bash/create_file/edit_file/Read/read_web_page in the amp binary",
   },
   aider: {
@@ -253,7 +253,7 @@ export const HARNESS_COMPACT_COMMAND: Readonly<Record<string, string>> = {
   claude: "/compact",
 };
 
-/** The oldest version of a harness Canopy's launches are written for, with
+/** The oldest version of a harness ztide's launches are written for, with
  *  the behaviour that makes it the floor. Separate from the feature ledger:
  *  a floor is a property of the binary, not of any one feature. */
 export interface HarnessMinVersion {
@@ -265,7 +265,7 @@ export interface HarnessMinVersion {
 export const HARNESS_MIN_VERSION: Readonly<Record<string, HarnessMinVersion>> = {
   claude: {
     version: "2.1.302",
-    why: "From 2.1.302 `claude -p` starts in Manual permission mode; Canopy names the mode on every launch and assumes that behaviour.",
+    why: "From 2.1.302 `claude -p` starts in Manual permission mode; ztide names the mode on every launch and assumes that behaviour.",
     source: "research_notes/Harness capability parity matrix/claude_code.md §1 (code.claude.com/docs/en/headless)",
   },
 };
@@ -292,14 +292,14 @@ export function harnessVersionWarning(
   for (let i = 0; i < 3; i++) {
     if (have[i] > need[i]) return null;
     if (have[i] < need[i]) {
-      return `${have.join(".")} is older than ${floor.version}, the oldest version Canopy supports. ${floor.why}`;
+      return `${have.join(".")} is older than ${floor.version}, the oldest version ztide supports. ${floor.why}`;
     }
   }
   return null;
 }
 
-/** Whether Canopy snapshots this CLI's turns for rollback: true exactly when
- *  its ledger entry names a Canopy layer for checkpoints, i.e. its turn-start
+/** Whether ztide snapshots this CLI's turns for rollback: true exactly when
+ *  its ledger entry names a ztide layer for checkpoints, i.e. its turn-start
  *  and turn-end hooks are wired to the snapshot store. */
 export function supportsTurnRollback(cliId: string): boolean {
   return !!harnessCapabilities(cliId).checkpointsRewind.canopyLayer;

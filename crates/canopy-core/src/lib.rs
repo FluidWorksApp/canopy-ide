@@ -5,7 +5,6 @@
 
 pub mod bounded_file;
 pub mod claims;
-pub mod desk;
 pub mod events;
 pub mod mesh;
 pub mod notes;

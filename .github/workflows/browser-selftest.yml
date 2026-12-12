@@ -74,7 +74,6 @@ jobs:
       # The binary loads whatever is in dist/, so dist has to be current.
       - name: Build the frontend
         run: |
-          npm run build:portal
           npm run build
 
       # Debug, unsigned, unbundled: nothing here needs a signed .app, and a

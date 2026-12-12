@@ -1,4 +1,4 @@
-// Every keyboard shortcut in Canopy, resolved for the platform the app is
+// Every keyboard shortcut in ztide, resolved for the platform the app is
 // actually running on.
 //
 // The chords live in shared/shortcuts.json, which the Rust side reads too (see

@@ -193,7 +193,7 @@ describe("a plan waiting for approval across a restart", () => {
     await revisePlan("/repo", planId, () => ({ data: { approvers: ["u-dana"] } }));
     await applyChatApproval(planId, { id: "u-dana", name: "Dana" });
     await vi.waitFor(() => expect(resume).toHaveBeenCalledTimes(1));
-    expect(resume.mock.calls[0][0]).toContain(`[Canopy plan ${planId}`);
+    expect(resume.mock.calls[0][0]).toContain(`[ztide plan ${planId}`);
     expect(resume.mock.calls[0][0]).toContain("Task: fix login");
     expect(resume.mock.calls[0][1]).toBe(planId);
     expect(resume.mock.calls[0][2]).toEqual({ dir: "/repo", label: "Login" });
@@ -206,7 +206,7 @@ describe("a plan waiting for approval across a restart", () => {
     expect(resume).toHaveBeenCalledTimes(1);
   });
 
-  it("launches a plan approved while Canopy was closed as soon as it reopens", async () => {
+  it("launches a plan approved while ztide was closed as soon as it reopens", async () => {
     const { planId } = await waiting();
     await revisePlan("/repo", planId, () => ({ data: { approvers: ["u-dana"] } }));
     await applyChatApproval(planId, { id: "u-dana", name: "Dana" });

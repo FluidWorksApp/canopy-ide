@@ -23,14 +23,14 @@ describe("a failed check is diagnosed, not reported", () => {
 
   it("hands the captured output to repair before judging the turn failed", () => {
     // The shipped failure: `pnpm run build` exited 1, the output said
-    // "node_modules missing, did you mean to install?", and Canopy wrote it to
+    // "node_modules missing, did you mean to install?", and ztide wrote it to
     // an artifact and reported "Verification found a problem".
     expect(verify).toContain("repairFailedCheck(check.output");
     const repairAt = verify.indexOf("repairFailedCheck(");
     const summaryAt = verify.indexOf("verificationSummary(");
     expect(repairAt).toBeGreaterThan(-1);
     // Repair has to happen before the summary is composed, or the person is
-    // told it failed while Canopy is still fixing it.
+    // told it failed while ztide is still fixing it.
     if (summaryAt > -1) expect(repairAt).toBeLessThan(summaryAt);
   });
 

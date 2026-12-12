@@ -19,7 +19,6 @@
 // "is this project hibernating" — a marker held anywhere else would drift from
 // the snapshot it describes, and a project claiming to be asleep with nothing
 // to wake is the one state this feature cannot afford.
-import { routeOf } from "./environments/ptyRoute";
 import type { SubTab, SideTab } from "./components/ProjectView/helpers";
 import { snapshotNames } from "./tabName";
 import type * as ipc from "./ipc";
@@ -76,30 +75,9 @@ export interface TerminalSnapshot {
   pinned?: boolean;
   /** Settled (put away); restored settled. */
   settled?: boolean;
-  /** The machine it ran on, when not the primary one ("remote:<id>"). Written
-   *  only for such tabs; absent means the primary, so every snapshot written
-   *  before this field existed restores exactly as it did. A build that predates
-   *  the field ignores it and would open the tab on its own primary machine: the
-   *  downgrade risk recorded in docs/multi-host-design.md. */
+  /** Set by older builds on tabs that ran on another machine; such a tab is
+   *  skipped on wake rather than started here. */
   machine?: string;
-  /** The terminal's id on that machine, so a wake can offer to reattach to the
-   *  session still running there. Written with `machine`. */
-  machineSessionId?: number;
-}
-
-/** The environment a snapshot tab belongs to. The primary when the field is
- *  absent; null when it is present but not a usable id, so the caller skips the
- *  tab rather than quietly opening it on the wrong machine. */
-export function snapshotEnv(t: Pick<TerminalSnapshot, "machine">, primary: string = "local"): string | null {
-  if (t.machine === undefined) return primary;
-  return typeof t.machine === "string" && t.machine.length > 0 && !t.machine.includes("|") ? t.machine : null;
-}
-
-/** The id a remote terminal has on its own machine: the alias of a live tab is
- *  looked up, a restored placeholder still holds it. */
-function machineSessionIdOf(t: { ptyId: number | null; reconnect?: { sessionId: number } }): number | undefined {
-  if (t.reconnect) return t.reconnect.sessionId;
-  return t.ptyId != null ? (routeOf(t.ptyId)?.id) : undefined;
 }
 
 /** A tab that is not a terminal: a document, a list, a page. */
@@ -128,8 +106,7 @@ export type DocumentSnapshot =
   | { kind: "workflows" }
   | { kind: "instructions"; focus?: string }
   | { kind: "mcp"; server: ipc.McpServer }
-  | { kind: "claim"; claim: ipc.AgentClaim }
-  | { kind: "chat"; peer: string | null; name: string };
+  | { kind: "claim"; claim: ipc.AgentClaim };
 
 export type SnapshotTab =
   | TerminalSnapshot
@@ -199,9 +176,6 @@ function snapshotOne(
     switch (t.type) {
       case "terminal": {
         if (t.micro) break;
-        // The machine's own terminal, shown because "All workspaces" is on: it
-        // comes back by itself when that mode does.
-        if (t.viaAll) break;
         if (t.run && t.exited) break;
         const command = t.command;
         // The process in the PTY is the strongest answer. A CLI may have been
@@ -240,12 +214,6 @@ function snapshotOne(
           ...(t.paneGroup ? { tabId: t.id, paneGroup: t.paneGroup } : {}),
           ...(t.pinned ? { pinned: true } : {}),
           ...(t.settled ? { settled: true } : {}),
-          ...(t.machine && t.machine !== "local"
-            ? {
-                machine: t.machine,
-                ...(machineSessionIdOf(t) !== undefined ? { machineSessionId: machineSessionIdOf(t) } : {}),
-              }
-            : {}),
         });
         break;
       }
@@ -316,16 +284,12 @@ function snapshotOne(
         out.push({ kind: "mcp", server: t.server });
         break;
       // The row travels with the tab for the same reason the MCP server's does:
-      // it draws the page before anything is read back. Canopy's claim record
+      // it draws the page before anything is read back. ztide's claim record
       // is per app run, so a tab woken in a later one has only this — and the
       // page says so rather than passing it off as live.
       case "claim":
         out.push({ kind: "claim", claim: t.claim });
         break;
-      case "chat":
-        out.push({ kind: "chat", peer: t.peer, name: t.name });
-        break;
-      // collab / shared-project: live sessions owned by someone else.
       default:
         break;
     }
@@ -444,8 +408,6 @@ export function stepLabel(t: SnapshotTab): string {
       return `Reopening ${t.server.name}`;
     case "claim":
       return `Reopening ${claimLabel(t.claim)}`;
-    case "chat":
-      return `Reopening chat with ${t.name}`;
   }
 }
 

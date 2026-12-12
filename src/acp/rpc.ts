@@ -10,7 +10,7 @@ import {
 export class AcpRpcError extends Error {
   readonly code: number;
   readonly data?: unknown;
-  /** True when Canopy raised it (timeout, exit) rather than the agent. */
+  /** True when ztide raised it (timeout, exit) rather than the agent. */
   readonly local: boolean;
   constructor(code: number, message: string, data?: unknown, local = false) {
     super(message);

@@ -144,7 +144,7 @@ export async function executeVibeRouteRecovery(
   if (!cli) {
     return openSettingsResult(
       deps,
-      `Canopy could not find ${action.cli} in the current agent registry.`,
+      `ztide could not find ${action.cli} in the current agent registry.`,
     );
   }
 
@@ -167,7 +167,7 @@ export async function executeVibeRouteRecovery(
       ok: true,
       prompt: `Installing ${cli.name}.`,
       detail:
-        "The install is running in Runs. Canopy will re-check agent availability when it exits.",
+        "The install is running in Runs. ztide will re-check agent availability when it exits.",
     };
   }
 
@@ -227,7 +227,7 @@ export async function executeVibeRouteRecovery(
   return report.ok
     ? {
         ok: true,
-        prompt: `${cli.name}'s Canopy connection is repaired.`,
+        prompt: `${cli.name}'s ztide connection is repaired.`,
         detail: report.summary,
       }
     : {

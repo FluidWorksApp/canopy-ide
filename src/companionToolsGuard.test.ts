@@ -145,7 +145,7 @@ describe("the companion's tools do not need a project to run in", () => {
   // first finding the project the caller's cwd falls in, and refuses when there
   // is none — so a companion tool missing from PROJECTLESS_OPS is a tool that
   // exists, is listed, is called, and always answers "this session's directory
-  // isn't inside any open Canopy project". That is not a hypothetical: it is
+  // isn't inside any open ztide project". That is not a hypothetical: it is
   // how the whole PR half of this set was unreachable, `project` argument or
   // not.
   const app = readFileSync(join(process.cwd(), "src/App.tsx"), "utf8");

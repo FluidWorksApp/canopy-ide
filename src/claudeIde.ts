@@ -1,7 +1,7 @@
-// Canopy as Claude Code's IDE: the frontend half of claude_ide.rs.
+// ztide as Claude Code's IDE: the frontend half of claude_ide.rs.
 //
 // A Claude agent tab gets its own IDE server (Rust), and `claude` in it then
-// treats Canopy the way it treats VS Code: proposed edits arrive here as diffs
+// treats ztide the way it treats VS Code: proposed edits arrive here as diffs
 // to accept or reject, the editor selection goes to the CLI, and "Add to
 // Claude" puts an @-mention in its prompt. This module is the policy and the
 // state — who gets a server, what is pending, how a Monaco selection reads on
@@ -9,7 +9,7 @@
 // claudeIdeBridge.ts does the wiring.
 //
 // Only Claude Code, and only where the harness ledger says the protocol is
-// verified (harness.ts `ideProtocol`). Every other CLI keeps using Canopy's own
+// verified (harness.ts `ideProtocol`). Every other CLI keeps using ztide's own
 // MCP editor tools (canopy_editor_state, canopy_diagnostics, canopy_show_diff),
 // which stay the fallback for Claude too when this is off.
 import { agentIdForCommand } from "./agentIdentity";

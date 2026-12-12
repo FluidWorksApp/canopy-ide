@@ -328,7 +328,7 @@ describe("run names", () => {
       entryDir: "/e",
       title: "t",
       question: "can we tier donations and tag GitHub users who give",
-      projectName: "Canopy",
+      projectName: "ztide",
       components: [],
     });
     const b = runLabelFor(researchTask, {
@@ -337,7 +337,7 @@ describe("run names", () => {
       entryDir: "/e",
       title: "t",
       question: "why is the spot index going stale between launches",
-      projectName: "Canopy",
+      projectName: "ztide",
       components: [],
     });
     expect(a).not.toBe(b);
@@ -375,7 +375,7 @@ describe("the research brief", () => {
     entryDir: "/entry",
     title: "Tiered donations",
     question: "can we tier donations and tag GitHub users",
-    projectName: "Canopy",
+    projectName: "ztide",
     components: [
       { label: "app", path: "/repo" },
       { label: "api", path: "/repo/api" },
@@ -386,7 +386,7 @@ describe("the research brief", () => {
     // Without this the agent has a working directory and no idea what it is,
     // and answers a product question as general software design.
     const ctx = researchTask.buildContext(payload, "");
-    expect(ctx).toContain('"Canopy" project');
+    expect(ctx).toContain('"ztide" project');
     expect(ctx).toContain("app (/repo)");
     expect(ctx).toContain("api (/repo/api)");
     expect(ctx).toContain("canopy_project");
@@ -395,7 +395,7 @@ describe("the research brief", () => {
 
   it("still reads as a sentence when the project has no components", () => {
     const ctx = researchTask.buildContext({ ...payload, components: [] }, "");
-    expect(ctx).toContain('"Canopy" project');
+    expect(ctx).toContain('"ztide" project');
     expect(ctx).not.toContain("The project is .");
     expect(ctx).not.toContain("undefined");
   });

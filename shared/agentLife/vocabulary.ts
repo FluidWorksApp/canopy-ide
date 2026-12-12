@@ -1,4 +1,4 @@
-// The words Canopy uses for what an agent is doing. One axis, one set of
+// The words ztide uses for what an agent is doing. One axis, one set of
 // values, no synonyms anywhere else in the app.
 //
 // Before this module there were five: the hook stream's four states, the tab

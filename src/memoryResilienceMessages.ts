@@ -25,7 +25,7 @@ export function memoryPressureMessage(
   const severity = pressure.level >= 2 ? "critically low" : "low";
   return (
     `System memory is ${severity} — ${formatBytes(pressure.available_bytes)} of ` +
-    `${formatBytes(pressure.total_bytes)} available. Canopy is releasing ` +
+    `${formatBytes(pressure.total_bytes)} available. ztide is releasing ` +
     "reconstructable preview and hidden-terminal state; running terminal " +
     "processes remain attached to the native host. Close unused previews or " +
     "finished terminal tabs to create more headroom."
@@ -64,7 +64,7 @@ export function rendererRecoveryNotice(
     if (key === seenKey) return null;
     return {
       key,
-      title: "Canopy recovered the workspace renderer.",
+      title: "ztide recovered the workspace renderer.",
       body:
         "Running terminals stayed in the native host and were reattached. " +
         "Review any visible output-gap marker before relying on terminal history.",

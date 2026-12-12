@@ -12,7 +12,7 @@
 // agent's current step without killing the session, so raising the budget
 // and saying "continue" picks up where it was. It is sent once per turn —
 // never a stream of keystrokes into a terminal the user may be typing in —
-// and only when Canopy knows the agent's terminal. A CLI whose hooks cannot
+// and only when ztide knows the agent's terminal. A CLI whose hooks cannot
 // name its terminal gets a loud notice instead, and its tab is marked over
 // budget.
 
@@ -275,7 +275,7 @@ export function createBudgetMonitor(deps: BudgetDeps) {
         title: `Agent over its ${fmtUsd(budgetUsd!)} budget`,
         body: canPause
           ? `It has spent ${fmtUsd(s.costUsd)}. It will be paused if it starts another step — raise the budget in its tab to let it continue.`
-          : `It has spent ${fmtUsd(s.costUsd)} and Canopy cannot pause this agent for you. Stop it in its terminal, or raise the budget in its tab.`,
+          : `It has spent ${fmtUsd(s.costUsd)} and ztide cannot pause this agent for you. Stop it in its terminal, or raise the budget in its tab.`,
       });
     }
     publish();

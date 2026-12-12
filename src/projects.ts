@@ -413,7 +413,7 @@ export function normalizeProjectStructure(project: Project): Project {
             ? {
                 status: "stale" as const,
                 attemptedAt: 1,
-                message: "The saved project setup needs a refresh. Retry discovery when you want Canopy to inspect it again.",
+                message: "The saved project setup needs a refresh. Retry discovery when you want ztide to inspect it again.",
               }
             : undefined;
       const reset: VibeConfig = {
@@ -642,7 +642,7 @@ export interface AgentCli {
   /** Optional brand accent projected to remote surfaces. */
   brandColor?: string;
   /**
-   * One-click install command, when there is a package Canopy knows how to
+   * One-click install command, when there is a package ztide knows how to
    * fetch. Absent for an entry the user added themselves: nothing here knows
    * where an in-house CLI comes from, so the launcher must say "not found"
    * rather than offer an install that cannot exist.
@@ -683,7 +683,7 @@ export interface AgentCli {
    *  with a public release is worse than showing no version at all. */
   rebound?: boolean;
 
-  /** True for an entry the user added rather than one Canopy ships (see
+  /** True for an entry the user added rather than one ztide ships (see
    *  CustomAgentCli). Read where "we know nothing else about this CLI" changes
    *  what a surface may claim — there is no installer to offer and no vendor
    *  whose logo it could wear. */
@@ -695,7 +695,7 @@ export interface AgentCli {
    * Same rule as `resume`: only fill this in where the syntax is verified,
    * because a wrong flag doesn't error — it starts a session that silently
    * ignores the prompt, or worse, runs headless and exits. When this is
-   * absent Canopy launches the CLI bare and types the prompt into it once
+   * absent ztide launches the CLI bare and types the prompt into it once
    * the TUI is up, which works everywhere but is a beat slower.
    */
   prompt?: (text: string) => string;
@@ -722,7 +722,7 @@ export interface AgentCli {
 
   /** How this CLI is kept current while Settings → Agents → "Keep agent CLIs
    *  up to date" is on — see AgentCliAutoUpdate. Absent (a custom CLI) means
-   *  Canopy knows no safe unattended route and never tries one. */
+   *  ztide knows no safe unattended route and never tries one. */
   autoUpdate?: AgentCliAutoUpdate;
 
   /**
@@ -747,7 +747,7 @@ export interface AgentCli {
   launchSubcommand?: string;
 
   /**
-   * Default automatic working mode for every Canopy launch and restore.
+   * Default automatic working mode for every ztide launch and restore.
    * Prefer the CLI's reviewed/scoped mode; `skipPermissions` remains the
    * explicit override. Only verified CLI syntax belongs here.
    * A function can add sandbox roots for an isolated worktree.
@@ -763,7 +763,7 @@ export interface AgentCli {
    * validator and launcher all read this same descriptor, so supporting a new
    * configurable CLI is one registry change rather than a switch in every
    * consumer. An absent descriptor still permits the CLI as a reusable agent,
-   * but exposes no launch-time configuration Canopy cannot verify.
+   * but exposes no launch-time configuration ztide cannot verify.
    */
   execution?: AgentExecutionSpec;
 
@@ -784,13 +784,13 @@ export interface AgentCli {
 /**
  * Who keeps a CLI up to date, and on what evidence.
  *
- * "native": the CLI updates itself in the background. Canopy leaves that
+ * "native": the CLI updates itself in the background. ztide leaves that
  * alone while the setting is on (running `update` as well would only race
  * it), and while it is off sets `disableEnv` in every agent process it
  * starts. The exception is an install a package manager owns (Homebrew),
- * which native updaters do not touch: that one Canopy upgrades itself.
+ * which native updaters do not touch: that one ztide upgrades itself.
  *
- * "canopy": Canopy runs the install-matched command — the package manager
+ * "canopy": ztide runs the install-matched command — the package manager
  * that owns the PATH winner when the probe can tell (brew / npm / pnpm /
  * pipx / uv / the venv's pip), else the CLI's own `update` — about once a
  * day, only when outdated (or when there is no registry to ask), and never
@@ -800,7 +800,7 @@ export interface AgentCli {
  * Only a *documented* "don't update" variable belongs in `disableEnv`, with
  * the evidence grade in `verification.source`; a CLI whose off-switch is a
  * user config file (amp.updates.mode, codex check_for_update_on_startup)
- * gets none — Canopy never rewrites a CLI's own settings file.
+ * gets none — ztide never rewrites a CLI's own settings file.
  */
 export interface AgentCliAutoUpdate {
   mechanism: "native" | "canopy";
@@ -897,7 +897,7 @@ export type AgentLaunchOptions = Readonly<Record<string, string | undefined>>;
 export interface AgentCliDef extends Omit<AgentCli, "resume" | "prompt" | "rebound"> {
   resume?: (sessionId: string, bin: string) => string;
   prompt?: (text: string, bin: string) => string;
-  /** A resume spelling Canopy used to write, read back by resumeSessionId
+  /** A resume spelling ztide used to write, read back by resumeSessionId
    *  only, so a terminal remembered from it keeps its session and is rebuilt
    *  with today's `resume`. Never launched. */
   legacyResume?: (sessionId: string, bin: string) => string;
@@ -944,7 +944,7 @@ const qualifiedModel = (config: AgentLaunchOptions) => {
   return model && provider && !model.includes("/") ? `${provider}/${model}` : model;
 };
 
-/** The CLIs Canopy ships knowledge of, under the names their vendors use.
+/** The CLIs ztide ships knowledge of, under the names their vendors use.
  *  Never read this directly to launch or probe anything — read AGENT_CLIS,
  *  which is this list with the user's overrides applied. */
 export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
@@ -995,7 +995,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     // Verified: `claude update` self-updates both the npm and native installs.
     update: "claude update",
     // Native and npm installs update themselves in the background; Homebrew
-    // and WinGet installs do not (Canopy runs `brew upgrade` for those).
+    // and WinGet installs do not (ztide runs `brew upgrade` for those).
     // `DISABLE_AUTOUPDATER` stops only the background check — `claude update`
     // still works — which is exactly the "off" the setting means. Not
     // `DISABLE_UPDATES`: that also blocks the user's own manual update.
@@ -1102,7 +1102,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     skipPermissions: "--dangerously-bypass-approvals-and-sandbox",
     // Verified against codex-cli 0.160.1 `codex --help` and `codex resume
     // --help` on 2026-10-08: `--no-daemon  Run without the shared background
-    // server, even if it is already running`. Each Canopy terminal runs its
+    // server, even if it is already running`. Each ztide terminal runs its
     // own Codex; sharing one background server across them meant a session
     // from a different Codex version (the workspace image's vs one updated
     // into ~/.local) stopped at "Background server has incompatible feature
@@ -1123,7 +1123,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     // precedence. Network stays explicit — workspace-write disables it.
     //
     // `writable_roots` on top, when the launcher names one: workspace-write
-    // grants the cwd and $TMPDIR, and a task Canopy isolates runs in a git
+    // grants the cwd and $TMPDIR, and a task ztide isolates runs in a git
     // worktree whose `.git` is a *file* pointing at `<repo>/.git/worktrees/
     // <name>` — outside the cwd, so every `git add` would otherwise have to go
     // through review as an escalation.
@@ -1168,7 +1168,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     latestUrl: "https://registry.npmjs.org/@ampcode/cli/latest",
     update: "amp update",
     // Amp's own checking is `amp.updates.mode` in its settings file ("warn" /
-    // "disabled" / "auto") — a user setting Canopy leaves alone, so there is
+    // "disabled" / "auto") — a user setting ztide leaves alone, so there is
     // no disableEnv here.
     autoUpdate: {
       mechanism: "canopy",
@@ -1375,7 +1375,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     // repo asking for bash and edit, this yields bash/edit allow plus the four
     // ask rules below. Build's own asks (external directories, .env reads,
     // doom loops) are untouched, and each ask raises permission.asked, which
-    // Canopy's plugin maps to needs-human-permission.
+    // ztide's plugin maps to needs-human-permission.
     unattendedEnv: [
       [
         "OPENCODE_PERMISSION",
@@ -1448,13 +1448,13 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     // `tools.approvalMode` falls back to `yolo` when unset (omp 18.4.10
     // src/tools/approval.ts; docs/approval-mode.md), so a bare `omp` would
     // auto-approve every tool, shell included. Like every CLI's automatic mode
-    // this rides on all Canopy launches (fresh, prompted, restored, remote).
+    // this rides on all ztide launches (fresh, prompted, restored, remote).
     // omp forces its own subagents to `yolo` whatever this says.
     unattended: "--approval-mode=write",
     // `write` still prompts for every bash/eval/task call. The marker asks the
-    // PTY layer to add Canopy's overlay (~/.canopy/omp-task-approval.yml)
+    // PTY layer to add ztide's overlay (~/.canopy/omp-task-approval.yml)
     // through PI_CONFIG_FILES, which allows those tools while omp's own
-    // critical-pattern list keeps prompting (tool_approval_requested → Canopy's
+    // critical-pattern list keeps prompting (tool_approval_requested → ztide's
     // extension → needs-human-permission). A marker, not a path, because a
     // missing overlay is a hard startup error and only Rust can check it exists.
     unattendedEnv: [["CANOPY_OMP_TASK_OVERLAY", "1"]],
@@ -1488,7 +1488,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     install: "curl https://cursor.com/install -fsS | bash",
     update: "cursor-agent update",
     // Cursor's own auto-update switches are undocumented (reverse-engineered
-    // config keys / hidden flags), so nothing here relies on them: Canopy
+    // config keys / hidden flags), so nothing here relies on them: ztide
     // runs the documented updater and sets no disableEnv.
     autoUpdate: {
       mechanism: "canopy",
@@ -1551,7 +1551,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     // bypassPermissions, plan]`. Its docs: auto runs what the safety check
     // allows and "surfaces a permission prompt" for the rest, and the
     // dangerous-command list (rm, git push, …) still prompts. That prompt fires
-    // the permission_prompt Notification Canopy's hook already maps.
+    // the permission_prompt Notification ztide's hook already maps.
     unattended: "--permission-mode auto",
     execution: {
       fields: [modelField(undefined, "model")],
@@ -1574,7 +1574,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     update: "kiro-cli update",
     // Kiro updates itself on startup, but its only off-switch is the settings
     // key `app.disableAutoupdates` (`kiro-cli settings list`), not an
-    // environment variable, so Canopy cannot suppress it per launch. It runs
+    // environment variable, so ztide cannot suppress it per launch. It runs
     // the documented `kiro-cli update` instead.
     autoUpdate: {
       mechanism: "canopy",
@@ -1594,7 +1594,7 @@ export const BUILTIN_AGENT_CLIS: AgentCliDef[] = [
     // A bare word at the top level is read as a subcommand, so the opening
     // prompt goes to `chat`, whose [INPUT] is "The first question to ask".
     prompt: (text, bin) => `${bin} chat ${shellQuote(text)}`,
-    // Kiro runs hooks only from the active agent's config. Canopy installs a
+    // Kiro runs hooks only from the active agent's config. ztide installs a
     // global agent named `canopy` (agents.rs setup_kiro_hooks) that mirrors the
     // default agent and carries the hooks; an unknown agent name falls back to
     // Kiro's default, so a machine without it still launches.
@@ -1631,7 +1631,7 @@ export const binName = (bin: string) =>
 // ---------- CLIs the user adds ----------
 
 /**
- * An agent CLI Canopy ships no knowledge of, described by the person running it
+ * An agent CLI ztide ships no knowledge of, described by the person running it
  * — an in-house tool, or a vendor we haven't got to yet.
  *
  * Deliberately a much smaller shape than the entries above, because everything
@@ -1665,7 +1665,7 @@ export interface CustomAgentCli {
   resumeArgs?: string;
   /**
    * Arguments that start it with an opening prompt, `{prompt}` marking the
-   * text. Blank means Canopy launches it bare and types the prompt in once the
+   * text. Blank means ztide launches it bare and types the prompt in once the
    * TUI is up — slower, but it works everywhere.
    */
   promptArgs?: string;
@@ -1737,7 +1737,7 @@ export const namesArguments = (value: string) =>
  *
  * A built-in's binary is refused because that entry already launches it and
  * would then be identified as this one. The bare-binary list (gemini, droid, …)
- * is deliberately NOT refused: those name themselves precisely because Canopy
+ * is deliberately NOT refused: those name themselves precisely because ztide
  * ships no launcher for them, so adding one is the point.
  */
 export function customCliIssue(
@@ -1790,9 +1790,9 @@ export function customCliDefs(): AgentCliDef[] {
   });
 }
 
-/** Every entry as authored — what Canopy ships, then what the user added.
+/** Every entry as authored — what ztide ships, then what the user added.
  *  Read this rather than BUILTIN_AGENT_CLIS anywhere the answer has to include
- *  a CLI Canopy has no knowledge of. */
+ *  a CLI ztide has no knowledge of. */
 export function agentCliDefs(): AgentCliDef[] {
   return [...BUILTIN_AGENT_CLIS, ...customCliDefs()];
 }
@@ -2011,7 +2011,7 @@ async function probeCommands(commands: string[]): Promise<Record<string, boolean
  *  commands in the first place. */
 export { currentPlatform, type Platform };
 
-/** A tool the agent CLIs (and Canopy's git features) depend on but that Canopy
+/** A tool the agent CLIs (and ztide's git features) depend on but that ztide
  *  can't bundle — installed once via the platform's own package manager. */
 export interface Prereq {
   id: string;
@@ -2182,7 +2182,7 @@ export const updateCommand = (cli: AgentCli) => cli.update ?? cli.install;
 export const updateCommandFor = (cli: AgentCli, probed?: CliUpdate) =>
   probed?.updateCmd ?? updateCommand(cli);
 
-/** The command Canopy may run for `cli` *unattended*: install-matched, else
+/** The command ztide may run for `cli` *unattended*: install-matched, else
  *  the CLI's own updater — never the installer, which run blind can put a
  *  second copy somewhere else on PATH. Undefined means no safe route. */
 export const autoUpdateCommand = (cli: AgentCli, probed?: CliUpdate) =>

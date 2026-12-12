@@ -16,7 +16,6 @@ import { offersAutoMerge } from "../prMergeAuto";
 import { agentCliFor } from "../projects";
 import { prConflictContext, prFixChecksContext } from "../prs";
 import { openInOsBrowser } from "../links";
-import { activeWorkspace } from "../remoteExecution/workspace";
 import {
   completePrompt,
   focusPrompt,
@@ -28,8 +27,6 @@ import {
   type AgentTask,
 } from "../agentTasks";
 import { fmtSpan, subagentSpan, useSessionActivity } from "../sessionActivity";
-import { liveEnvironments } from "../environments/live";
-import { openRemoteFile } from "../environments/remoteFiles";
 import { collectAssets, previewAssets, type Asset } from "../agentAssets";
 import { useWorkingCheckout } from "../agentCheckout";
 import { AssetPreview } from "./AssetPreview";
@@ -435,10 +432,6 @@ interface AgentDetailsCardProps {
   /** Send this project to another workspace without switching to it. Only offered
    *  while this Mac is the live machine. */
   onSendToWorkspace?: () => void;
-  /** The machine this agent runs on, when it is not this window's own: its
-   *  branch and changes are read there, and a pull request is not looked up from
-   *  this Mac's checkout. */
-  machine?: { env: string; name: string };
   /** Settle: retire this agent's tab; it stays restorable under Agents. */
   onSettle?: () => void;
   /** Type a message to this agent (its terminal), as the person would. Resolves
@@ -476,7 +469,6 @@ export function AgentDetailsCard({
   onSettle,
   onSendToAgent,
   onNotice,
-  machine: remoteMachine,
   lineageThreads,
   onSelectLineageThread,
 }: AgentDetailsCardProps) {
@@ -498,7 +490,7 @@ export function AgentDetailsCard({
   } | null>(null);
   const [branch, setBranch] = useState<string | null>(digest?.branch ?? null);
   /** Where git is read and committed: the worktree the agent is editing. */
-  const checkout = useWorkingCheckout(remoteMachine ? null : repo, cwd, digest?.files);
+  const checkout = useWorkingCheckout(repo, cwd, digest?.files);
   const [changed, setChanged] = useState<number | null>(null);
   const [pr, setPr] = useState<ipc.PrInfo | null>(null);
   /** Every PR this agent raised, newest first; shown on hover. */
@@ -604,12 +596,7 @@ export function AgentDetailsCard({
   useEffect(() => {
     if (collapsed || !checkout) return;
     let stale = false;
-    const status = remoteMachine
-      ? (liveEnvironments
-          .get(remoteMachine.env)
-          ?.host.invoke<ipc.GitStatusResult>("git_status", { path: checkout }) ??
-        Promise.reject(new Error("not connected")))
-      : ipc.gitStatus(checkout);
+    const status = ipc.gitStatus(checkout);
     status
       .then((s) => {
         if (stale) return;
@@ -622,13 +609,13 @@ export function AgentDetailsCard({
     return () => {
       stale = true;
     };
-  }, [collapsed, checkout, digest?.branch, digest?.updated, remoteMachine?.env]);
+  }, [collapsed, checkout, digest?.branch, digest?.updated]);
 
   // The PR for that branch, when `gh` knows one.
   useEffect(() => {
     setPr(null);
     setAgentPrs([]);
-    if (collapsed || !repo || !branch || remoteMachine) return;
+    if (collapsed || !repo || !branch) return;
     let stale = false;
     prsFor(repo)
       .then(async (prs) => {
@@ -661,7 +648,7 @@ export function AgentDetailsCard({
     return () => {
       stale = true;
     };
-  }, [collapsed, repo, branch, remoteMachine, digest?.session_id, prEpoch]);
+  }, [collapsed, repo, branch, digest?.session_id, prEpoch]);
 
   // A branch with everything committed can still have work with no PR.
   useEffect(() => {
@@ -671,7 +658,6 @@ export function AgentDetailsCard({
       pr ||
       !checkout ||
       !branch ||
-      remoteMachine ||
       DEFAULT_BRANCHES.has(branch) ||
       changed !== 0
     )
@@ -686,7 +672,7 @@ export function AgentDetailsCard({
     return () => {
       stale = true;
     };
-  }, [collapsed, pr, checkout, branch, changed, remoteMachine, prEpoch]);
+  }, [collapsed, pr, checkout, branch, changed, prEpoch]);
 
   // The sub-agents, read from the session's transcript, polled faster while the
   // agent is working.
@@ -697,7 +683,6 @@ export function AgentDetailsCard({
           sessionId: digest.session_id,
           cwd,
           profile: digest.profile ?? null,
-          ...(remoteMachine ? { env: remoteMachine.env } : {}),
         }
       : null,
     { fast: life?.state === "working" },
@@ -748,12 +733,6 @@ export function AgentDetailsCard({
   // Questions the agent asked that are still unanswered (waitingOnYou.ts).
   const waiting = useSyncExternalStore(subscribeAsks, () => openAsksFor(digest?.session_id ?? "")).length;
   const cli = agentCliFor(agent);
-  const ws = activeWorkspace();
-  const machine = remoteMachine
-    ? remoteMachine.name
-    : ws
-      ? ws.connection.workspaceName
-      : "This Mac";
   const helpers = digest?.subagents ?? 0;
   const blocked =
     !!pr &&
@@ -768,7 +747,7 @@ export function AgentDetailsCard({
           ? "Resolve the conflicts first"
           : undefined;
   const onOwnBranch =
-    !!repo && !remoteMachine && !!branch && !DEFAULT_BRANCHES.has(branch);
+    !!repo && !!branch && !DEFAULT_BRANCHES.has(branch);
   // A PR merged or closed from this card is finished: new uncommitted work on
   // the branch starts the next one. (Only uncommitted work: after a squash
   // merge the branch stays "ahead" forever, which is not a reason to raise.)
@@ -836,9 +815,6 @@ export function AgentDetailsCard({
         <span className="agent-card-title">
           <AgentIcon id={agent} size={15} />
           <span>{cli?.name ?? agent}</span>
-        </span>
-        <span className="agent-card-machine" title="Where this agent runs">
-          {machine}
         </span>
         <button
           type="button"
@@ -1005,7 +981,7 @@ export function AgentDetailsCard({
         </div>
       )}
 
-      {pr && repo && !remoteMachine && pr.state.toUpperCase() === "OPEN" && (
+      {pr && repo && pr.state.toUpperCase() === "OPEN" && (
         <div
           className="agent-card-row agent-card-merge"
           role="group"
@@ -1579,16 +1555,6 @@ export function AgentDetailsCard({
                     onClick={(e) => {
                       setHovered(null);
                       // Click: a tab of its own. With a modifier: the person's own app.
-                      // A file on another machine opens read-only through that machine; a
-                      // running server (a URL) still goes to the preview.
-                      if (remoteMachine && !/^https?:\/\//i.test(asset.path)) {
-                        openRemoteFile({
-                          env: remoteMachine.env,
-                          machine: remoteMachine.name,
-                          path: asset.path,
-                        });
-                        return;
-                      }
                       onOpenAsset?.(asset.path, {
                         system: e.metaKey || e.ctrlKey,
                       });

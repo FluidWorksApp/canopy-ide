@@ -3,13 +3,8 @@ import { expect, it, vi } from "vitest";
 import type { PreviewAnnotation } from "../preview";
 import { PreviewView } from "./PreviewView";
 
-const mocks = vi.hoisted(() => ({ placement: vi.fn() }));
-
 vi.mock("./AgentLaunchButton", () => ({
-  AgentLaunchButton: (props: { placement?: unknown }) => {
-    mocks.placement(props.placement);
-    return <button>Mock agent launch</button>;
-  },
+  AgentLaunchButton: () => <button>Mock agent launch</button>,
 }));
 vi.mock("../remoteExecution/workspace", () => ({ activeWorkspace: () => null }));
 vi.mock("../previewEngine", () => ({ previewEngine: () => null }));
@@ -54,8 +49,7 @@ const annotation: PreviewAnnotation = {
   comment: "Move this button",
 };
 
-it("passes placement through the preview feedback launch boundary", () => {
-  const placement = { project: { id: "p1", name: "Canopy", components: [] } };
+it("offers to send the preview feedback to an agent", () => {
   render(
     <PreviewView
       tabId="preview-1"
@@ -69,7 +63,6 @@ it("passes placement through the preview feedback launch boundary", () => {
       servers={[]}
       agentTargets={[]}
       installed={{ opencode: true }}
-      placement={placement}
       onSendToAgent={vi.fn()}
       onStartNew={vi.fn(async () => true)}
       onRunOneOff={vi.fn()}
@@ -78,5 +71,4 @@ it("passes placement through the preview feedback launch boundary", () => {
   );
 
   expect(screen.getByRole("button", { name: "Mock agent launch" })).toBeInTheDocument();
-  expect(mocks.placement).toHaveBeenCalledWith(placement);
 });

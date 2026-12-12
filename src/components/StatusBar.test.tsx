@@ -615,10 +615,10 @@ describe("the app resource boundary", () => {
     publish(true);
     render(<StatusBar {...base} events={[]} />);
 
-    const chip = await screen.findByTitle(/^Canopy:/);
+    const chip = await screen.findByTitle(/^ztide:/);
     expect(chip.querySelector("svg.load-graph")).toBeTruthy();
     // Numbers only in the tooltip; the explanation is in the breakdown.
-    expect(chip.getAttribute("title")).toBe("Canopy: 44% CPU · 2.4 GB");
+    expect(chip.getAttribute("title")).toBe("ztide: 44% CPU · 2.4 GB");
   });
 
   it("splits the total into core, WebKit UI and terminals", async () => {
@@ -637,7 +637,7 @@ describe("the app resource boundary", () => {
     });
     render(<StatusBar {...base} events={[]} />);
 
-    const chip = await screen.findByTitle(/^Canopy:/);
+    const chip = await screen.findByTitle(/^ztide:/);
     fireEvent.click(chip);
     expect(screen.getByText("UI (WebKit)")).toBeTruthy();
     expect(screen.queryByText("WebKit layers")).toBeNull();
@@ -776,7 +776,7 @@ describe("shared workspace availability", () => {
   expect(rows).toEqual([
    ['You · 2 terminals','3.4 GB','1.0 core'],
    ['Ada · 1 terminal','3.0 GB','1.0 core'],
-   ['Workspace services · desktop, browsers, Canopy','1.6 GB','0.0 cores'],
+   ['Workspace services · desktop, browsers, ztide','1.6 GB','0.0 cores'],
   ]);
   expect(screen.getByText('Reclaimable cache — freed automatically when needed')).toBeTruthy();
   expect(screen.getByText('13.0 GB')).toBeTruthy();
@@ -795,7 +795,7 @@ describe("shared workspace availability", () => {
   expect(popover.getByText('30.0 GB free')).toBeTruthy();expect(popover.getByText('of 64.0 GB')).toBeTruthy();
   expect(popover.getByText('10.0 cores free')).toBeTruthy();expect(popover.getByText('of 16 cores')).toBeTruthy();
   const rows=within(popover.getByRole('table',{name:'Who is using it'})).getAllByRole('row').slice(1).map(row=>within(row).getByRole('rowheader').textContent);
-  expect(rows).toEqual(['You · 2 terminals','Ada · 1 terminal','Workspace services · desktop, browsers, Canopy','Main workspace · its owner and anyone connected to it','Bo · own workspace on this machine']);
+  expect(rows).toEqual(['You · 2 terminals','Ada · 1 terminal','Workspace services · desktop, browsers, ztide','Main workspace · its owner and anyone connected to it','Bo · own workspace on this machine']);
  });
 
  it("keeps the workspace-only view when the gateway reports no machine", async () => {
@@ -840,11 +840,11 @@ describe("shared workspace availability", () => {
   expect(screen.getAllByText('no limit set')).toHaveLength(2);
  });
 
- it("on this computer, shows Canopy's footprint beside the memory free", async () => {
+ it("on this computer, shows ztide's footprint beside the memory free", async () => {
   feed({cpu:12,mem_bytes:1.2*GB,procs:3,includes_webviews:true,system:{availableBytes:1*GB,totalBytes:16*GB}});
   render(<StatusBar {...base} events={[]}/>);
-  const chip=await screen.findByTitle(/^Canopy:/);
-  expect(chip.getAttribute('title')).toBe('Canopy: 12% CPU · 1.2 GB\n1.0 GB of 16.0 GB free on this computer\nMemory nearly full');
+  const chip=await screen.findByTitle(/^ztide:/);
+  expect(chip.getAttribute('title')).toBe('ztide: 12% CPU · 1.2 GB\n1.0 GB of 16.0 GB free on this computer\nMemory nearly full');
   expect(chip.textContent).toBe('');
   expect(chip.querySelector('.load-graph')!.getAttribute('class')).toBe('load-graph is-critical');
   expect(within(chip).getByRole('img',{name:/memory 94%$/})).toBeTruthy();

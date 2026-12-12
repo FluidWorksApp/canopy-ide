@@ -710,9 +710,9 @@ fn validate_delegated_root(configured: &Path) -> Result<PathBuf, String> {
     }
     let self_group = unified_cgroup_path(std::process::id())?;
     let self_group = std::fs::canonicalize(mount.join(self_group.trim_start_matches('/')))
-        .map_err(|error| format!("cannot resolve Canopy's current cgroup: {error}"))?;
+        .map_err(|error| format!("cannot resolve ztide's current cgroup: {error}"))?;
     if !self_group.starts_with(&root) {
-        return Err("Canopy must itself run inside the explicitly delegated cgroup subtree".into());
+        return Err("ztide must itself run inside the explicitly delegated cgroup subtree".into());
     }
     Ok(root)
 }

@@ -7,7 +7,7 @@ import type { StructuredRunnerAuthority } from "../structuredRunners";
 
 export interface PermissionDecision {
   response: AcpPermissionResponse;
-  /** True when Canopy refused: the host is told with a `blocked` event. */
+  /** True when ztide refused: the host is told with a `blocked` event. */
   denied: boolean;
 }
 

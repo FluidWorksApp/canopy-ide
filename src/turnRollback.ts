@@ -185,7 +185,7 @@ export function timelineWords(builder: boolean) {
       };
 }
 
-/** What no file snapshot can take back. Static on purpose: Canopy cannot see
+/** What no file snapshot can take back. Static on purpose: ztide cannot see
  *  which commands reached the outside world, only that some might have. */
 export const IRREVERSIBLE_NOTE =
   "Restores files only. Anything a command did outside this folder — network calls, database changes, migrations, deploys, pushes, installs — cannot be undone here.";

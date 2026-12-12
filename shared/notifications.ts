@@ -65,7 +65,7 @@ export interface AgentEventData {
    *  own structured record (`tool_response.gitOperation.pr`), never from the
    *  command text, so `--web`, `gh pr view` and an echoed string cannot match. */
   prCreated?: { url: string };
-  /** The Canopy plan this session was launched to carry out (CANOPY_PLAN_ID,
+  /** The ztide plan this session was launched to carry out (CANOPY_PLAN_ID,
    *  stamped by canopy-hook as `canopy_plan_id`). */
   planId?: string;
   /** A Rules-panel gate or the irreversible-action gate acted on this tool

@@ -409,7 +409,7 @@ export async function iconFromPickedFile(file: Blob): Promise<ProjectIcon> {
   if (file.size > 4 * 1024 * 1024) throw new Error("That image is too large.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   const type = sniffImageType(bytes);
-  if (!type) throw new Error("Not an image Canopy can show.");
+  if (!type) throw new Error("Not an image ztide can show.");
   let url = bytesToDataUrl(bytes, type);
   if (type !== "image/svg+xml") url = (await shrinkImage(url)) ?? url;
   if (url.length > MAX_INLINE_ICON_BYTES * 2 || !DATA_URL.test(url)) throw new Error("That image is too large.");

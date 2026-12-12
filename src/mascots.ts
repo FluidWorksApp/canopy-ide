@@ -1,7 +1,7 @@
-// Which mascot Canopy wears.
+// Which mascot ztide wears.
 //
 // Ash is the first, not the only one — so the split here is between the
-// *vocabulary*, which is Canopy's, and the *drawing*, which is the mascot's.
+// *vocabulary*, which is ztide's, and the *drawing*, which is the mascot's.
 // Every surface asks for a state ("this agent is blocked", "nothing has needed
 // you") and never for a face; the registry decides what that looks like. Adding
 // a second mascot is a new entry here, a `case` in Mascot.tsx, and nothing else
@@ -14,7 +14,7 @@ import { getSettings } from "./settings";
 
 /** The state vocabulary, named for what it is rather than for whoever draws it.
  *  Ash's eight states are the vocabulary today; a mascot that cannot express
- *  one of them is not a mascot Canopy can use, which is the point of pinning
+ *  one of them is not a mascot ztide can use, which is the point of pinning
  *  the type here rather than letting each define its own. */
 export type MascotState = AshState;
 
@@ -33,7 +33,7 @@ export const MASCOTS: MascotDef[] = [
   {
     id: "ash",
     label: "Ash",
-    note: "The Canopy mark, read as a face",
+    note: "The ztide mark, read as a face",
   },
 ];
 

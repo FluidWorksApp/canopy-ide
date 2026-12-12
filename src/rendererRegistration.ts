@@ -8,7 +8,7 @@ export async function registerRendererWithRetry<T>(
   let attempt=0;
   while (true) {
     const slow = window.setTimeout(
-      () => report("Waiting for Canopy's native core. Existing terminals remain running."),
+      () => report("Waiting for ztide's native core. Existing terminals remain running."),
       2_000,
     );
     try {

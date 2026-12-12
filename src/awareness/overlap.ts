@@ -26,10 +26,6 @@ export interface PeerAgent {
   recent: { path: string; ts: number }[];
   /** Repo-relative paths it holds a claim on (files or directories). */
   claims: string[];
-  /** Set for an agent in a cloud workspace (this account's or a teammate's),
-   *  reached through that workspace's Canopy service rather than a terminal
-   *  here. `root` is its checkout in that workspace. */
-  cloud?: { workspace: string; workspaceName: string; root: string };
 }
 
 /** Why a file counts, strongest first. */
@@ -71,7 +67,7 @@ export function relOverlap(a: string, b: string): boolean {
 /** Turn a path into the repo-relative form, given every checkout of the
  *  repository (main checkout + linked worktrees). A path that is already
  *  relative is taken as repo-relative (that is what the journal records for a
- *  checkout Canopy has open); an absolute path outside every checkout is not
+ *  checkout ztide has open); an absolute path outside every checkout is not
  *  this repository's and yields null. The longest checkout wins, because a
  *  worktree can live inside the main checkout's directory. */
 export function toRepoRel(path: string, checkouts: readonly string[]): string | null {

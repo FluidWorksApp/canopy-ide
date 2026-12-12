@@ -606,7 +606,7 @@ export async function runBrowserSelftest(cfg: ipc.SelftestConfig, deps: Selftest
 
     // ---- a preview nobody is looking at can still be photographed ----
     // The complaint this answers: an agent had to have the preview tab in front
-    // to take a screenshot of it, and Canopy will not move the user's front tab
+    // to take a screenshot of it, and ztide will not move the user's front tab
     // to take a picture — so an agent working while the user reads a file could
     // never see its own page. It never had to: WKWebView's snapshot API is the
     // page painting itself in the web process, not a read of the compositor.

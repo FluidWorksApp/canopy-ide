@@ -1,6 +1,6 @@
 // A run command as a person would type it.
 //
-// Commands Canopy detects are stored as quoted words (`"npm" "run" "test"`,
+// Commands ztide detects are stored as quoted words (`"npm" "run" "test"`,
 // vibeProjectSetup.ts displayArgv), which is exact but reads like data. When
 // every word is one a shell passes through untouched, the quotes say nothing,
 // so they are dropped for display. Anything else is shown as stored: a word

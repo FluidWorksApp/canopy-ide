@@ -1,4 +1,4 @@
-//! Turn snapshots: the Canopy-owned half of "instant rollback".
+//! Turn snapshots: the ztide-owned half of "instant rollback".
 //!
 //! At each agent turn boundary (Claude's `UserPromptSubmit` = turn start,
 //! `Stop` = turn end) the whole working tree — tracked files plus untracked,
@@ -112,7 +112,7 @@ pub(crate) fn git(root: &Path) -> Command {
     // split index, so the temp index cannot spill state into `.git`.
     c.args([
         "-c",
-        "user.name=Canopy",
+        "user.name=ztide",
         "-c",
         "user.email=canopy@localhost",
         "-c",
@@ -445,7 +445,7 @@ pub fn session_paths(home: &Path, session: &str, root: &Path) -> BTreeSet<String
 }
 
 /// Other live sessions working in the same checkout (same work-tree root —
-/// not a path prefix, since Canopy's worktrees live under the main checkout).
+/// not a path prefix, since ztide's worktrees live under the main checkout).
 pub fn other_active_sessions(
     home: &Path,
     session: &str,

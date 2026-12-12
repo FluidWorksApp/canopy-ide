@@ -31,6 +31,7 @@ import {
   readFileBase64,
 } from "../fileData";
 import { Markdown } from "./Markdown";
+import { Select } from "./ui";
 
 interface Props {
   state: CompanionState;
@@ -59,6 +60,8 @@ interface Props {
   onToggleExpand: () => void;
   onSend: (text: string, attachments: CompanionAttachment[]) => void;
   onClose: () => void;
+  /** Change the model of this conversation. */
+  onModel?: (id: string) => void;
 }
 
 export function CompanionChat({
@@ -77,6 +80,7 @@ export function CompanionChat({
   onToggleExpand,
   onSend,
   onClose,
+  onModel,
 }: Props) {
   /** How to sign in by hand, when no terminal could be opened for it. */
   const [signInSteps, setSignInSteps] = useState<string | null>(null);
@@ -190,6 +194,24 @@ export function CompanionChat({
           {name}
           {state.cliName && <span className="companion-cli"> · {state.cliName}</span>}
         </span>
+        {state.models && onModel && !dead && (
+          <Select
+            size="sm"
+            width="auto"
+            className="companion-model"
+            value={state.models.current}
+            aria-label="Model"
+            title="Model for this chat"
+            disabled={busy}
+            onChange={(e) => onModel(e.target.value)}
+          >
+            {state.models.choices.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </Select>
+        )}
         {/* Bigger, not fullscreen: the panel is still a thing hanging off the
             mascot, and a conversation you are reading properly needs room for
             the answer rather than the whole window. */}
@@ -215,7 +237,7 @@ export function CompanionChat({
           <div className="companion-needs">
             <p>
               I run on your brain — the agent CLI you sign in to once for all of
-              Canopy. None is installed yet.
+              ztide. None is installed yet.
             </p>
             <button className="companion-needs-cta" onClick={onInstall} type="button">
               Connect your brain

@@ -74,7 +74,7 @@ export function verdictProtocol(path: string, verdicts: readonly string[]): stri
   return (
     `Before you finish, record your verdict: create the directory if needed and write ` +
     `\`${path}\` containing exactly {"verdict": "<one of ${choices}>"}. ` +
-    `Canopy routes the workflow on that file alone; without it this step counts as failed.`
+    `ztide routes the workflow on that file alone; without it this step counts as failed.`
   );
 }
 

@@ -16,16 +16,13 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { invoke } from "../host";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  crashReportingEnabled,
   crashIssueDraft,
   fileCrashIssue,
   issueComposeUrl,
   issueFiler,
-  reportRendererCrash,
   type CrashIssueDraft,
   type CrashIssueOutcome,
 } from "../crash";
-import { updateSettings } from "../settings";
 import { Mascot } from "./Mascot";
 import { Button } from "./ui";
 
@@ -35,16 +32,13 @@ interface Props {
   children: ReactNode;
 }
 
-/** `preview` is the consent step for the public path; `sending`/`sent` belong to
- *  the anonymous collector. One flow at a time, so they share a phase. */
+/** `preview` is the consent step before anything is published. */
 type Phase =
   | "idle"
   | "drafting"
   | "preview"
   | "filing"
-  | "filed"
-  | "sending"
-  | "sent";
+  | "filed";
 
 interface State {
   error: Error | null;
@@ -155,21 +149,6 @@ export class ErrorBoundary extends Component<Props, State> {
     this.setState({ phase: "filed", outcome: null });
   };
 
-  /** The anonymous route. `enableFirst` flips the opt-in on before sending —
-   *  it's how the "off" state's button doubles as the opt-in gesture. */
-  private sendAnonymously = async (enableFirst: boolean) => {
-    const { error } = this.state;
-    if (!error) return;
-    if (enableFirst) updateSettings({ crashReporting: true });
-    this.setState({ phase: "sending", failure: null });
-    try {
-      await reportRendererCrash(error.message || String(error), this.stack());
-      this.setState({ phase: "sent" });
-    } catch (e) {
-      this.setState({ phase: "idle", failure: `Couldn't send: ${e}` });
-    }
-  };
-
   private renderFailure() {
     const { failure } = this.state;
     if (!failure) return null;
@@ -257,33 +236,16 @@ export class ErrorBoundary extends Component<Props, State> {
     const { phase } = this.state;
     if (phase === "preview" || phase === "filing") return this.renderPreview();
     if (phase === "filed") return this.renderFiled();
-    if (phase === "sent") {
-      return <div className="crash-report-done">Report sent — thank you.</div>;
-    }
-
-    const optedIn = crashReportingEnabled();
-    const busy = phase === "drafting" || phase === "sending";
+    const busy = phase === "drafting";
     return (
       <div className="crash-report">
         <div className="crash-report-row">
           <Button disabled={busy} onClick={() => void this.startReport()}>
             {phase === "drafting" ? "Preparing…" : "Report this crash"}
           </Button>
-          <Button size="sm"
-            disabled={busy}
-            title={
-              optedIn
-                ? "Email the report to the maintainers with no name attached"
-                : "Turns on anonymous crash reports, then sends this one"
-            }
-            onClick={() => void this.sendAnonymously(!optedIn)}>
-            {phase === "sending" ? "Sending…" : "Send anonymously"}
-          </Button>
         </div>
         <div className="crash-report-note">
-          Reporting opens a public GitHub issue you can follow. Sending
-          anonymously emails it to the maintainers instead — no name, no link
-          back, nothing to watch.
+          Reporting opens a GitHub issue on this fork's repository.
         </div>
         {this.renderFailure()}
       </div>

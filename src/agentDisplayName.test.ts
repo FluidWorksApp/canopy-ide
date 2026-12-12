@@ -6,7 +6,7 @@ import {
 } from "./agentDisplayName";
 
 describe("agentDisplayName", () => {
-  it("uses the Canopy-assigned name ahead of CLI title and cwd", () => {
+  it("uses the ztide-assigned name ahead of CLI title and cwd", () => {
     expect(
       agentDisplayName({
         tab: { nativeName: "Juniper", oscTitle: "✳ Fix the login redirect" },

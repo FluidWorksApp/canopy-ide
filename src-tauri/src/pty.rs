@@ -27,7 +27,6 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::broadcast;
 
-pub(crate) mod handover;
 
 const FLUSH_INTERVAL: Duration = Duration::from_millis(10);
 const PENDING_ACK_BATCHES_MAX: usize = 256;
@@ -312,7 +311,7 @@ pub struct Session {
     pub run: bool,
     pub command: Option<String>,
     pub run_command_id: Option<String>,
-    /// Canopy's stable, human-facing name for this terminal. This is display
+    /// ztide's stable, human-facing name for this terminal. This is display
     /// metadata only: bridge credentials and every privileged operation remain
     /// keyed by the PTY id + private token.
     pub name: Mutex<String>,
@@ -342,7 +341,7 @@ pub struct Session {
     desktop_delivery_gate: Arc<RwLock<()>>,
     next_attachment: AtomicU64,
     high_water: usize,
-    /// Recent output kept for remote (Canopy Remote) attach — a catch-up
+    /// Recent output kept for remote (ztide Remote) attach — a catch-up
     /// snapshot only, independent of the WebView's own scrollback.
     scrollback: Mutex<VecDeque<u8>>,
     /// The PTY's current grid, so a remote viewer can size its terminal to match
@@ -391,10 +390,6 @@ pub struct Session {
     /// When the human last typed, so the CLI's echo of a keystroke is not read
     /// as the agent working.
     last_input_ms: AtomicU64,
-    /// Set when this app gave the terminal to a native window on purpose
-    /// (`handover.rs`): its output ending is then not an exit, so the flusher
-    /// drops the session quietly instead of reporting the terminal gone.
-    handed_over: AtomicBool,
 }
 
 struct DesktopAttachment {
@@ -461,7 +456,7 @@ pub enum SessionKind {
     /// Spawned by a visible desktop tab. Recreate the tab after a renderer
     /// replacement and kill the process only when the user explicitly closes it.
     Desktop,
-    /// Spawned by Canopy Remote. A desktop tab is only a viewer and closing it
+    /// Spawned by ztide Remote. A desktop tab is only a viewer and closing it
     /// must leave the remotely-owned process alive.
     Remote,
     /// A task surface with no tab. Never manufacture a terminal tab for it.
@@ -567,40 +562,6 @@ pub struct PtyManager {
     /// Set by "Quit and Stop All": this quit stops hosted terminals too,
     /// instead of leaving them running for a later launch to adopt.
     stop_hosted_on_quit: AtomicBool,
-    /// Sessions that are only a window onto a terminal on another machine
-    /// (tailnet_client.rs). Keyed by session id; an entry goes when its session
-    /// ends. Such a session has no local process, so it is kept out of every
-    /// listing and lookup that would treat its working directory or output as
-    /// something on this machine.
-    proxies: Arc<Mutex<HashMap<u32, Arc<dyn ProxyLink>>>>,
-    /// Terminals a native window holds right now (`handover.rs`), by pty id.
-    /// They are out of `sessions`, because this app has no connection to them,
-    /// but they are still this app's terminals: what it keeps here is what it
-    /// needs to take one back.
-    handed: Mutex<HashMap<u32, handover::Handed>>,
-}
-
-/// The control surface of a proxy session's link to another machine. Closing
-/// only lets go of the link: the process over there is never touched.
-pub trait ProxyLink: Send + Sync {
-    /// Drop the link. The session ends with it.
-    fn close(&self);
-    /// Try again after the link gave up ("lost").
-    fn reconnect(&self);
-}
-
-/// What a proxy session is made of, built by `tailnet_client` (the same pattern
-/// as a hosted session's `HostMaster`: a `MasterPty` that is not a local tty).
-pub(crate) struct ProxyParts {
-    pub child: Box<dyn Child + Send + Sync>,
-    pub master: Box<dyn MasterPty + Send>,
-    pub reader: Box<dyn Read + Send>,
-    pub writer: Box<dyn Write + Send>,
-    pub link: Arc<dyn ProxyLink>,
-    pub cols: u16,
-    pub rows: u16,
-    pub cwd: String,
-    pub title: String,
 }
 
 impl Default for PtyManager {
@@ -618,8 +579,6 @@ impl Default for PtyManager {
             renderer_gate: Mutex::new(()),
             desktop_delivery_gate: Arc::new(RwLock::new(())),
             stop_hosted_on_quit: AtomicBool::new(false),
-            proxies: Default::default(),
-            handed: Default::default(),
         }
     }
 }
@@ -942,12 +901,10 @@ impl PtyManager {
     /// answers the same question but builds a whole record per session, and the
     /// mesh gate calls this on an HTTP path.
     pub fn live_cwds(&self) -> Vec<String> {
-        let proxies = self.proxy_ids();
         self.sessions
             .lock()
             .unwrap()
             .values()
-            .filter(|s| !proxies.contains(&s.id))
             .map(|s| s.cwd.clone())
             .collect()
     }
@@ -956,16 +913,11 @@ impl PtyManager {
     /// agents are attachable authoritatively — without waiting on (or trusting)
     /// the periodic `pty:stats` event.
     pub fn summaries(&self) -> Vec<PtySummary> {
-        // A window onto another machine's terminal is not a terminal of this
-        // one: listing it would have a reloaded page rebuild its tab without
-        // the link, and would offer it to anyone this machine shares with.
-        let proxies = self.proxy_ids();
         let mut summaries = self
             .sessions
             .lock()
             .unwrap()
             .values()
-            .filter(|s| !proxies.contains(&s.id))
             .map(|s| {
                 let (cols, rows) = *s.size.lock().unwrap();
                 let execution_context = s.execution_context.clone();
@@ -993,104 +945,6 @@ impl PtyManager {
             .collect::<Vec<_>>();
         summaries.sort_by_key(|s| s.id);
         summaries
-    }
-
-    /// Copied out so the sessions lock is never taken while this one is held.
-    fn proxy_ids(&self) -> std::collections::HashSet<u32> {
-        self.proxies.lock().unwrap().keys().copied().collect()
-    }
-
-    /// Whether `id` is a window onto a terminal on another machine.
-    pub fn is_proxy(&self, id: u32) -> bool {
-        self.proxies.lock().unwrap().contains_key(&id)
-    }
-
-    /// Test only: treat the live session `id` as a window onto another machine,
-    /// without a real link.
-    #[cfg(test)]
-    pub(crate) fn mark_proxy_for_test(&self, id: u32) {
-        struct NoLink;
-        impl ProxyLink for NoLink {
-            fn close(&self) {}
-            fn reconnect(&self) {}
-        }
-        self.proxies.lock().unwrap().insert(id, Arc::new(NoLink));
-    }
-
-    /// The link behind a proxy session.
-    pub fn proxy(&self, id: u32) -> Option<Arc<dyn ProxyLink>> {
-        self.proxies.lock().unwrap().get(&id).cloned()
-    }
-
-    /// Let go of every link to another machine (a replaced page has lost the
-    /// tabs that showed them). The processes over there keep running.
-    pub fn close_proxies(&self) {
-        let links: Vec<Arc<dyn ProxyLink>> =
-            self.proxies.lock().unwrap().values().cloned().collect();
-        for link in links {
-            link.close();
-        }
-    }
-
-    pub(crate) fn allocate_proxy_identity(&self) -> Result<(u32, u64), String> {
-        self.allocate_session_identity()
-    }
-
-    /// Register a session whose terminal lives on another machine. It starts
-    /// exactly like a spawned one (reader, writer and flusher threads, replay
-    /// ring) but has no local process: `pid` is None, so no signal is ever sent
-    /// from here and the process monitor skips it. It is never announced as
-    /// `pty:spawned`; the caller opens the tab itself.
-    pub(crate) fn start_proxy_session<R: tauri::Runtime>(
-        &self,
-        app: AppHandle<R>,
-        id: u32,
-        session_generation: u64,
-        parts: ProxyParts,
-    ) -> Result<SpawnResult, String> {
-        let ProxyParts {
-            child,
-            master,
-            reader,
-            writer,
-            link,
-            cols,
-            rows,
-            cwd,
-            title,
-        } = parts;
-        // Before the session can exist, so its end always finds the entry.
-        self.proxies.lock().unwrap().insert(id, link);
-        let started = self.start_session(
-            app,
-            SessionParts {
-                id,
-                session_generation,
-                pid: None,
-                kind: SessionKind::Remote,
-                execution_context: None,
-                recovered_run: false,
-                recovered_command: None,
-                run_command_id: None,
-                shell: title,
-                cwd,
-                child,
-                master_box: master,
-                reader,
-                writer,
-                desktop: None,
-                high_water: None,
-                cols,
-                rows,
-                history: Vec::new(),
-                history_start: 0,
-                survives_quit: false,
-            },
-        );
-        if started.is_err() {
-            self.proxies.lock().unwrap().remove(&id);
-        }
-        started
     }
 
     /// Make this JavaScript page authoritative and cut every stream still
@@ -1197,13 +1051,6 @@ impl PtyManager {
         session.enqueue_input(data.as_bytes())
     }
 
-    /// Queue raw input bytes (not necessarily UTF-8) for the session's writer
-    /// thread. Same bounded queue as `write`.
-    pub fn write_bytes(&self, id: u32, data: &[u8]) -> Result<(), String> {
-        let session = self.get(id).ok_or_else(|| format!("no pty session {id}"))?;
-        session.enqueue_input(data)
-    }
-
     /// Resize a session's pty and tell its viewers. Sizes are clamped to at
     /// least 1x1, as in `pty_resize`, which delegates here.
     pub fn resize(&self, id: u32, cols: u16, rows: u16) -> Result<(u16, u16), String> {
@@ -1228,14 +1075,6 @@ impl PtyManager {
     /// Tear a session down (SIGTERM, grace, SIGKILL) on a detached thread, as
     /// `pty_kill` does. Shared with the remote portal's kill/restart controls.
     pub fn kill(&self, id: u32) -> Result<(), String> {
-        // A terminal a native window holds is not this app's to stop from a
-        // stale close (a tab that was showing it, torn down, says kill): the
-        // window owns it until it is taken back or forgotten.
-        if self.handed.lock().unwrap().contains_key(&id) {
-            return Err(format!(
-                "terminal {id} is open in a native window; take it back first"
-            ));
-        }
         let session = self.get(id).ok_or_else(|| format!("no pty session {id}"))?;
         // Mark intent before yielding to the teardown thread. A fast child can
         // exit in this gap; the pty:exit consumer must still know it was asked.
@@ -1256,7 +1095,7 @@ impl PtyManager {
         // answer there is no proof, so the conversation stays untouched.
         let job = session
             .foreground_pid()
-            .ok_or("Canopy cannot tell what is running in this terminal")?;
+            .ok_or("ztide cannot tell what is running in this terminal")?;
         if job == root {
             return Ok(());
         }
@@ -1293,7 +1132,7 @@ impl PtyManager {
         })
     }
 
-    /// Attach a remote consumer (Canopy Remote): returns the current scrollback
+    /// Attach a remote consumer (ztide Remote): returns the current scrollback
     /// snapshot plus a live receiver of subsequent output chunks, or None if the
     /// session is gone. The subscribe and the snapshot are taken under the same
     /// scrollback lock that `record_remote` holds across its append+broadcast,
@@ -1301,11 +1140,6 @@ impl PtyManager {
     /// The receiver is bounded and lossy — on `Lagged` the caller re-`attach`es
     /// for a fresh snapshot rather than expecting every byte.
     pub fn attach(&self, id: u32) -> Option<(u16, u16, Vec<u8>, broadcast::Receiver<PtyEvent>)> {
-        // Never a second hop: whoever attaches here (the portal, a peer on the
-        // tailnet) gets this machine's own terminals, not another machine's.
-        if self.is_proxy(id) {
-            return None;
-        }
         let session = self.get(id)?;
         let ring = session.scrollback.lock().unwrap();
         let rx = session.subscribers.subscribe();
@@ -1367,7 +1201,7 @@ impl PtyManager {
         report
     }
 
-    /// Ask the host to stop the Canopy sessions this app does not hold: any no
+    /// Ask the host to stop the ztide sessions this app does not hold: any no
     /// live app is attached to, and this launch's own that are not in the map.
     /// The map's terminals are left to app exit. No host means nothing to stop;
     /// any other failure is logged and returned.
@@ -2027,7 +1861,7 @@ pub fn pty_spawn_detached(
 ///
 /// This is the execution end of the managed abstractions — installing a
 /// package, linking a service, publishing a site. Those plans are assembled
-/// from things Canopy does not control: a package name a user typed, a version
+/// from things ztide does not control: a package name a user typed, a version
 /// string, a provider id. The planners already refuse anything that looks like
 /// a flag or an illegal name, but refusing bad input is only half of it; the
 /// other half is that even accepted input must never be *parsed* again on the
@@ -2208,7 +2042,7 @@ impl PtyManager {
     }
 
     /// Spawn a headless PTY (no WebView channel) that a remote client can attach
-    /// to — used by Canopy Remote to open a new terminal / agent from a phone.
+    /// to — used by ztide Remote to open a new terminal / agent from a phone.
     /// Runs `command` (an agent CLI) in `cwd` if given. Returns the new PTY id.
     pub fn spawn_headless_bound<R: tauri::Runtime>(
         &self,
@@ -2458,19 +2292,19 @@ impl PtyManager {
                 cmd
             }
         };
-        // The caller's own variables go on first, so Canopy's identity vars below
+        // The caller's own variables go on first, so ztide's identity vars below
         // always win however a caller spells them.
         let extra_env = extra_env.unwrap_or_default();
-        // Canopy is frequently launched from an agent/tool process whose own
+        // ztide is frequently launched from an agent/tool process whose own
         // output is deliberately machine-friendly. `NO_COLOR` belongs to that
         // host process; blindly inheriting it turns every interactive CLI in a
-        // fresh Canopy terminal monochrome even though the PTY below explicitly
+        // fresh ztide terminal monochrome even though the PTY below explicitly
         // advertises 256-colour/true-colour support. Drop only the inherited
         // value. A run that deliberately supplies `NO_COLOR` in `extra_env`
         // still gets exactly what it requested when the loop below reapplies it.
         clear_inherited_no_color(&mut cmd, &extra_env);
         // The account a terminal runs under is the launch's own choice. An
-        // account inherited from whatever started Canopy would put a
+        // account inherited from whatever started ztide would put a
         // "Default" tab on a named profile's login.
         let mut cleared_account_vars = Vec::new();
         if let Some(home) = dirs_home() {
@@ -2485,7 +2319,7 @@ impl PtyManager {
         }
         // A Claude Code agent tab asks for its own IDE server (claude_ide.rs).
         // Only a desktop-owned terminal gets one: the server runs here, and a
-        // PTY Canopy Remote or a micro-task owns has nobody to show a diff to.
+        // PTY ztide Remote or a micro-task owns has nobody to show a diff to.
         // Resolved before the env loop moves `extra_env`, because the lock has
         // to land in the CLAUDE_CONFIG_DIR this child will actually have.
         let claude_ide_root = extra_env
@@ -2541,7 +2375,7 @@ impl PtyManager {
         }
         // Aider has no MCP client or system-prompt hook. Its documented
         // AIDER_READ channel adds a read-only conventions file without
-        // creating a fake opening user turn. Scope it to Canopy's PTYs and
+        // creating a fake opening user turn. Scope it to ztide's PTYs and
         // preserve an explicit value from either the app caller or the user's
         // inherited environment.
         let home = dirs_home();
@@ -2552,7 +2386,7 @@ impl PtyManager {
         ) {
             cmd.env("AIDER_READ", path);
         }
-        // An omp task asks for Canopy's approval overlay by marker rather than
+        // An omp task asks for ztide's approval overlay by marker rather than
         // by path, so the frontend never names a file that may not exist: a
         // missing overlay stops omp from starting at all. Appended to any
         // PI_CONFIG_FILES the caller or the user already set.
@@ -2589,7 +2423,7 @@ impl PtyManager {
             .unwrap_or_else(|| "/".to_string());
         // Where the context bridge answers (see context.rs): `canopy-hook --mcp`,
         // spawned by an agent CLI in this terminal, inherits these and gains the
-        // Canopy context tools. try_state: tests' mock app doesn't manage it.
+        // ztide context tools. try_state: tests' mock app doesn't manage it.
         //
         // The token is minted for this terminal alone, so the bridge can tell
         // which session is calling without taking its word for it. Every PTY
@@ -2598,7 +2432,7 @@ impl PtyManager {
         //
         // With the PTY host on, the stable socket rides beside the port: the
         // hook prefers it, so an agent that outlives this launch reaches the
-        // next one. An inherited socket (an app started from another Canopy's
+        // next one. An inherited socket (an app started from another ztide's
         // terminal) is dropped first, since it would win over our port and
         // carry this terminal's token to the other instance.
         cmd.env_remove("CANOPY_CTX_SOCKET");
@@ -2944,7 +2778,6 @@ impl PtyManager {
             desktop_ack_latency_total_ms: AtomicU64::new(0),
             desktop_ack_latency_samples: AtomicU64::new(0),
             last_input_ms: AtomicU64::new(0),
-            handed_over: AtomicBool::new(false),
         });
 
         // Commit a desktop session under the same gate as renderer replacement.
@@ -3066,7 +2899,6 @@ impl PtyManager {
         {
             let session = session.clone();
             let sessions = state.sessions.clone();
-            let proxies = state.proxies.clone();
             let reaped = state.reaped.clone();
             let exits = state.exits.clone();
             let next_exit_sequence = state.next_exit_sequence.clone();
@@ -3101,23 +2933,6 @@ impl PtyManager {
                             }
                         }
                     }
-                    // Handed to a native window on purpose: the terminal goes on in
-                    // the host, so this is not an exit. No reap, no `pty:exit`, and
-                    // nothing of the terminal's identity is let go (its bridge
-                    // credential, claims and IDE server stay, for taking it back).
-                    // Removed only if the map still holds this very session: a take
-                    // back may already have put a new one under the same id.
-                    if session.handed_over.load(Ordering::SeqCst) {
-                        drop(session.child.lock().unwrap().take());
-                        let mut map = sessions.lock().unwrap();
-                        if map
-                            .get(&session.id)
-                            .is_some_and(|s| Arc::ptr_eq(s, &session))
-                        {
-                            map.remove(&session.id);
-                        }
-                        return;
-                    }
                     // Reap the child so it never lingers as a zombie — but never
                     // let the tab's fate hang on it. A process can wedge partway
                     // through exit (macOS leaves it unreapable, and an agent CLI
@@ -3151,7 +2966,6 @@ impl PtyManager {
                     // woken by the pty:exit below can still read what ran.
                     reap_output(&reaped, session.id, &session);
                     sessions.lock().unwrap().remove(&session.id);
-                    proxies.lock().unwrap().remove(&session.id);
                     if let Some(containment) =
                         app.try_state::<crate::containment::ContainmentManager>()
                     {
@@ -3281,8 +3095,6 @@ pub fn pty_renderer_register(
     if let Some(error) = crate::selftest::renderer_registration_failure() {
         return Err(error);
     }
-    // A replaced page has lost its tabs, and a link is only ever shown by one.
-    state.close_proxies();
     let registration = state.register_renderer();
     app.state::<crate::browser::BrowserManager>()
         .renderer_registered(&app, registration.generation);
@@ -3733,7 +3545,7 @@ fn clear_inherited_no_color(cmd: &mut CommandBuilder, extra_env: &[(String, Stri
     }
 }
 
-/// The read-only bootstrap Aider should inherit in a Canopy PTY. Explicit user
+/// The read-only bootstrap Aider should inherit in a ztide PTY. Explicit user
 /// configuration always wins; a missing generated file means startup has not
 /// installed it yet, so launching bare is safer than naming a nonexistent file.
 fn canopy_aider_context(
@@ -3749,17 +3561,17 @@ fn canopy_aider_context(
 }
 
 /// Grok scans `~/.claude/settings.json` and `~/.cursor/hooks.json` for hooks
-/// by default, and Canopy installs its own Claude and Cursor hooks in exactly
-/// those files. Left alone, a grok session in a Canopy terminal runs
+/// by default, and ztide installs its own Claude and Cursor hooks in exactly
+/// those files. Left alone, a grok session in a ztide terminal runs
 /// `canopy-hook --agent claude` (and `--agent cursor`) beside its native
 /// `--agent grok` hooks, so its events are stamped as another CLI's and fire
 /// twice. These are grok's documented per-vendor switches (`[compat.claude]
 /// hooks` / `[compat.cursor] hooks`, env > config.toml > default); verified
 /// with `grok inspect --json` on grok 1.0.46, where `=0` turns each Claude hook
 /// to `compatibilityStatus: "disabled"`. Only hooks: grok already dedupes
-/// Canopy's MCP server by name (its config.toml entry wins), and turning off
+/// ztide's MCP server by name (its config.toml entry wins), and turning off
 /// the MCP scan would also hide the user's other Claude servers from grok.
-/// Scoped to Canopy's PTYs; no other CLI reads these keys.
+/// Scoped to ztide's PTYs; no other CLI reads these keys.
 const GROK_FOREIGN_HOOK_SWITCHES: &[(&str, &str)] = &[
     ("GROK_CLAUDE_HOOKS_ENABLED", "0"),
     ("GROK_CURSOR_HOOKS_ENABLED", "0"),
@@ -3785,7 +3597,7 @@ const OMP_TASK_MARKER: &str = "CANOPY_OMP_TASK_OVERLAY";
 /// like the omp marker above.
 const CLAUDE_IDE_MARKER: &str = crate::claude_ide::LAUNCH_MARKER;
 
-/// Canopy's omp task overlay, only when it is actually on disk.
+/// ztide's omp task overlay, only when it is actually on disk.
 fn canopy_omp_task_overlay(home: Option<&str>) -> Option<std::path::PathBuf> {
     let path = crate::agent_instructions::omp_task_overlay_path(home?);
     path.is_file().then_some(path)
@@ -4242,7 +4054,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&config);
         // This test asserts what a PTY inherits when no desktop tab owns it, so
         // it must not inherit these from the session running the tests (Claude
-        // inside Canopy sets both).
+        // inside ztide sets both).
         std::env::remove_var("CLAUDE_CODE_SSE_PORT");
         std::env::remove_var("CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL");
         let env = |root: &str| {

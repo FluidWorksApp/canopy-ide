@@ -35,7 +35,7 @@ export interface BindSnapshot {
    *  distinction is the whole of the `gone` verdict. */
   livePtys: ReadonlySet<number>;
   /** Bonds known from the launch command itself — a tab restored as
-   *  `codex resume <id>` names its session outright, and Canopy typed that
+   *  `codex resume <id>` names its session outright, and ztide typed that
    *  command into that pty. Weakest of the three, because a CLI may swap ids
    *  once it starts, but it holds from the first frame: without it a resumed
    *  CLI that emits no hook event until its next prompt (codex does exactly
@@ -52,7 +52,7 @@ export interface Bound {
   /** Session ids whose terminal we authoritatively own and which is no longer
    *  alive. The ONLY source of `PtyEvidence.kind === "gone"`.
    *
-   *  The three-part test is the point. A session running outside Canopy — a
+   *  The three-part test is the point. A session running outside ztide — a
    *  claude started in Terminal.app under the same global hooks — has no
    *  surface of ours and must never land here: we would report it ended while
    *  it was mid-turn. So a row qualifies only when it names a surface, that

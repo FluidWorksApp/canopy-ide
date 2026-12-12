@@ -21,7 +21,7 @@ export interface McpTaskInputRequest {
     message: string;
     requestedSchema: Record<string, unknown>;
   };
-  /** Canopy-only presentation data. Responses remain opaque values. */
+  /** ztide-only presentation data. Responses remain opaque values. */
   _meta?: {
     title?: string;
     detail?: string;

@@ -6,7 +6,7 @@
 // believed equally, so a CLI that cannot report being blocked had that state
 // invented for it (agy: every notification read "waiting", permanently) and a
 // CLI that cannot report anything else had "finished" invented for it (aider,
-// from a message string Canopy itself wrote and then re-parsed).
+// from a message string ztide itself wrote and then re-parsed).
 //
 // A fidelity row is a promise about an installer. `src/agentFidelityGuard.test.ts`
 // checks the promise against `src-tauri/src/agents.rs` in both directions.

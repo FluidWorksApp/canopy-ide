@@ -125,7 +125,7 @@ describe("plan brief", () => {
   it("folds goal, resolved decisions, acceptance and won't-do into one line", () => {
     const b = planBrief(plan({ decisions: settleWithRecommendations(plan().decisions) }));
     expect(b).not.toContain("\n");
-    expect(b).toContain("[Canopy plan pl-abc-123, approved by the user]");
+    expect(b).toContain("[ztide plan pl-abc-123, approved by the user]");
     expect(b).toContain("Goal: Add pagination to the orders list");
     expect(b).toContain("Pagination or infinite scroll? → Pages");
     expect(b).toContain("(1) npm test passes (2) Orders list shows 50 per page");

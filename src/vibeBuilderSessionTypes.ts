@@ -56,11 +56,11 @@ export type BuilderCard =
 
 export interface BuilderQuestion {
   id: string;
-  /** `notice` is Canopy saying something while it handles it — there is
+  /** `notice` is ztide saying something while it handles it — there is
    *  nothing to answer, and the pane must not invite a reply. Without it every
    *  presented item was a question, so "The app server keeps stopping. I'm
    *  reading its output to find out why." arrived under "Reply below.",
-   *  asking the person to act on the one thing Canopy had just taken on. */
+   *  asking the person to act on the one thing ztide had just taken on. */
   kind: "question" | "confirm" | "notice";
   prompt: string;
   detail?: string;

@@ -3,7 +3,7 @@
 // Auto-checkpoint was dead code twice over: `secretScanClean` was hardcoded
 // false, and `verified` was structurally unreachable because no check command
 // was ever synthesised. Both are now fixed, and the arithmetic of that is
-// blunt — a real `git commit` in a user's repository, made by Canopy with no
+// blunt — a real `git commit` in a user's repository, made by ztide with no
 // one watching, along a path that has NEVER ONCE EXECUTED in production. Its
 // unit tests are green because a stub hands them a clean secret scan.
 //

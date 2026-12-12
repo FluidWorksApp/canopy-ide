@@ -413,7 +413,7 @@ export function VibeBuilderPane({
 
         // The newest MAX_BUILDER_ITEMS only: the conversation outlives the
         // pane (projectConversations is app-lifetime), and a long build would
-        // otherwise grow it for as long as Canopy stays open.
+        // otherwise grow it for as long as ztide stays open.
         return { ...current, ...state, items: capBuilderItems(items), openReplyId };
       });
     });

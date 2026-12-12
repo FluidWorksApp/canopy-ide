@@ -121,7 +121,7 @@ describe("startCommandParked", () => {
   });
 
   it("notes a planned brief's command — even a parked one — so its launch sets CANOPY_PLAN_ID", async () => {
-    const planned = `[Canopy plan pl-abc-def123] Goal: g. ${long}`;
+    const planned = `[ztide plan pl-abc-def123] Goal: g. ${long}`;
     const start = await startCommandParked("claude", planned, "/repo");
     expect(start?.command).not.toContain("pl-abc-def123");
     expect(planEnvForCommand(start!.command)).toEqual([["CANOPY_PLAN_ID", "pl-abc-def123"]]);
@@ -203,7 +203,7 @@ describe("pickLaunchCli", () => {
   });
 });
 
-/** A sandboxed CLI is granted its own directory and nothing else. Canopy runs
+/** A sandboxed CLI is granted its own directory and nothing else. ztide runs
  *  agents in a git worktree beside the repo, and a worktree's index, refs and
  *  objects live in the repo's `.git` — so the sandbox let a task change the code
  *  and then refused every `git add`, as a sandbox error with no fix available

@@ -18,7 +18,6 @@
 
 /** Asked of whichever project view is in front. Cancelling it means "I have
  *  taken this URL"; nobody cancelling means there was no view to take it. */
-import { parseReadableLink } from "./readableLinkParse";
 
 export const OPEN_URL_EVENT = "canopy:open-url";
 export const OPEN_FILE_EVENT = "canopy:open-file";
@@ -55,23 +54,10 @@ export function openLink(
   if (!/^https?:\/\//i.test(href)) return;
   // Provider logins must leave the preview and return to the owning VM.
   if (/^https:\/\/(auth\.openai\.com|claude\.ai|console\.anthropic\.com|platform\.claude\.com)\//i.test(href) && new URL(href).searchParams.has('redirect_uri')) {
-    void import('./host').then(async ({isRemoteHost}) => {
-      if (isRemoteHost()) {
-        const {invoke} = await import('@tauri-apps/api/core');
-        await invoke('execution_remote_login_prepare',{url:href});
-      }
-      toOsBrowser(href);
-    }).catch(() => window.dispatchEvent(new CustomEvent('canopy:remote-login-error',{detail:'Could not forward the sign-in callback. The local port may already be in use. Finish the other sign-in or use device-code login.'})));
+    toOsBrowser(href);
     return;
   }
   if (/^https:\/\/github\.com\/login\/device(?:[/?#]|$)/i.test(href)) {toOsBrowser(href);return;}
-  // A readable Canopy link names a workspace, shared session or team message
-  // in the account: the app resolves it (readableLinks.ts) instead of showing
-  // the website's "Open in Canopy" page. Cmd/Ctrl-click still goes to the browser.
-  if (!external && parseReadableLink(href)) {
-    window.dispatchEvent(new CustomEvent("canopy:follow-deep-link", { detail: { url: href } }));
-    return;
-  }
   if (!external) {
     const claimed = !window.dispatchEvent(
       new CustomEvent<OpenUrlDetail>(OPEN_URL_EVENT, {

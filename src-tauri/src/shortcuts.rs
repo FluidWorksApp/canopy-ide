@@ -1,6 +1,6 @@
 //! Menu accelerators, read from the same manifest the webview reads.
 //!
-//! `shared/shortcuts.json` is the single definition of every chord in Canopy.
+//! `shared/shortcuts.json` is the single definition of every chord in ztide.
 //! It is compiled in with `include_str!`, so a menu item and the webview key
 //! handler that backs it up cannot drift apart — and a chord that needs to
 //! differ per platform differs in one place instead of two languages.

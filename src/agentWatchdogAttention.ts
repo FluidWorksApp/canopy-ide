@@ -132,7 +132,7 @@ export function tickAgentWatchdogAttention(tick: AgentWatchdogTick): void {
         kind: "question",
         tone: "warn",
         title: `${label} went quiet ${minutesSince(incident)} min ago — look?`,
-        body: "Canopy has not taken any automatic action.",
+        body: "ztide has not taken any automatic action.",
         source: "agent",
         projectId: tick.projectId,
         projectName: tick.projectName,

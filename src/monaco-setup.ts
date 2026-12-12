@@ -84,7 +84,7 @@ export const monacoReady: Promise<void> = (async () => {
  *   1. the user's own associations (Settings → Editor) — an explicit choice
  *      outranks everything, including a grammar Monaco ships;
  *   2. Monaco's registry — the real grammars, matched on extension or name;
- *   3. Canopy's gap-filling table (fileAssociations.ts) — the closest grammar
+ *   3. ztide's gap-filling table (fileAssociations.ts) — the closest grammar
  *      for file types Monaco has none for at all (.astro, .cpp, .toml, …).
  *
  * Undefined means "no idea", which Monaco renders as plain text.

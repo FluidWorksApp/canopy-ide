@@ -15,7 +15,6 @@ import {
   subscribePlanGate,
   type GateItem,
 } from "../plans/planGate";
-import { sharePlan } from "../plans/planShare";
 import { PlanCard } from "./PlanCard";
 import { Button } from "./ui";
 import "./plans.css";
@@ -55,7 +54,6 @@ export function PlanGateHost() {
               onDrop={() => dropPlan(approval.id)}
               // Once it is with the team, the dialog steps aside: the agent
               // starts when an approver says yes, here or after a restart.
-              onShare={() => sharePlan(approval.entry.data, () => setPlanWaiting(approval.id, true))}
               onWait={() => setPlanWaiting(approval.id, true)}
             />
           </div>
@@ -120,7 +118,7 @@ function CornerItem({ item }: { item: GateItem }) {
           ×
         </Button>
       </div>
-      {open && <PlanCard plan={item.entry.data} mode="inline" onShare={() => sharePlan(item.entry.data)} />}
+      {open && <PlanCard plan={item.entry.data} mode="inline" />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 //! Whole-app resource footprint for the status bar chip.
 //!
-//! Canopy's own process tree (the Rust core, language servers, terminals and
+//! ztide's own process tree (the Rust core, language servers, terminals and
 //! everything they spawn) is easy to walk: start at our pid and follow parent
 //! links down. On Windows and Linux the WebView helpers are descendants too.
 //! On macOS they are not: WKWebView's WebContent, GPU and Networking processes
@@ -10,7 +10,7 @@
 //!
 //! macOS does record who those helpers work for. Every process has a
 //! "responsible" pid, the one TCC, Activity Monitor and `lsappinfo` charge it
-//! to. A WebContent process launched for Canopy is responsible to Canopy; one
+//! to. A WebContent process launched for ztide is responsible to ztide; one
 //! launched for Safari is responsible to Safari. We attribute exactly the
 //! processes whose responsible pid is ours, and nothing else.
 
@@ -45,13 +45,13 @@ pub struct AppStats {
     pub mem_bytes: u64,
     pub procs: u32,
     pub includes_webviews: bool,
-    /// The Canopy process itself.
+    /// The ztide process itself.
     pub core: AppStatsPart,
     /// WebView helpers: macOS WebKit XPC services (and the small system XPC
-    /// helpers macOS launches on Canopy's behalf), or the WebView2 / WebKitGTK
+    /// helpers macOS launches on ztide's behalf), or the WebView2 / WebKitGTK
     /// child processes elsewhere.
     pub webviews: AppStatsPart,
-    /// Everything else Canopy spawned: terminals, agents, language servers,
+    /// Everything else ztide spawned: terminals, agents, language servers,
     /// dev servers and their children.
     pub children: AppStatsPart,
 }
@@ -82,7 +82,7 @@ pub fn is_webview_helper(name: &str) -> bool {
 
 /// Total the app's footprint from a process listing.
 ///
-/// - `self_pid` is the Canopy core.
+/// - `self_pid` is the ztide core.
 /// - Descendants of the core are children, except WebView helpers, which go
 ///   to `webviews`.
 /// - Non-descendants count only when their responsible pid is `self_pid`
@@ -260,7 +260,7 @@ mod tests {
             proc_(101, CANOPY, "zsh", 5, CANOPY),
             proc_(102, 101, "claude", 40, CANOPY),
             proc_(103, CANOPY, "rust-analyzer", 3, CANOPY),
-            // Canopy's WebKit helpers: launchd children, responsible to Canopy.
+            // ztide's WebKit helpers: launchd children, responsible to ztide.
             proc_(110, LAUNCHD, "com.apple.WebKit.WebContent", 1_100, CANOPY),
             proc_(111, LAUNCHD, "com.apple.WebKit.GPU", 21, CANOPY),
             proc_(112, LAUNCHD, "com.apple.WebKit.Networking", 5, CANOPY),
@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn descendants_responsible_to_canopy_are_counted_once() {
-        // Terminal children are responsible to Canopy too; the tree walk owns them.
+        // Terminal children are responsible to ztide too; the tree walk owns them.
         let stats = aggregate(CANOPY, &macos_listing(), true, |p| p.mem_bytes);
         assert_eq!(stats.children.procs, 3);
         assert_eq!(

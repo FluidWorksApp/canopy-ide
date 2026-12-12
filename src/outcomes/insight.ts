@@ -1,7 +1,7 @@
 // The brain-written weekly insight at the top of the Outcomes panel.
 //
 // The brain sees aggregated numbers only — counts, rates and dollars per task
-// class, CLI and week, and Canopy's own spend per feature. Never code, file
+// class, CLI and week, and ztide's own spend per feature. Never code, file
 // paths, prompts or PR titles: the question is "where is agent work paying
 // off?", and the numbers answer it without anything that could leak.
 //
@@ -67,7 +67,7 @@ export function insightFacts(input: InsightInput): string {
     "By week:",
     ...input.byWeek.map((r) => `- ${rowLine(r)}`),
     "",
-    "Canopy's own background intelligence spend by feature:",
+    "ztide's own background intelligence spend by feature:",
     ...(features.length ? features.map((f) => `- ${f}`) : ["- none"]),
   ].join("\n");
 }

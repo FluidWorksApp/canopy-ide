@@ -536,7 +536,7 @@ impl BrowserManager {
     /// Reloading preserves the URL, cookies and the native view handle, so the
     /// frontend does not end up pointing at a child view that was closed under
     /// it. The page can lose ephemeral in-document state, but only after the
-    /// alternative has become WebKit terminating Canopy's main renderer.
+    /// alternative has become WebKit terminating ztide's main renderer.
     pub fn reload_for_memory_pressure(
         &self,
         app: &tauri::AppHandle,

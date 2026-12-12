@@ -6,8 +6,7 @@
     ],
     "macOS": {
       "files": {
-        "MacOS/canopy-pty-host": "binaries/canopy-pty-host-signed",
-        "MacOS/canopy-term-app": "binaries/canopy-term-app-signed"
+        "MacOS/canopy-pty-host": "binaries/canopy-pty-host-signed"
       }
     }
   }

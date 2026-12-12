@@ -187,9 +187,9 @@ export function planAgentShot(view: {
     return {
       take: "no",
       reason:
-        "This preview runs the proxy engine, where the page is an iframe in Canopy's own " +
+        "This preview runs the proxy engine, where the page is an iframe in ztide's own " +
         "window — and the tab isn't in front, so the pixels at its place on screen belong to " +
-        "another tab. Canopy will not move the user's front tab to take a picture. The page " +
+        "another tab. ztide will not move the user's front tab to take a picture. The page " +
         "itself is fine: canopy_browser_snapshot reads it, and click/type/eval all work on a " +
         "background tab. Settings → Browser → the webview engine (the default) screenshots in " +
         "the background; otherwise ask the user to bring the preview tab forward.",

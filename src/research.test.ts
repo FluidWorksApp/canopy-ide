@@ -199,7 +199,7 @@ describe("the handoff to an implementing agent", () => {
 
   it("never invites the agent to declare the work implemented", () => {
     // "implemented" is the module's one piece of evidence rather than
-    // assertion: Canopy writes it when every linked PR has merged. A brief that
+    // assertion: ztide writes it when every linked PR has merged. A brief that
     // asked the agent for it would turn the status back into an opinion.
     const ctx = implementContext(entry());
     expect(ctx).toMatch(/Never set "implemented" yourself/);
@@ -267,7 +267,7 @@ describe("settling a run that ended badly", () => {
       "p1",
       "0007-x",
       "blocked",
-      "Canopy",
+      "ztide",
       "the run ended without reporting",
     );
   });
@@ -394,7 +394,7 @@ describe("settling an entry whose PR merged", () => {
       "p1",
       "0102-stacked-pr-review-parity",
       "implemented",
-      "Canopy",
+      "ztide",
       "every linked pull request merged",
     );
   });

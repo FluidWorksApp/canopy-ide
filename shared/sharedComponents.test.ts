@@ -1,9 +1,5 @@
 /// <reference types="node" />
-// The guard on "why is the portal's file tree a different component?".
-//
-// It was, once: the remote portal shipped a second lazy tree that merely looked
-// like the IDE's. Two implementations of one surface drift the day either is
-// touched, and the drift is invisible from whichever screen you are not on.
+// shared/ holds components that must not depend on the desktop app.
 //
 // Written in branchSwitchGuard.test.ts style: greps, not mocks, because what is
 // being asserted is a structural rule about the codebase rather than a
@@ -34,21 +30,6 @@ describe('shared/ is genuinely shared', () => {
     }
   })
 
-  it('keeps the file tree in one place', () => {
-    // The portal must render the IDE's component, not its own. If a second tree
-    // ever reappears in portal/, this is what says so.
-    const panel = read('portal', 'src', 'panels', 'code.tsx')
-    expect(panel).toContain("from '@shared/FileTree'")
-    expect(panel).toContain('<FileTree')
-    // Calling `fs_read_dir` is fine and expected — that is the adapter. What
-    // must not come back is a second *implementation*: the expand/collapse
-    // state, the recursive row component, the indent bookkeeping. All of that
-    // lives in the shared tree, and a copy of it here is the drift this guards.
-    for (const smell of ['function Branch', 'function Tree', 'twisty', 'tree-kids']) {
-      expect(panel, `portal is growing its own tree again (${smell})`).not.toContain(smell)
-    }
-  })
-
   it('binds the desktop tree to ipc and nothing else', () => {
     const desktop = read('src', 'components', 'FileTree.tsx')
     expect(desktop).toContain('shared/FileTree')
@@ -64,7 +45,6 @@ describe('shared/ is genuinely shared', () => {
     expect(css).toContain('.tree-row')
     expect(css).toContain('.tree-chevron')
     expect(read('src', 'index.css')).toContain('@import "../shared/fileTree.css"')
-    expect(read('portal', 'src', 'panels', 'code.tsx')).toContain("@shared/fileTree.css")
   })
 
   it('leaves the re-export shims pointing at shared', () => {

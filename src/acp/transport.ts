@@ -2,6 +2,7 @@ import {
   withSessionEnv,
   type ProjectRunnerProcess,
   type ProjectRunnerTransport,
+  type RunnerModels,
 } from "../projectRunner";
 import type { StructuredRunnerHost } from "../structuredEvents";
 import type {
@@ -82,6 +83,15 @@ export class AcpTransport implements ProjectRunnerTransport {
 
   get sessionId(): string | null {
     return this.session.sessionId;
+  }
+
+  models(): RunnerModels | null {
+    return this.session.models();
+  }
+
+  async setModel(id: string): Promise<void> {
+    await this.ready;
+    await this.session.selectModel(id);
   }
 
   async start(): Promise<void> {

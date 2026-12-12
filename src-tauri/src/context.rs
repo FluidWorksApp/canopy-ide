@@ -1,13 +1,13 @@
 //! Context bridge: the app-side answer to "what does the IDE know that my
 //! agent doesn't?".
 //!
-//! Agents run in Canopy's PTYs, but as plain CLI processes they can't see the
+//! Agents run in ztide's PTYs, but as plain CLI processes they can't see the
 //! IDE around them — which components the project has, which dev servers are
 //! running, what those servers are printing. This module serves that context
 //! over a loopback-only, token-gated HTTP endpoint, and `canopy-hook --mcp`
 //! (see bin/canopy_hook.rs) exposes it to the agent as MCP tools. The port and
 //! token travel to agents via PTY env (`CANOPY_CTX_PORT` / `CANOPY_CTX_TOKEN`,
-//! set in pty.rs), so only processes inside Canopy's own terminals can ask.
+//! set in pty.rs), so only processes inside ztide's own terminals can ask.
 //!
 //! The workspace model (projects, components, run commands) lives in the
 //! frontend, so the frontend pushes per-project snapshots down via
@@ -94,14 +94,8 @@ const SUPPORTED_TOOLS: &[&str] = &[
     "canopy_editor_state",
     "canopy_hover",
     "canopy_job_done",
-    "canopy_machine_copy",
-    "canopy_machine_run",
-    "canopy_machine_sync",
-    "canopy_machines",
     "canopy_mesh",
     "canopy_mesh_send",
-    "canopy_mesh_submit",
-    "canopy_mesh_targets",
     "canopy_message_agent",
     "canopy_name_task",
     "canopy_notes",
@@ -128,14 +122,11 @@ const SUPPORTED_TOOLS: &[&str] = &[
     "canopy_stop_server",
     "canopy_symbols",
     "canopy_tasks",
-    "canopy_team_people",
-    "canopy_team_send",
     "canopy_tickets",
     "canopy_vault_fill",
     "canopy_vault_list",
     "canopy_vault_read",
     "canopy_wait_for",
-    "canopy_workflow_run",
     "canopy_workspace",
     "canopy_workspace_agents",
     "canopy_workspace_git",
@@ -151,7 +142,7 @@ pub struct ContextBridge {
     /// and only in the instance that holds its lock. Terminals then also get
     /// `CANOPY_CTX_SOCKET`, which outlives this launch's port.
     socket: OnceLock<std::path::PathBuf>,
-    /// The process-wide credential, for callers Canopy starts itself that are
+    /// The process-wide credential, for callers ztide starts itself that are
     /// not a terminal — the companion. It names nobody, so anything that has to
     /// know *which* agent is asking refuses it; see `Caller`.
     token: String,
@@ -177,9 +168,6 @@ pub struct ContextBridge {
     /// Kept beside `pending` so depth/count gates are enforced by the bridge,
     /// never by caller-supplied fields or a racy UI snapshot.
     pending_spawns: Mutex<HashMap<u64, PendingAgentSpawn>>,
-    /// Machine ops (run, sync, copy, workflows) the window is carrying out or
-    /// is about to. See `MachineOps`.
-    machine_ops: Mutex<MachineOps>,
     /// Until when a spawn that was abandoned (timed out, or its request was
     /// dropped) may still produce a child the bridge never bound. Terminals
     /// sealed meanwhile are sealed with an unknown position, not as roots.
@@ -291,10 +279,10 @@ impl AgentIdentity {
 /// A caller the bridge has authenticated.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Caller {
-    /// A terminal Canopy spawned, holding the token minted for it.
+    /// A terminal ztide spawned, holding the token minted for it.
     Agent(AgentIdentity),
     Attempt(AttemptIdentity),
-    /// The process-wide token. Trusted — Canopy handed it out — but anonymous,
+    /// The process-wide token. Trusted — ztide handed it out — but anonymous,
     /// so it can act for itself and never for a named agent.
     Root,
 }
@@ -342,139 +330,6 @@ const MAX_REFUSALS: usize = 50;
 /// Durable history remains bounded; held claims are never pruned.
 const MAX_ENDED_CLAIMS: usize = 200;
 
-/// The machine ops handed to the window, kept beside `pending` because the
-/// window that carries them out can go away under them.
-///
-/// The window reloads: the watchdog replaces a renderer that stopped
-/// answering, or one the system terminated. An op it was carrying out dies
-/// with it, and one emitted while the new page has not yet started listening
-/// is heard by nobody. Either way its ticket used to wait out its whole
-/// deadline (three hours here, the run's budget in the sidecar: up to 31
-/// minutes) before the agent heard anything. Now an op is only emitted to a
-/// page that has said it is listening (`context_ui_listening`), one that
-/// arrives while none is waits for the next, and one a page took when that
-/// page goes is answered at once with what is known: its outcome is not.
-#[derive(Default)]
-struct MachineOps {
-    /// Whether the main page now loaded has its `agent:ui` listener up.
-    listening: bool,
-    tickets: HashMap<u64, MachineTicket>,
-}
-
-struct MachineTicket {
-    payload: serde_json::Value,
-    /// Emitted to the page now loaded; false while it waits for a page.
-    delivered: bool,
-}
-
-/// How long a machine op waits for a page to listen. A reload the watchdog
-/// starts takes a minute or two to come back; one that never does must not
-/// keep the agent waiting out its whole budget, or have its command started
-/// long after it stopped waiting.
-const MACHINE_OP_HELD_LIMIT: std::time::Duration = std::time::Duration::from_secs(150);
-
-/// What an agent is told when no page took its machine op in time.
-pub(crate) const MACHINE_OP_NOT_TAKEN: &str = "The Canopy window was not ready to take this (it is starting, or reloading), so nothing was started. Try again in a moment.";
-
-/// What an agent is told when the window that was carrying its machine op out
-/// reloaded under it.
-pub(crate) const MACHINE_OP_ORPHANED: &str = "The Canopy window reloaded while it was carrying this out, so its outcome is unknown: the command may have run, or still be running there (a background run carries on regardless). Look at the machine before running it again.";
-
-impl ContextBridge {
-    /// Take a machine op on: the payload to emit now, or None when no page is
-    /// listening and it must wait for one.
-    fn machine_op_begin(&self, id: u64, payload: serde_json::Value) -> Option<serde_json::Value> {
-        let mut ops = self.machine_ops.lock().unwrap();
-        let delivered = ops.listening;
-        ops.tickets.insert(
-            id,
-            MachineTicket {
-                payload: payload.clone(),
-                delivered,
-            },
-        );
-        delivered.then_some(payload)
-    }
-
-    /// Give up on an op no page has taken: its waiting sender, to be told
-    /// nothing was started. None when a page took it meanwhile, or it is over.
-    fn machine_op_lapse(
-        &self,
-        id: u64,
-    ) -> Option<tokio::sync::oneshot::Sender<(bool, serde_json::Value)>> {
-        {
-            let mut ops = self.machine_ops.lock().unwrap();
-            if ops.tickets.get(&id).map_or(true, |ticket| ticket.delivered) {
-                return None;
-            }
-            ops.tickets.remove(&id);
-        }
-        self.pending.lock().unwrap().remove(&id)
-    }
-
-    /// An op answered, or given up on.
-    fn machine_op_end(&self, id: u64) {
-        self.machine_ops.lock().unwrap().tickets.remove(&id);
-    }
-
-    /// The main page started loading: nothing is listening until it says so,
-    /// and what the page before it took will never be answered. Returns those
-    /// ops' waiting senders, to be told so.
-    pub fn machine_ops_page_started(
-        &self,
-    ) -> Vec<tokio::sync::oneshot::Sender<(bool, serde_json::Value)>> {
-        let orphaned: Vec<u64> = {
-            let mut ops = self.machine_ops.lock().unwrap();
-            ops.listening = false;
-            let gone: Vec<u64> = ops
-                .tickets
-                .iter()
-                .filter(|(_, ticket)| ticket.delivered)
-                .map(|(id, _)| *id)
-                .collect();
-            for id in &gone {
-                ops.tickets.remove(id);
-            }
-            gone
-        };
-        let mut pending = self.pending.lock().unwrap();
-        orphaned
-            .iter()
-            .filter_map(|id| pending.remove(id))
-            .collect()
-    }
-
-    /// The page now loaded is listening: hand it the ops that waited for one.
-    pub fn machine_ops_listening(&self) -> Vec<serde_json::Value> {
-        let mut ops = self.machine_ops.lock().unwrap();
-        ops.listening = true;
-        ops.tickets
-            .values_mut()
-            .filter(|ticket| !ticket.delivered)
-            .map(|ticket| {
-                ticket.delivered = true;
-                ticket.payload.clone()
-            })
-            .collect()
-    }
-}
-
-/// The main page has its `agent:ui` listener up: machine ops that arrived
-/// while it was loading are handed to it now.
-#[tauri::command]
-pub fn context_ui_listening(app: tauri::AppHandle, state: tauri::State<'_, ContextBridge>) {
-    for payload in state.machine_ops_listening() {
-        let _ = app.emit("agent:ui", payload);
-    }
-}
-
-/// The main page started loading (lib.rs `on_page_load`).
-pub fn main_page_started(app: &tauri::AppHandle) {
-    for tx in app.state::<ContextBridge>().machine_ops_page_started() {
-        let _ = tx.send((false, serde_json::Value::String(MACHINE_OP_ORPHANED.into())));
-    }
-}
-
 impl Default for ContextBridge {
     fn default() -> Self {
         let mut bytes = [0u8; 16];
@@ -488,7 +343,6 @@ impl Default for ContextBridge {
             attempts: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             pending_spawns: Mutex::new(HashMap::new()),
-            machine_ops: Mutex::new(MachineOps::default()),
             spawn_unbound_until: Mutex::new(None),
             next_op: AtomicU64::new(1),
             claims: crate::mesh::load_claims(),
@@ -648,7 +502,7 @@ impl ContextBridge {
         self.mesh.prune_stale(now_ms)
     }
 
-    /// What Canopy's own non-terminal children export (the companion). Names
+    /// What ztide's own non-terminal children export (the companion). Names
     /// nobody on purpose — see `token`.
     pub fn env(&self) -> Option<(u16, String)> {
         self.port.get().map(|p| (*p, self.token.clone()))
@@ -833,7 +687,7 @@ impl ContextBridge {
 }
 
 /// Compare without leaking where the first difference was. The token travels
-/// over loopback to processes Canopy started, so this is defence in depth
+/// over loopback to processes ztide started, so this is defence in depth
 /// rather than a live hole — but a byte-by-byte `==` on a credential is worth
 /// no argument.
 pub(crate) fn constant_time_eq(a: &str, b: &str) -> bool {
@@ -937,7 +791,7 @@ async fn serve_stable(
         }
         if waited == 10 && failures == 0 {
             log::warn!(
-                "context bridge: another Canopy holds {}; serving TCP only until it lets go",
+                "context bridge: another ztide holds {}; serving TCP only until it lets go",
                 dir.join(crate::ctx_socket::SOCKET_NAME).display()
             );
         }
@@ -1311,7 +1165,7 @@ pub fn context_release_claim(app: tauri::AppHandle, owner_key: String) {
     });
 }
 
-/// A claim Canopy takes on an agent's behalf. The workspace saw the agent touch
+/// A claim ztide takes on an agent's behalf. The workspace saw the agent touch
 /// a hotspot file (a registry, a route table, a config — see
 /// src/awareness/hotspots.ts) that another live agent touched or claimed
 /// minutes ago, and writes to hotspots are single-threaded by claim. The
@@ -1410,7 +1264,6 @@ pub fn browser_result(state: tauri::State<'_, ContextBridge>, id: u64, ok: bool,
     if !ok {
         state.pending_spawns.lock().unwrap().remove(&id);
     }
-    state.machine_op_end(id);
     if let Some(tx) = state.pending.lock().unwrap().remove(&id) {
         let value = serde_json::from_str(&data).unwrap_or(serde_json::Value::String(data));
         let _ = tx.send((ok, value));
@@ -1452,7 +1305,7 @@ pub fn context_mesh_job_update(
         Some(other) => return Err(format!("unknown mesh update kind {other}")),
     };
     if instance != crate::pty::instance_token() {
-        return Err("the submitting terminal belongs to an earlier Canopy run".into());
+        return Err("the submitting terminal belongs to an earlier ztide run".into());
     }
     let job_id = job_id.trim();
     if job_id.is_empty() || job_id.len() > 64 {
@@ -1527,10 +1380,10 @@ pub fn context_agent_spawn_ready(
         .ok_or_else(|| "agent spawn is no longer pending".to_string())?;
     let mut agents = state.agents.lock().unwrap();
     let Some(child) = agents.values_mut().find(|agent| agent.pty_id == pty_id) else {
-        return Err("spawned terminal has no Canopy agent identity".into());
+        return Err("spawned terminal has no ztide agent identity".into());
     };
     if child.instance != pending.parent.instance {
-        return Err("spawned terminal belongs to another Canopy app run".into());
+        return Err("spawned terminal belongs to another ztide app run".into());
     }
     child.spawn_depth = pending.child_depth;
     child.parent_pty_id = Some(pending.parent.pty_id);
@@ -1549,7 +1402,7 @@ pub fn context_agent_spawn_ready(
 
 // ---- HTTP handlers --------------------------------------------------------
 
-/// Who is asking, or `None` if the credential is not one Canopy issued.
+/// Who is asking, or `None` if the credential is not one ztide issued.
 ///
 /// Every handler that acts *for* a caller — claims, messages — must use this
 /// rather than `authorized`, because the identity it returns is the only one
@@ -1720,7 +1573,7 @@ async fn editor(State(app): State<tauri::AppHandle>, headers: HeaderMap) -> (Sta
 /// the companion both say out loud. An unknown name is None, so the caller gets
 /// the "which project?" error rather than silently landing in another one.
 /// Why a request found no project, said in the terms the caller can act on:
-/// the name it gave was not one Canopy has, or it gave none and its directory
+/// the name it gave was not one ztide has, or it gave none and its directory
 /// is not in one either.
 fn scope_hint(project: Option<&str>, cwd: &str) -> String {
     match project {
@@ -1864,7 +1717,6 @@ fn terminal_for_name(
     let mut matches = sessions
         .into_iter()
         // A window onto a terminal on another machine is not an agent here.
-        .filter(|session| !manager.is_proxy(session.id))
         .filter(|session| session.name.lock().unwrap().eq_ignore_ascii_case(requested))
         .filter(|session| {
             caller_project.as_ref().is_none_or(|project_id| {
@@ -1877,7 +1729,7 @@ fn terminal_for_name(
     match matches.as_slice() {
         [id] => Ok(*id),
         [] => Err(format!(
-            "No running Canopy agent named \"{requested}\" in this project (see canopy_agents)"
+            "No running ztide agent named \"{requested}\" in this project (see canopy_agents)"
         )),
         _ => Err(format!(
             "More than one running agent is named \"{requested}\"; use ptyId from canopy_agents"
@@ -1988,7 +1840,7 @@ async fn research_op(
         return (
             StatusCode::BAD_REQUEST,
             format!(
-                "Research is scoped to a project, and this call named none Canopy has open{}. \
+                "Research is scoped to a project, and this call named none ztide has open{}. \
                  Pass `project` with the project's name to say which — or run from inside one \
                  of its directories. Do not write to the research store by hand: an entry made \
                  that way skips the status rules, the size limits and the history.",
@@ -2035,7 +1887,7 @@ async fn notes_op(
         return (
             StatusCode::BAD_REQUEST,
             format!(
-                "A note belongs to a project, and this call named none Canopy has open{}. \
+                "A note belongs to a project, and this call named none ztide has open{}. \
                  Pass `project` with the project's name to say which — or run from inside one \
                  of its directories.",
                 scope_hint(req.project.as_deref(), &req.cwd)
@@ -2555,7 +2407,7 @@ fn release_paths(
     ClaimReply::Ok(canopy_core::claims::partial_release_message(&r))
 }
 
-/// The claim Canopy takes for an agent that touched a hotspot another live
+/// The claim ztide takes for an agent that touched a hotspot another live
 /// agent is also on. The agent's own held paths are carried over (a new claim
 /// supersedes the holder's old ones), and the rules are `apply_claim`'s, so a
 /// path someone else holds is refused and recorded against them. Returns the
@@ -2795,7 +2647,7 @@ fn mesh_refusal(app: &tauri::AppHandle, who: &Caller, target: &str) -> String {
         );
     }
     if who.cwd().is_some_and(|path| unresolved(path)) {
-        return "No project here owns your own directory, so Canopy cannot tell whether the \
+        return "No project here owns your own directory, so ztide cannot tell whether the \
                 mesh applies to you."
             .into();
     }
@@ -2963,7 +2815,7 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Live CPU/memory for every Canopy terminal, with a per-process breakdown —
+/// Live CPU/memory for every ztide terminal, with a per-process breakdown —
 /// the same reading the status tray shows, served so an agent can see what a
 /// build or dev server is costing (and which child process is the hog) without
 /// a shell. Read straight from the monitor's latest tick.
@@ -3061,18 +2913,18 @@ fn sender_tag(app: &tauri::AppHandle, who: &Caller, request: Option<&str>) -> St
 fn companion_tag(request: Option<&str>) -> String {
     match request {
         Some(id) => format!(
-            "[canopy: message from the Canopy companion, request {id}. Answer it with \
+            "[canopy: message from the ztide companion, request {id}. Answer it with \
              canopy_companion_reply (requestId \"{id}\") once you have the answer, not \
              canopy_message_agent: the companion has no terminal. One reply closes it; it \
              expires in {} minutes.]",
             crate::companion_requests::REQUEST_TTL_MS / 60_000
         ),
-        None => "[canopy: message from the Canopy companion]".to_string(),
+        None => "[canopy: message from the ztide companion]".to_string(),
     }
 }
 
 /// Mint the reply address for a companion dispatch, or `None` when there is
-/// nobody to answer (an agent caller) or no way to (a CLI without Canopy's
+/// nobody to answer (an agent caller) or no way to (a CLI without ztide's
 /// MCP tools, which would read an instruction it cannot follow). The expiry
 /// is armed here so no route can mint without one.
 fn mint_companion_request(
@@ -3123,7 +2975,7 @@ fn companion_request_note(request: Option<&str>) -> String {
         "This is companion request {id}: the agent answers it with canopy_companion_reply, and \
          the answer arrives in this conversation as a reply from that agent — within {} \
          minutes, or you are told it went unanswered — so there is no need to poll \
-         canopy_server_output. If this turn came from Slack, Canopy holds the Slack reply until \
+         canopy_server_output. If this turn came from Slack, ztide holds the Slack reply until \
          then and posts the answer you give to the agent's reply instead.",
         crate::companion_requests::REQUEST_TTL_MS / 60_000
     )
@@ -3193,7 +3045,7 @@ fn companion_reply_refusal(
             StatusCode::NOT_FOUND,
             format!(
                 "No open companion request {id}: check the id against the \"[canopy: message \
-                 from the Canopy companion, request …]\" tag. Requests last {minutes} minutes \
+                 from the ztide companion, request …]\" tag. Requests last {minutes} minutes \
                  and do not survive an app restart; if it is gone, tell the user in your own \
                  session instead."
             ),
@@ -3231,7 +3083,7 @@ fn severed_refusal(severed: &crate::mesh::Severed) -> (StatusCode, String) {
     (
         StatusCode::NOT_FOUND,
         format!(
-            "No route to Canopy terminal {to} from your terminal {from}: the user disconnected \
+            "No route to ztide terminal {to} from your terminal {from}: the user disconnected \
              this pair in the agent control panel. It can be reconnected there; until then, \
              reach the user with canopy_notify (see canopy_agents).",
             to = severed.to_pty_id,
@@ -3523,7 +3375,7 @@ struct Action {
     /// CANOPY_PTY — the tool takes no id, so it can name no other terminal.
     #[serde(rename = "ptyId")]
     pty_id: Option<u32>,
-    /// message_agent: the stable Canopy-assigned display name, resolved back
+    /// message_agent: the stable ztide-assigned display name, resolved back
     /// to a PTY inside the caller's project. It labels the credential; it does
     /// not replace it.
     name: Option<String>,
@@ -3564,7 +3416,7 @@ struct Action {
     provider: Option<String>,
     direction: Option<String>,
     /// spawn_agent: run the child as a one-shot task — it reports through
-    /// canopy_job_done and Canopy closes its pane when the job is done.
+    /// canopy_job_done and ztide closes its pane when the job is done.
     #[serde(rename = "autoClose")]
     auto_close: Option<bool>,
     /// job_done / close_session: the launching app instance (env
@@ -3710,7 +3562,7 @@ async fn action(
                 .filter(|p| !p.is_empty())
             {
                 Some(p) => format!("Opened a preview of {url} in {p}."),
-                None => format!("Opened a preview of {url} in Canopy."),
+                None => format!("Opened a preview of {url} in ztide."),
             }
         }
         "stop_server" => {
@@ -3721,14 +3573,14 @@ async fn action(
                 return (StatusCode::FORBIDDEN, e);
             }
             // A pure backend kill — no UI state to thread, and the pty:exit it
-            // triggers updates the tab on its own. Scoped to real Canopy ptys:
+            // triggers updates the tab on its own. Scoped to real ztide ptys:
             // an id that isn't one is refused, not silently ignored.
             match app.state::<crate::pty::PtyManager>().kill(id) {
                 Ok(()) => format!("Stopped terminal {id}."),
                 Err(_) => {
                     return (
                         StatusCode::NOT_FOUND,
-                        format!("No running Canopy terminal with id {id} (see canopy_project)"),
+                        format!("No running ztide terminal with id {id} (see canopy_project)"),
                     )
                 }
             }
@@ -3740,7 +3592,7 @@ async fn action(
             if app.state::<crate::pty::PtyManager>().get(id).is_none() {
                 return (
                     StatusCode::NOT_FOUND,
-                    format!("No running Canopy terminal with id {id} (see canopy_project)"),
+                    format!("No running ztide terminal with id {id} (see canopy_project)"),
                 );
             }
             if let Err(e) = may_act_on_terminal(&who, id, terminal_role(&app, id), "restart") {
@@ -3802,8 +3654,8 @@ async fn action(
                 );
             }
             match status {
-                "done" => "Acknowledged — the user has been told. If this terminal is a Canopy micro-task it now closes: say goodbye in one sentence and start nothing new.".to_string(),
-                _ => "Noted — Canopy told the user what you need. This session stays open; wait for their reply here.".to_string(),
+                "done" => "Acknowledged — the user has been told. If this terminal is a ztide micro-task it now closes: say goodbye in one sentence and start nothing new.".to_string(),
+                _ => "Noted — ztide told the user what you need. This session stays open; wait for their reply here.".to_string(),
             }
         }
         "task_named" => {
@@ -3824,7 +3676,7 @@ async fn action(
             let Some(identity) = who.agent() else {
                 return (
                     StatusCode::FORBIDDEN,
-                    "Only a Canopy agent terminal can publish live working status.".into(),
+                    "Only a ztide agent terminal can publish live working status.".into(),
                 );
             };
             if let Some(description) = act.description.as_deref() {
@@ -3864,7 +3716,7 @@ async fn action(
         "close_session" => {
             // The id is the sidecar's own CANOPY_PTY, never an argument — an
             // agent has no way to name someone else's terminal here. It still
-            // has to be a live Canopy pty of *this* app run: an id from a
+            // has to be a live ztide pty of *this* app run: an id from a
             // previous launch names a different terminal now.
             let Some(id) = act.pty_id else {
                 return (StatusCode::BAD_REQUEST, "close_session needs ptyId".into());
@@ -3876,7 +3728,7 @@ async fn action(
             if stale || app.state::<crate::pty::PtyManager>().get(id).is_none() {
                 return (
                     StatusCode::NOT_FOUND,
-                    format!("Terminal {id} isn't a live Canopy terminal in this window — nothing to close"),
+                    format!("Terminal {id} isn't a live ztide terminal in this window — nothing to close"),
                 );
             }
             // Keyed by terminal like restart_server: route is empty, App
@@ -3891,7 +3743,7 @@ async fn action(
                     "cwd": act.cwd,
                 }),
             );
-            "Closing this terminal — Canopy waits for your turn to end first. Say goodbye in one sentence, start nothing new, and call no more tools.".to_string()
+            "Closing this terminal — ztide waits for your turn to end first. Say goodbye in one sentence, start nothing new, and call no more tools.".to_string()
         }
         "open_file" | "show_diff" => {
             let Some(path) = act.path.as_deref() else {
@@ -3934,9 +3786,9 @@ async fn action(
                 }),
             );
             match (act.kind.as_str(), act.line) {
-                ("show_diff", _) => format!("Showing {path} as a diff against git HEAD in Canopy."),
-                (_, Some(l)) => format!("Opened {path} at line {l} in Canopy."),
-                _ => format!("Opened {path} in Canopy."),
+                ("show_diff", _) => format!("Showing {path} as a diff against git HEAD in ztide."),
+                (_, Some(l)) => format!("Opened {path} at line {l} in ztide."),
+                _ => format!("Opened {path} in ztide."),
             }
         }
         "notify" => {
@@ -3948,7 +3800,7 @@ async fn action(
                 serde_json::json!({
                     "kind": "notify",
                     "route": act.cwd.clone().unwrap_or_default(),
-                    // Absent for an agent running outside a Canopy terminal;
+                    // Absent for an agent running outside a ztide terminal;
                     // the frontend then falls back to routing by cwd.
                     "ptyId": act.pty_id,
                     "text": text,
@@ -3968,7 +3820,7 @@ async fn action(
             let Some(parent) = who.agent().cloned() else {
                 return (
                     StatusCode::FORBIDDEN,
-                    "Only a Canopy agent terminal can spawn a child agent; the companion uses canopy_start_session."
+                    "Only a ztide agent terminal can spawn a child agent; the companion uses canopy_start_session."
                         .into(),
                 );
             };
@@ -4070,7 +3922,7 @@ async fn action(
                     let Some(child_id) = data.get("ptyId").and_then(|value| value.as_u64()) else {
                         return (
                             StatusCode::INTERNAL_SERVER_ERROR,
-                            "Canopy started a child but did not report its terminal id".into(),
+                            "ztide started a child but did not report its terminal id".into(),
                         );
                     };
                     let child_id = child_id as u32;
@@ -4135,14 +3987,14 @@ async fn action(
                 // Nobody answered: the guard abandons the spawn on the way out.
                 Ok(Err(_)) => (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    "Canopy dropped this agent spawn request".into(),
+                    "ztide dropped this agent spawn request".into(),
                 ),
                 Err(_) => {
                     // The child may still appear: the guard keeps new terminals
                     // from being sealed as roots for a while.
                     (
                         StatusCode::GATEWAY_TIMEOUT,
-                        "Canopy did not report the child launch in time; check canopy_agents before retrying"
+                        "ztide did not report the child launch in time; check canopy_agents before retrying"
                             .into(),
                     )
                 }
@@ -4264,13 +4116,13 @@ async fn action(
                                 }
                                 Ok(Err(_)) => (
                                     StatusCode::INTERNAL_SERVER_ERROR,
-                                    "Canopy dropped the approved PR start".into(),
+                                    "ztide dropped the approved PR start".into(),
                                 ),
                                 Err(_) => {
                                     snaps.pending.lock().unwrap().remove(&start_id);
                                     (
                                         StatusCode::GATEWAY_TIMEOUT,
-                                        format!("Canopy didn't start an agent for {pr} in time"),
+                                        format!("ztide didn't start an agent for {pr} in time"),
                                     )
                                 }
                             };
@@ -4282,7 +4134,7 @@ async fn action(
                         else {
                             return (
                                 StatusCode::INTERNAL_SERVER_ERROR,
-                                "Canopy resolved the PR without a target terminal".into(),
+                                "ztide resolved the PR without a target terminal".into(),
                             );
                         };
                         let manager = app.state::<crate::pty::PtyManager>();
@@ -4365,7 +4217,7 @@ async fn action(
                     Ok(Ok((false, data))) => (StatusCode::BAD_REQUEST, body_text(data)),
                     Ok(Err(_)) => (
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        "Canopy dropped this request".into(),
+                        "ztide dropped this request".into(),
                     ),
                     Err(_) => {
                         app.state::<ContextBridge>()
@@ -4376,7 +4228,7 @@ async fn action(
                         (
                             StatusCode::GATEWAY_TIMEOUT,
                             format!(
-                                "Canopy didn't report back on {pr} in time. Whether it was \
+                                "ztide didn't report back on {pr} in time. Whether it was \
                                  delivered is unknown — check canopy_agents for a session working \
                                  on it before sending it again."
                             ),
@@ -4400,7 +4252,7 @@ async fn action(
             let Some(target) = manager.get(id) else {
                 return (
                     StatusCode::NOT_FOUND,
-                    format!("No running Canopy terminal with id {id} (see canopy_agents)"),
+                    format!("No running ztide terminal with id {id} (see canopy_agents)"),
                 );
             };
             let target_cwd = target.cwd.clone();
@@ -4511,7 +4363,7 @@ async fn action(
             let Some(target) = manager.get(id) else {
                 return (
                     StatusCode::NOT_FOUND,
-                    format!("No running Canopy terminal with id {id} (see canopy_agents)"),
+                    format!("No running ztide terminal with id {id} (see canopy_agents)"),
                 );
             };
             let target_cwd = target.cwd.clone();
@@ -4766,15 +4618,6 @@ async fn device(
         Ok(value) => (StatusCode::OK, value.to_string()),
         Err(e) => (StatusCode::BAD_REQUEST, e),
     }
-}
-
-/// A device op for an agent in a cloud workspace: its Canopy service relays
-/// the op to the IDE that has the workspace open, and the IDE runs it here,
-/// on the computer the devices are attached to (remoteExecution/deviceRelay.ts).
-#[tauri::command]
-pub async fn context_device_op(op: serde_json::Value) -> Result<serde_json::Value, String> {
-    let op: DeviceOp = serde_json::from_value(op).map_err(|e| format!("invalid device op: {e}"))?;
-    run_device_op(op).await
 }
 
 /// One `canopy_device_*` op against this computer's Android tooling.
@@ -5033,7 +4876,7 @@ async fn browser(
             (
                 StatusCode::GATEWAY_TIMEOUT,
                 "The preview didn't answer in time. The page may still be loading, or the \
-                 Canopy window may be busy — try again, or call canopy_project to check the \
+                 ztide window may be busy — try again, or call canopy_project to check the \
                  server is running."
                     .into(),
             )
@@ -5083,12 +4926,6 @@ struct UiOp {
     /// given; every one of them answers for the whole workspace otherwise,
     /// which is the point of the companion having them at all.
     project: Option<String>,
-    /// machine: which machine-channel op (list, run, sync, copy, workflow) and
-    /// its arguments, relayed to the window as they are.
-    #[serde(rename = "machineOp")]
-    machine_op: Option<String>,
-    #[serde(rename = "machineArgs")]
-    machine_args: Option<serde_json::Value>,
     /// confirm: what the agent proposes to do, and the specifics the user needs
     /// in order to judge it.
     action: Option<String>,
@@ -5122,89 +4959,7 @@ struct UiOp {
     enable: Option<bool>,
     #[serde(rename = "deleteBranch")]
     delete_branch: Option<bool>,
-    /// mesh_submit: who on the team the job goes to ("me" for this account's
-    /// other machine), and optionally which of their devices. Absent means a
-    /// workspace in this window, named by `project`.
-    member: Option<String>,
-    device: Option<String>,
-    /// mesh_message_cloud: the target agent's terminal in the cloud workspace.
-    #[serde(rename = "targetPtyId")]
-    target_pty_id: Option<u32>,
-    #[serde(rename = "replyTo")]
-    reply_to: Option<String>,
-    /// mesh_message_cloud / mesh_submit: the send's id. A retry that reuses it
-    /// is answered by the first attempt instead of being delivered again.
-    #[serde(rename = "requestId")]
-    request_id: Option<String>,
-    /// mesh_submit: repositories the job is about, as the agent named them
-    /// (`owner/name` or a clone URL); the first is where it should run. The
-    /// frontend parses them; the bridge only bounds how much it forwards.
-    #[serde(default)]
-    repos: Vec<String>,
 }
-
-/// The most repositories one mesh job may name, and how long each name may be.
-const MAX_MESH_JOB_REPOS: usize = 5;
-const MAX_MESH_JOB_REPO_LEN: usize = 300;
-
-/// The repository a mesh job's submitter is working in, read from the
-/// submitting terminal's own directory (the credential's, never the body's):
-/// origin's URL, the folder inside the repo, and the branch. The frontend
-/// reduces the URL to host + `owner/name` before anything leaves the machine,
-/// so no local path is ever sent. None when the directory is not a checkout
-/// with an origin.
-fn sender_repo(cwd: &str) -> Option<serde_json::Value> {
-    let git = |args: &[&str]| -> Option<String> {
-        let mut command = std::process::Command::new("git");
-        command.arg("-C").arg(cwd).args(args);
-        let out = crate::process_capture::output(
-            &mut command,
-            crate::process_capture::DEFAULT_STREAM_MAX,
-        )
-        .ok()?;
-        out.status
-            .success()
-            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
-    };
-    let origin = git(&["remote", "get-url", "origin"]).filter(|o| !o.is_empty())?;
-    let path = git(&["rev-parse", "--show-prefix"]).unwrap_or_default();
-    // Detached HEAD has no branch to name; an unborn one still does.
-    let branch = git(&["symbolic-ref", "--short", "-q", "HEAD"]).unwrap_or_default();
-    Some(serde_json::json!({
-        "origin": origin,
-        "path": path.trim_end_matches('/'),
-        "branch": branch,
-    }))
-}
-
-/// The mesh sends below reach the network through every team session, each a
-/// directory lookup and an encrypted relay POST of up to 20s. Their deadlines
-/// outlast that so a send is not reported as failed and then delivered.
-const MESH_MESSAGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
-const MESH_SUBMIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(150);
-
-/// A caller-supplied send id, or a fresh one. Ids are opaque tokens the
-/// frontend uses as the message/job id, so only a short safe alphabet passes.
-fn mesh_request_id(supplied: Option<&str>) -> Result<String, String> {
-    match supplied.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(id) if id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') => {
-            Ok(id.to_string())
-        }
-        Some(_) => Err("requestId must be the id a timed-out send returned".into()),
-        None => {
-            let mut bytes = [0u8; 16];
-            getrandom::getrandom(&mut bytes).map_err(|e| e.to_string())?;
-            Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-        }
-    }
-}
-
-/// The longest job brief the mesh carries. A team envelope holds 32 KB of
-/// payload, and the brief shares it with the job's routing fields.
-const MAX_MESH_JOB_BRIEF: usize = 16 * 1024;
-/// A Teams chat message's text limit in bytes (teamMessaging's 16000), less
-/// room for the line naming the agent that sent it.
-const MAX_TEAM_MESSAGE: usize = 15_500;
 
 const UI_OP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 /// PR reads shell out to GitHub and failing logs may require several downloads.
@@ -5219,125 +4974,15 @@ const MAX_ASK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600)
 /// cover both, short enough that a window that never answers is not forever.
 const MESSAGE_PR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// A machine-channel op can be a workflow of several long runs.
-const MACHINE_OP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3 * 60 * 60 + 60);
-
 async fn ui_op(
     State(app): State<tauri::AppHandle>,
     headers: HeaderMap,
     Json(op): Json<UiOp>,
 ) -> (StatusCode, String) {
-    let Some(who) = caller(&app, &headers) else {
+    if caller(&app, &headers).is_none() {
         return (StatusCode::UNAUTHORIZED, "bad token".into());
-    };
-    // The terminal a mesh job reports back to. Taken from the credential, never
-    // the body: every later step of the job is typed into this terminal.
-    let mut submitter: Option<u32> = None;
-    let mut from_name: Option<String> = None;
-    let mut request_id: Option<String> = None;
-    let mut submitter_repo: Option<serde_json::Value> = None;
+    }
     let deadline = match op.op.as_str() {
-        "mesh_targets" | "team_people" => UI_OP_TIMEOUT,
-        // Posts into the user's encrypted Teams chat, as the user. Only an
-        // agent terminal may, so the message can say which agent wrote it.
-        "team_send" => {
-            let Some(agent) = who.agent() else {
-                return (
-                    StatusCode::FORBIDDEN,
-                    "Only a Canopy agent terminal can post in Teams chat.".into(),
-                );
-            };
-            let text = op.prompt.as_deref().unwrap_or_default();
-            if text.trim().is_empty() {
-                return (StatusCode::BAD_REQUEST, "team_send needs text".into());
-            }
-            if text.len() > MAX_TEAM_MESSAGE {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    format!(
-                        "a Teams message is capped at {} KB — share the detail as a file or split it",
-                        MAX_TEAM_MESSAGE / 1000
-                    ),
-                );
-            }
-            if op.member.as_deref().map_or(true, |m| m.trim().is_empty())
-                && op.reply_to.as_deref().map_or(true, |r| r.trim().is_empty())
-            {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    "team_send needs `to` (a teammate, or \"channel\") or `replyTo`".into(),
-                );
-            }
-            // The agent named in the message's footer is this terminal's.
-            submitter = Some(agent.pty_id);
-            std::time::Duration::from_secs(30)
-        }
-        "mesh_message_cloud" => {
-            let Some(agent) = who.agent() else {
-                return (
-                    StatusCode::FORBIDDEN,
-                    "Only a Canopy agent terminal can message a cloud workspace's agents.".into(),
-                );
-            };
-            if op.prompt.as_deref().map_or(true, |t| t.trim().is_empty()) {
-                return (StatusCode::BAD_REQUEST, "a mesh message needs text".into());
-            }
-            // The agent's reply is typed into this terminal.
-            submitter = Some(agent.pty_id);
-            from_name = agent_meta(&app, agent.pty_id).0;
-            request_id = match mesh_request_id(op.request_id.as_deref()) {
-                Ok(id) => Some(id),
-                Err(e) => return (StatusCode::BAD_REQUEST, e),
-            };
-            MESH_MESSAGE_TIMEOUT
-        }
-        "mesh_submit" => {
-            let Some(agent) = who.agent() else {
-                return (
-                    StatusCode::FORBIDDEN,
-                    "Only a Canopy agent terminal can submit a mesh job — its updates are delivered back to that terminal."
-                        .into(),
-                );
-            };
-            let brief = op.prompt.as_deref().map(str::trim).unwrap_or_default();
-            if brief.is_empty() {
-                return (StatusCode::BAD_REQUEST, "mesh_submit needs a brief".into());
-            }
-            if brief.len() > MAX_MESH_JOB_BRIEF {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    format!(
-                        "a job brief is capped at {} KB — put the detail in a file the receiver can reach, or split the job",
-                        MAX_MESH_JOB_BRIEF / 1024
-                    ),
-                );
-            }
-            if op.repos.len() > MAX_MESH_JOB_REPOS
-                || op.repos.iter().any(|r| r.len() > MAX_MESH_JOB_REPO_LEN)
-            {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    format!(
-                        "a job names at most {MAX_MESH_JOB_REPOS} repositories, each as owner/name or its clone URL"
-                    ),
-                );
-            }
-            submitter = Some(agent.pty_id);
-            request_id = match mesh_request_id(op.request_id.as_deref()) {
-                Ok(id) => Some(id),
-                Err(e) => return (StatusCode::BAD_REQUEST, e),
-            };
-            // The project the job belongs to travels with it, so the receiver
-            // can run it in its own checkout of the same repository.
-            let cwd = agent.cwd.clone();
-            submitter_repo = tokio::task::spawn_blocking(move || sender_repo(&cwd))
-                .await
-                .ok()
-                .flatten();
-            // Starting a local job waits on a launch (bounded at 60s by the
-            // frontend); a remote one on the encrypted send.
-            MESH_SUBMIT_TIMEOUT
-        }
         "diagnostics" | "tickets" => UI_OP_TIMEOUT,
         // Shells out to GitHub once per repo, and for a caller that is in no
         // project that is every repo in the workspace.
@@ -5434,30 +5079,6 @@ async fn ui_op(
                 .unwrap_or(std::time::Duration::from_secs(120))
                 .min(MAX_ASK_TIMEOUT)
         }
-        // Run, sync or copy between the user's machines, or a whole workflow
-        // of those. The window always answers (a result or a reason), so this
-        // only has to outlast the longest workflow; the caller holds its own,
-        // tighter, per-op timeout.
-        "machine" => {
-            match op.machine_op.as_deref() {
-                Some("list" | "run" | "sync" | "copy" | "workflow") => {}
-                other => {
-                    return (
-                        StatusCode::BAD_REQUEST,
-                        format!("unknown machine op: {}", other.unwrap_or("(none)")),
-                    )
-                }
-            }
-            // The repository worked on is the caller's own: a caller with no
-            // working directory (not a session) has none.
-            if who.cwd().is_none() {
-                return (
-                    StatusCode::FORBIDDEN,
-                    "Only a Canopy agent session can use the machine tools.".into(),
-                );
-            }
-            MACHINE_OP_TIMEOUT
-        }
         other => return (StatusCode::BAD_REQUEST, format!("unknown ui op: {other}")),
     };
 
@@ -5466,14 +5087,12 @@ async fn ui_op(
     let (tx, rx) = tokio::sync::oneshot::channel();
     bridge.pending.lock().unwrap().insert(id, tx);
 
-    let mut payload = serde_json::json!({
+    let payload = serde_json::json!({
         "id": id,
         "op": op.op,
         "route": op.cwd.clone().unwrap_or_default(),
-        "ptyId": submitter.or(op.pty_id),
+        "ptyId": op.pty_id,
         "instance": crate::pty::instance_token(),
-        "member": op.member,
-        "device": op.device,
         "path": op.path,
         "line": op.line,
         "column": op.column,
@@ -5506,50 +5125,15 @@ async fn ui_op(
         "enable": op.enable,
         "deleteBranch": op.delete_branch,
     });
-    // Set apart from the literal above, which is at serde_json's macro limit.
-    if op.op == "machine" {
-        payload["machineOp"] = serde_json::json!(op.machine_op);
-        payload["machineArgs"] = op.machine_args.clone().unwrap_or(serde_json::Value::Null);
-    }
-    payload["targetPtyId"] = serde_json::json!(op.target_pty_id);
-    payload["replyTo"] = serde_json::json!(op.reply_to);
-    payload["requestId"] = serde_json::json!(request_id);
-    if op.op == "mesh_submit" {
-        payload["repos"] = serde_json::json!(op.repos);
-        payload["senderRepo"] = submitter_repo.unwrap_or(serde_json::Value::Null);
-    }
-    if let Some(name) = from_name {
-        payload["fromName"] = name.into();
-    }
-    if op.op == "machine" {
-        if let Some(payload) = bridge.machine_op_begin(id, payload) {
-            let _ = app.emit("agent:ui", payload);
-        } else {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(MACHINE_OP_HELD_LIMIT).await;
-                if let Some(tx) = app.state::<ContextBridge>().machine_op_lapse(id) {
-                    let _ = tx.send((
-                        false,
-                        serde_json::Value::String(MACHINE_OP_NOT_TAKEN.into()),
-                    ));
-                }
-            });
-        }
-    } else {
-        let _ = app.emit("agent:ui", payload);
-    }
+    let _ = app.emit("agent:ui", payload);
 
     let answer = tokio::time::timeout(deadline, rx).await;
-    if op.op == "machine" {
-        app.state::<ContextBridge>().machine_op_end(id);
-    }
     match answer {
         Ok(Ok((true, data))) => (StatusCode::OK, body_text(data)),
         Ok(Ok((false, data))) => (StatusCode::BAD_REQUEST, body_text(data)),
         Ok(Err(_)) => (
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Canopy dropped this request".into(),
+            "ztide dropped this request".into(),
         ),
         Err(_) => {
             app.state::<ContextBridge>()
@@ -5557,23 +5141,12 @@ async fn ui_op(
                 .lock()
                 .unwrap()
                 .remove(&id);
-            if let Some(request) = &request_id {
-                return (
-                    StatusCode::GATEWAY_TIMEOUT,
-                    format!(
-                        "The send did not confirm within {}s, so its outcome is unknown: it may still be delivered, and a reply or job update would arrive in this terminal tagged with id {request}. Do not send it again as new. To retry, pass requestId \"{request}\" — the same id is never delivered twice.",
-                        deadline.as_secs()
-                    ),
-                );
-            }
-            let why = if op.op == "machine" {
-                "The Canopy window did not answer in time, so the outcome is unknown: look at the machine before trying again."
-            } else if op.op == "pr_action" {
+            let why = if op.op == "pr_action" {
                 "The GitHub action did not finish in time. Its outcome is unknown — inspect the pull request before deciding whether to try anything again."
             } else if op.op == "ask" || op.op == "vault" || op.op == "confirm" {
                 "The user didn't answer in time — carry on without them, or ask again."
             } else {
-                "Canopy didn't answer in time. The window may be busy, or the language server \
+                "ztide didn't answer in time. The window may be busy, or the language server \
                  may still be warming up — try again."
             };
             (StatusCode::GATEWAY_TIMEOUT, why.into())
@@ -5877,7 +5450,7 @@ fn resolve_command(
         }
     }
     Err(format!(
-        "{dir} isn't a component of any open Canopy project (call canopy_project for the list)"
+        "{dir} isn't a component of any open ztide project (call canopy_project for the list)"
     ))
 }
 
@@ -5960,7 +5533,7 @@ async fn files(
         return (
             StatusCode::FORBIDDEN,
             format!(
-                "{} is not inside any component of an open Canopy project",
+                "{} is not inside any component of an open ztide project",
                 params.dir
             ),
         );
@@ -6001,7 +5574,7 @@ fn within_a_workspace(app: &tauri::AppHandle, path: &str) -> bool {
 ///
 /// Read from the same `agent_hint` the frontend renders agent cards from, so
 /// the tools' idea of "that is an agent" is the user's idea of it. Every PTY
-/// Canopy opens holds a bridge credential — that is about identity, not about
+/// ztide opens holds a bridge credential — that is about identity, not about
 /// what is running — so the registry cannot answer this and must not be asked.
 ///
 /// `Unknown` is a third answer and not a synonym for either of the others. The
@@ -6044,7 +5617,7 @@ fn may_message_terminal(pty_id: u32, role: TerminalRole) -> Result<(), String> {
              it would execute what you sent. canopy_agents lists the sessions you can message."
         )),
         TerminalRole::Unknown => Err(format!(
-            "Canopy can't yet tell what terminal {pty_id} is running, so it won't type into it. \
+            "ztide can't yet tell what terminal {pty_id} is running, so it won't type into it. \
              If it has only just started, call canopy_agents again in a moment."
         )),
     }
@@ -6170,134 +5743,6 @@ fn strip_ansi(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A machine op as `ui_op` parks it: a waiting sender and a ticket.
-    fn park(
-        bridge: &ContextBridge,
-        id: u64,
-    ) -> (
-        Option<serde_json::Value>,
-        tokio::sync::oneshot::Receiver<(bool, serde_json::Value)>,
-    ) {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        bridge.pending.lock().unwrap().insert(id, tx);
-        (
-            bridge.machine_op_begin(id, serde_json::json!({ "id": id, "op": "machine" })),
-            rx,
-        )
-    }
-
-    #[test]
-    fn a_machine_op_waits_for_a_page_that_listens_and_is_handed_to_it_once() {
-        let bridge = ContextBridge::default();
-        bridge.machine_ops_page_started();
-        // The page is loading: nobody would hear it, so it is not emitted.
-        let (now, _rx) = park(&bridge, 1);
-        assert!(now.is_none());
-        let handed = bridge.machine_ops_listening();
-        assert_eq!(handed.len(), 1);
-        assert_eq!(handed[0]["id"], 1);
-        // Not again: it was handed out.
-        assert!(bridge.machine_ops_listening().is_empty());
-        // A page that is listening gets the next one at once.
-        let (now, _rx2) = park(&bridge, 2);
-        assert_eq!(now.unwrap()["id"], 2);
-    }
-
-    #[test]
-    fn an_op_no_page_takes_in_time_is_answered_and_never_handed_out_later() {
-        let bridge = ContextBridge::default();
-        bridge.machine_ops_page_started();
-        let (_, mut held) = park(&bridge, 1);
-        let tx = bridge.machine_op_lapse(1).expect("it was still held");
-        let _ = tx.send((
-            false,
-            serde_json::Value::String(MACHINE_OP_NOT_TAKEN.into()),
-        ));
-        let (ok, why) = held.try_recv().unwrap();
-        assert!(!ok);
-        assert!(why.as_str().unwrap().contains("nothing was started"));
-        // A page that turns up later is not handed a command nobody waits on.
-        assert!(bridge.machine_ops_listening().is_empty());
-        // One a page took is left to that page.
-        let (_, _taken) = park(&bridge, 2);
-        assert!(bridge.machine_op_lapse(2).is_none());
-    }
-
-    #[test]
-    fn a_reload_answers_what_the_old_page_took_and_keeps_what_it_never_saw() {
-        let bridge = ContextBridge::default();
-        bridge.machine_ops_page_started();
-        bridge.machine_ops_listening();
-        let (_, mut taken) = park(&bridge, 1);
-        let (_, mut answered) = park(&bridge, 2);
-        // One the page answered is forgotten (browser_result).
-        bridge.pending.lock().unwrap().remove(&2);
-        bridge.machine_op_end(2);
-        // The renderer is replaced.
-        let orphaned = bridge.machine_ops_page_started();
-        assert_eq!(orphaned.len(), 1);
-        for tx in orphaned {
-            let _ = tx.send((false, serde_json::Value::String(MACHINE_OP_ORPHANED.into())));
-        }
-        let (ok, why) = taken.try_recv().unwrap();
-        assert!(!ok);
-        assert!(why.as_str().unwrap().contains("outcome is unknown"));
-        assert!(answered.try_recv().is_err());
-        // One that arrives while the new page loads waits for it, and is the
-        // only thing handed to it.
-        let (now, mut waiting) = park(&bridge, 3);
-        assert!(now.is_none());
-        let handed = bridge.machine_ops_listening();
-        assert_eq!(handed.len(), 1);
-        assert_eq!(handed[0]["id"], 3);
-        assert!(waiting.try_recv().is_err(), "still waiting on its answer");
-    }
-
-    #[test]
-    fn mesh_request_ids_are_minted_or_safely_reused() {
-        let fresh = mesh_request_id(None).unwrap();
-        assert_eq!(fresh.len(), 32);
-        assert_ne!(fresh, mesh_request_id(Some("  ")).unwrap());
-        assert_eq!(mesh_request_id(Some(" 3f2a-91 ")).unwrap(), "3f2a-91");
-        for bad in ["a b", "../x", "id\"x", &"a".repeat(65)] {
-            assert!(mesh_request_id(Some(bad)).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn sender_repo_reads_origin_folder_and_branch_from_the_checkout() {
-        let dir = std::env::temp_dir().join(format!("canopy-sender-repo-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let root = dir.as_path();
-        let git = |args: &[&str]| {
-            let ok = std::process::Command::new("git")
-                .arg("-C")
-                .arg(root)
-                .args(args)
-                .output()
-                .unwrap()
-                .status
-                .success();
-            assert!(ok, "git {args:?}");
-        };
-        git(&["init", "-q", "-b", "feat/x"]);
-        assert!(
-            sender_repo(&root.to_string_lossy()).is_none(),
-            "no origin, no scope"
-        );
-        git(&["remote", "add", "origin", "git@github.com:Acme/api.git"]);
-        let sub = root.join("services/billing");
-        std::fs::create_dir_all(&sub).unwrap();
-        let found = sender_repo(&sub.to_string_lossy()).unwrap();
-        assert_eq!(found["origin"], "git@github.com:Acme/api.git");
-        assert_eq!(found["path"], "services/billing");
-        // An unborn branch still names itself.
-        assert_eq!(found["branch"], "feat/x");
-        assert_eq!(sender_repo(&root.to_string_lossy()).unwrap()["path"], "");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     fn task_detail(status: &str, metadata: serde_json::Value) -> crate::tasks::TaskEnvelopeDetail {
         crate::tasks::TaskEnvelopeDetail {
@@ -6579,7 +6024,7 @@ mod tests {
         id: &str,
     ) -> (ClaimReply, bool) {
         let paths: Vec<String> = paths.iter().map(|p| p.to_string()).collect();
-        hotspot_claim(claims, w, &paths, Some("Canopy: hotspot".into()), now, id)
+        hotspot_claim(claims, w, &paths, Some("ztide: hotspot".into()), now, id)
     }
 
     #[test]
@@ -6596,7 +6041,7 @@ mod tests {
             live[0].paths,
             vec!["/w/src/a.ts".to_string(), "/w/src/routes.ts".into()]
         );
-        // The agent's own note wins over Canopy's.
+        // The agent's own note wins over ztide's.
         assert_eq!(live[0].note.as_deref(), Some("alice's work"));
     }
 
@@ -6628,7 +6073,7 @@ mod tests {
         let (reply, _) = hotspot(&mut claims, &alice, &["/w/package.json"], 200, "c1");
         ok(reply);
         assert_eq!(held(&claims)[0].owner, "alice");
-        assert_eq!(held(&claims)[0].note.as_deref(), Some("Canopy: hotspot"));
+        assert_eq!(held(&claims)[0].note.as_deref(), Some("ztide: hotspot"));
     }
 
     #[test]
@@ -7328,7 +6773,7 @@ mod tests {
         // of the tool.
         assert!(may_act_on_terminal(&me, 99, NotAgent, "stop").is_ok());
         // The user's own control surface can stop a runaway agent; the rule is
-        // about one agent reaching for another, not about Canopy itself.
+        // about one agent reaching for another, not about ztide itself.
         assert!(may_act_on_terminal(&Caller::Root, 2, Agent, "stop").is_ok());
     }
 
@@ -7351,7 +6796,7 @@ mod tests {
     fn a_companion_dispatch_tag_names_its_request_and_the_reply_tool() {
         let id = "cr_0123456789abcdef0123456789abcdef";
         let tag = companion_tag(Some(id));
-        assert!(tag.starts_with("[canopy: message from the Canopy companion, request cr_0123"));
+        assert!(tag.starts_with("[canopy: message from the ztide companion, request cr_0123"));
         assert!(tag.contains(&format!("requestId \"{id}\"")), "got: {tag}");
         assert!(tag.contains("canopy_companion_reply"), "got: {tag}");
         assert!(tag.contains("not canopy_message_agent"), "got: {tag}");
@@ -7359,7 +6804,7 @@ mod tests {
         // No request: the old tag, unchanged.
         assert_eq!(
             companion_tag(None),
-            "[canopy: message from the Canopy companion]"
+            "[canopy: message from the ztide companion]"
         );
         // The note the companion gets back names the same id.
         assert!(companion_request_note(Some(id)).contains(id));

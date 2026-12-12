@@ -4,7 +4,7 @@
 // The split of responsibilities:
 //
 //   * The registry (projects.ts `autoUpdate`) says, per CLI, whether it updates
-//     itself ("native": claude, grok, agy) or Canopy should ("canopy"), with a
+//     itself ("native": claude, grok, agy) or ztide should ("canopy"), with a
 //     dated stamp of the evidence.
 //   * The version probe (`cli_versions`) says how each CLI was installed and
 //     therefore which command updates *that* copy (brew / npm / pnpm / pipx /
@@ -219,7 +219,7 @@ export const defaultAutoUpdateDeps: AutoUpdateDeps = {
       tone: "info",
       source: "app",
       title: `Couldn't update ${cli.name} automatically`,
-      body: `${outcome.detail.slice(0, 600)}\n\nCanopy will try again tomorrow. Turn this off in Settings → Agents.`,
+      body: `${outcome.detail.slice(0, 600)}\n\nztide will try again tomorrow. Turn this off in Settings → Agents.`,
       dedupeKey: `cli-auto-update:${cli.id}`,
     });
   },

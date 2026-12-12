@@ -1,6 +1,6 @@
 // The tools only the companion gets.
 //
-// Every coding agent in Canopy holds the `canopy_*` set in agentTools.ts. Those
+// Every coding agent in ztide holds the `canopy_*` set in agentTools.ts. Those
 // are scoped to *a* project, because that is what a coding agent is: born in
 // one checkout, working one job against it. `canopy_project` answers about the
 // project it is in, and there is no question it could ask about another one.
@@ -120,8 +120,6 @@ export const MUTATING_TOOLS: string[] = [
   "canopy_restart_server",
   "canopy_message_agent",
   "canopy_mesh_send",
-  "canopy_mesh_submit",
-  "canopy_team_send",
   "canopy_claim",
   "canopy_notes_write",
   "canopy_research_write",

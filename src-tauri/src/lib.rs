@@ -16,7 +16,6 @@ mod claude_ide;
 mod cleanup;
 mod cli;
 mod cli_update;
-mod client_mode;
 mod clipboard;
 mod companion;
 mod companion_requests;
@@ -25,23 +24,15 @@ mod context;
 mod crash;
 #[cfg(unix)]
 mod ctx_socket;
-mod desk;
 mod devicehub;
 mod devicehub_mjpeg;
 mod devicehub_proxy;
 #[cfg(feature = "dictation")]
 mod dictation;
 mod execution;
-mod machine_channel;
-mod mirror;
 mod privacy;
-mod remote_download;
-mod remote_upload;
-mod teleport;
 // Intel macOS builds compile dictation out (no compatible ONNX Runtime); a stub
 // keeps the command surface identical so the rest of this file is unchanged.
-mod canopy_host_package;
-mod canopy_link;
 #[cfg(not(feature = "dictation"))]
 #[path = "dictation_stub.rs"]
 mod dictation;
@@ -53,15 +44,14 @@ mod git;
 mod governor;
 mod instructions;
 mod ledger;
+mod login_probe;
 mod lsp;
 mod maintenance;
 mod mcp;
 mod mcp_client;
 mod mesh;
-mod native_term;
 mod notes;
 mod notify;
-mod portal;
 mod preview;
 mod preview_host;
 mod procenv;
@@ -71,11 +61,8 @@ mod provenance;
 mod prwatch;
 mod pty;
 mod pty_hosted;
-mod punch;
 mod receipt;
-mod relay;
 mod remind;
-mod remote;
 mod research;
 mod secure_store;
 mod selftest;
@@ -90,11 +77,7 @@ mod structured_runner;
 mod sync;
 mod sysaudio;
 mod system_one;
-mod tailnet;
-mod tailnet_client;
-mod tailnet_serve;
 mod tasks;
-mod tunnel;
 mod turn_rollback;
 mod vault;
 mod vault_kdbx;
@@ -102,8 +85,6 @@ mod watchdog;
 mod webview_keys;
 mod winproc;
 mod workflow;
-mod workspace_forward;
-mod wsbridge;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager};
@@ -144,20 +125,12 @@ fn build_menu(app: &tauri::AppHandle, profile: &str) -> tauri::Result<Menu<tauri
     let accel = |id: &str| shortcuts::accel(id, profile);
     let app_menu = Submenu::with_items(
         app,
-        "Canopy",
+        "ztide",
         true,
         &[
-            // Custom About (not PredefinedMenuItem::about): the native panel
-            // can't carry the Terms/Privacy/Support links we show, so this
-            // emits a "menu" event the frontend answers with its own dialog.
-            &MenuItem::with_id(app, "about", "About Canopy", true, None::<&str>)?,
-            &MenuItem::with_id(
-                app,
-                "check-updates",
-                "Check for Updates…",
-                true,
-                None::<&str>,
-            )?,
+            // Custom About: emits a "menu" event the frontend answers with its own
+            // dialog.
+            &MenuItem::with_id(app, "about", "About ztide", true, None::<&str>)?,
             &MenuItem::with_id(
                 app,
                 "install-cli",
@@ -401,9 +374,7 @@ fn build_menu(app: &tauri::AppHandle, profile: &str) -> tauri::Result<Menu<tauri
         "Help",
         true,
         &[
-            &MenuItem::with_id(app, "help", "Canopy Help", true, accel("help").as_deref())?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "support", "Support Us", true, None::<&str>)?,
+            &MenuItem::with_id(app, "help", "ztide Help", true, accel("help").as_deref())?,
         ],
     )?;
     Menu::with_items(app, &[&app_menu, &file, &edit, &go, &tabs, &window, &help])
@@ -443,30 +414,8 @@ fn js_log(level: String, message: String) {
         if matches!(
             message.as_str(),
             "startup-stage:begin"
-                | "startup-stage:unavailable"
-                | "startup-stage:selector-error"
-                | "startup-stage:local-choice"
-                | "startup-stage:connected"
         ) {
             log::info!(target: "canopy::watchdog::startup", "{message}");
-        } else if matches!(
-            message.as_str(),
-            "remote-stage:terminal-attach-failed"
-                | "remote-stage:terminal-stream-retry"
-                | "remote-stage:terminal-stream-live"
-                | "remote-stage:desktop-connected"
-                | "remote-stage:desktop-disconnected"
-                | "remote-stage:desktop-failed"
-        ) {
-            log::info!(target: "canopy::watchdog::remote", "{message}");
-        } else if matches!(
-            message.as_str(),
-            "reconnect-stage:routing-ready"
-                | "reconnect-stage:routed"
-                | "reconnect-stage:outside-project"
-                | "reconnect-stage:tab-attached"
-        ) {
-            log::info!(target: "canopy::watchdog::reconnect", "{message}");
         } else if REQUEST_STAGES.contains(&message.as_str()) {
             log::info!(target: "canopy::watchdog::requests", "{message}");
         }
@@ -524,7 +473,7 @@ fn error_log_keeps(metadata: &log::Metadata) -> bool {
     metadata.level() <= log::Level::Warn && metadata.target() == "webview"
 }
 
-/// Apps started by launchd inherit macOS's 256-descriptor soft limit. Canopy
+/// Apps started by launchd inherit macOS's 256-descriptor soft limit. ztide
 /// owns several descriptors per terminal in addition to WebKit, SQLite, file
 /// watchers, and short-lived command pipes, so a busy workspace can otherwise
 /// fail to open a PTY with EMFILE even though the system hard limit is higher.
@@ -549,7 +498,7 @@ pub(crate) fn start_local_services(app: &tauri::AppHandle) {
         return;
     }
     // Refresh the capability-neutral context used by CLIs without MCP.
-    // It lives in Canopy's own state, never in the repository, so a CLI
+    // It lives in ztide's own state, never in the repository, so a CLI
     // opened outside this IDE does not inherit IDE-specific rules.
     if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
         if let Err(e) = agent_instructions::install_context(&home) {
@@ -595,13 +544,6 @@ pub fn run() {
         adoption_seal::prefetch();
     }
 
-    // Install the ring crypto provider process-wide so rustls has a default —
-    // the team relay's internet path dials wss:// through a tunnel via
-    // tokio-tungstenite, whose rustls connector builds its config from the
-    // process-default provider and would otherwise panic on first connect.
-    // Idempotent: an Err just means it was already set.
-    let _ = rustls::crypto::ring::default_provider().install_default();
-
     // Park a native panic on disk (opt-in reporting flushes it next launch),
     // keeping the default hook's stderr/log behaviour. Installed before any
     // Tauri machinery so a panic during setup is captured too.
@@ -622,7 +564,7 @@ pub fn run() {
     //
     // Release builds only. Dev and release share the app identifier, so with
     // the guard active a `tauri dev` run hands its argv to the *installed*
-    // Canopy.app and silently exits — you cannot develop while the app you
+    // ztide.app and silently exits — you cannot develop while the app you
     // ship is running. In dev the instances coexist: they share
     // ~/.canopy (bridge, digests, projects.json) read-mostly, and the worst
     // real overlap — pty ids restarting from 1 in each instance — only
@@ -637,50 +579,32 @@ pub fn run() {
         .on_page_load(|webview, payload| {
             if webview.label() == "main" {
                 selftest::main_page_load(payload.event());
-                // A reloaded window has dropped the machine ops it was carrying
-                // out: their agents hear so now rather than at their deadline.
-                if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
-                    context::main_page_started(webview.app_handle());
-                }
             }
         })
         .plugin(tauri_plugin_dialog::init())
         // canopy:// registered with the OS (tauri.conf.json plugins.deep-link);
         // cli::install_deep_links routes what it delivers.
         .plugin(tauri_plugin_deep_link::init())
-        // Self-update (see plugins.updater in tauri.conf.json) and the restart
-        // that has to follow an install.
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
-        // Opens https links in the system browser — the update toast's
-        // "Open downloads page" for installs that can't self-update.
+        // Opens https links in the system browser.
         .plugin(tauri_plugin_opener::init())
-        // Native (macOS/…) notifications for team-relay activity landing
-        // while Canopy isn't the focused app.
         .plugin(tauri_plugin_notification::init())
         .manage(pty::PtyManager::default())
         .manage(execution::ExecutionRegistry::default())
         .manage(fsx::WorkspaceManager::default())
         .manage(lsp::LspManager::default())
-        .manage(relay::RelayManager::default())
-        .manage(desk::DeskManager::default())
-        .manage(portal::RemoteManager::default())
         .manage(preview::PreviewManager::default())
         .manage(preview_host::PreviewHost::default())
         .manage(browser::BrowserManager::default())
-        .manage(workspace_forward::WorkspaceForwards::default())
         .manage(context::ContextBridge::default())
         .manage(agents::StatsCache::default())
         .manage(agents::AppStatsCache::default())
         .manage(governor::TerminalGovernor::default())
         .manage(containment::ContainmentManager::default())
-        .manage(tunnel::TunnelManager::default())
         .manage(devicehub::DeviceHubManager::default())
         .manage(prwatch::PrWatcher::default())
         .manage(dictation::DictationManager::default())
         .manage(system_one::SystemOne::default())
         .manage(selftest::SelftestState::default())
-        .manage(client_mode::RemoteConnectionState::default())
         .manage(spot::SpotIndex::default())
         .manage(research::load())
         .manage(notes::load())
@@ -708,17 +632,6 @@ pub fn run() {
                 .adopt_hosted(app.handle().clone());
             if adopted > 0 {
                 eprintln!("canopy: adopted {adopted} hosted terminal(s)");
-            }
-            // The tailnet listener: off until a machine is allowed, so this
-            // reads no Tailscale state at startup when none is. It needs the
-            // PtyManager, which is already managed.
-            {
-                let serve = tailnet_serve::TailnetServe::production(
-                    app.handle().clone(),
-                    tailnet::allow_path().unwrap_or_default(),
-                );
-                app.manage(serve.clone());
-                serve.start();
             }
             // Claude Code's IDE servers emit to the window, so the hub needs a
             // handle before the first agent PTY asks for one.
@@ -791,7 +704,7 @@ pub fn run() {
                 "{}",
                 pty_hosted::launch_report(adopted)
             );
-            // Edge's built-in shortcuts are not Canopy's to hand out — see
+            // Edge's built-in shortcuts are not ztide's to hand out — see
             // webview_keys.rs. Done here rather than at window creation
             // because the setting lives on CoreWebView2, which only exists
             // once the webview has been created.
@@ -800,11 +713,7 @@ pub fn run() {
             for w in app.webview_windows().values() {
                 webview_keys::disable_browser_accelerators(w);
             }
-            // Cold remote-only launches must not install local CLI hooks or start
-            // local agent monitors. A deliberate switch back initializes them.
-            if !client_mode::is_remote(app.handle()) {
-                start_local_services(app.handle());
-            }
+            start_local_services(app.handle());
             // Webview heartbeat + memory-pressure watchdogs (issue #488).
             watchdog::start(app.handle().clone());
             // Only does anything when this launch asked to test itself.
@@ -822,9 +731,6 @@ pub fn run() {
             js_log,
             set_shortcut_profile,
             change::store_changes,
-            crash::report_crash,
-            crash::send_crash,
-            crash::take_pending_crash,
             crash::crash_issue_draft,
             crash::file_crash_issue,
             cli::cli_take_pending_open,
@@ -832,13 +738,6 @@ pub fn run() {
             cli::cli_take_pending_targets,
             cli::cli_install_shim,
             notify::notify_native,
-            native_term::native_term_available,
-            native_term::native_term_open,
-            native_term::native_term_hand_over,
-            native_term::native_term_take_back,
-            native_term::native_term_forget,
-            native_term::native_term_handover_status,
-            native_term::native_term_windows,
             selftest::selftest_config,
             selftest::selftest_checkpoint,
             selftest::selftest_checkpoint_save,
@@ -858,21 +757,11 @@ pub fn run() {
             brain::brain_kill,
             brain::brain_write,
             brain::brain_home,
-            teleport::teleport_home,
-            teleport::teleport_transcript_read,
-            teleport::teleport_transcript_write,
-            teleport::teleport_git_relation,
-            teleport::teleport_bundle_create,
-            teleport::teleport_bundle_apply,
-            teleport::teleport_patch_create,
-            teleport::teleport_patch_apply,
             ledger::ledger_append,
             ledger::ledger_query,
             ledger::ledger_root,
             ledger::ledger_update_status,
             receipt::receipt_run_check,
-            machine_channel::machine_file_read,
-            machine_channel::machine_file_write,
             receipt::receipt_isolate,
             receipt::receipt_release,
             session_doc::session_transcript_tail,
@@ -907,28 +796,6 @@ pub fn run() {
             workflow::workflow_run_resume,
             workflow::workflow_run_list,
             workflow::workflow_run_get,
-            execution::environment_identity,
-            client_mode::execution_mode_get,
-            client_mode::execution_mode_set,
-            client_mode::execution_remote_get,
-            client_mode::canopy_account_request,
-            client_mode::canopy_account_cache_key,
-            client_mode::execution_remote_set,
-            client_mode::execution_remote_list,
-            client_mode::execution_remote_saved_connection,
-            client_mode::execution_remote_forget,
-            client_mode::execution_remote_activate,
-            client_mode::execution_remote_import_accounts,
-            client_mode::execution_remote_account_candidates,
-            client_mode::execution_remote_import_git,
-            client_mode::execution_remote_login_prepare,
-            mirror::execution_mirror_inspect,
-            mirror::execution_mirror_send,
-            mirror::execution_mirror_candidates,
-            remote_download::execution_remote_download,
-            remote_upload::execution_remote_upload,
-            remote_upload::execution_remote_upload_cancel,
-            remote_upload::execution_remote_stage_images,
             pty::pty_spawn,
             pty::pty_spawn_detached,
             pty::pty_spawn_argv,
@@ -977,12 +844,7 @@ pub fn run() {
             android::android_logcat,
             android::android_describe,
             android::android_run,
-            android::android_stage_file,
-            android::android_remote_connect,
-            android::android_remote_disconnect,
             preview_host::preview_host_start,
-            canopy_host_package::canopy_host_package,
-            canopy_host_package::canopy_host_package_read,
             devicehub::device_hub_status,
             devicehub::device_hub_install,
             devicehub::device_hub_start,
@@ -1144,8 +1006,6 @@ pub fn run() {
             git::gh_pr_review,
             git::git_show_at,
             git::git_rev_count,
-            git::git_share_context,
-            git::git_project_checkouts,
             git::gh_pr_checkout,
             git::gh_pr_merge,
             git::gh_pr_close,
@@ -1231,34 +1091,11 @@ pub fn run() {
             session_transfer::profile_carry_trust,
             profiles::profiles_ensure_integration,
             profiles::profile_setup,
-            relay::relay_host_start,
-            relay::relay_host_stop,
-            relay::relay_regenerate_code,
-            relay::relay_connect,
-            relay::relay_disconnect,
-            relay::relay_status,
-            relay::relay_send_chat,
-            relay::relay_send_command,
-            relay::relay_send_collab,
-            relay::relay_offer_file,
-            relay::relay_accept_file,
-            desk::desk_request,
-            desk::desk_respond,
-            desk::desk_permissions,
-            desk::desk_request_permission,
             privacy::privacy_status,
             privacy::privacy_open_settings,
-            desk::desk_send_input,
-            desk::desk_end,
-            desk::desk_status,
             preview::preview_start,
             preview::preview_stop,
-            preview::preview_allow_ports,
             browser::browser_supported,
-            workspace_forward::workspace_forward_open,
-            workspace_forward::workspace_forward_ticket,
-            workspace_forward::workspace_forward_probe,
-            workspace_forward::workspace_forward_close,
             browser::browser_open,
             browser::browser_navigate,
             browser::browser_painted,
@@ -1288,11 +1125,9 @@ pub fn run() {
             context::context_mesh_sever,
             context::context_mesh_job_update,
             context::context_hotspot_claim,
-            context::context_device_op,
             awareness::git_churn,
             context::context_agent_spawn_ready,
             context::browser_result,
-            context::context_ui_listening,
             claude_ide::claude_ide_resolve_diff,
             claude_ide::claude_ide_reply,
             claude_ide::claude_ide_connections,
@@ -1302,28 +1137,6 @@ pub fn run() {
             snapshot::browser_snapshot,
             snapshot::browser_frame,
             snapshot::snapshot_capture_metrics,
-            portal::remote_enable,
-            portal::remote_disable,
-            portal::remote_status,
-            portal::remote_socket_metrics,
-            portal::remote_rotate_pin,
-            portal::remote_set_theme,
-            portal::remote_set_clis,
-            portal::remote_set_companion,
-            portal::remote_set_hibernated,
-            portal::remote_set_attention,
-            portal::remote_qr,
-            tunnel::tunnel_start,
-            tunnel::tunnel_stop,
-            tunnel::tunnel_status,
-            tailnet::tailscale_status,
-            tailnet::tailscale_allow_set,
-            tailnet::tailscale_allowed_list,
-            tailnet::tailscale_open_app,
-            tailnet_client::tailnet_remote_list,
-            tailnet_client::tailnet_remote_open,
-            tailnet_client::tailnet_remote_close,
-            tailnet_client::tailnet_remote_reconnect,
             dictation::dictation_models,
             dictation::dictation_status,
             dictation::dictation_download,
@@ -1348,11 +1161,6 @@ pub fn run() {
                 // the app quit mid-dictation. Cheap, and the one piece of state
                 // here that outlives the process.
                 sysaudio::restore();
-                // No peer keeps typing into terminals that are being closed.
-                if let Some(serve) = app.try_state::<std::sync::Arc<tailnet_serve::TailnetServe>>()
-                {
-                    serve.shutdown();
-                }
                 app.state::<system_one::SystemOne>().stop();
                 let pty = app.state::<pty::PtyManager>();
                 app.state::<std::sync::Arc<watchdog::WatchdogState>>()
@@ -1371,22 +1179,10 @@ pub fn run() {
                 if let Some(ide) = app.try_state::<claude_ide::ClaudeIde>() {
                     ide.close_all();
                 }
-                // ... and no relay socket either.
-                app.state::<desk::DeskManager>()
-                    .shutdown(&app.state::<relay::RelayManager>());
-                app.state::<relay::RelayManager>().shutdown();
-                // ... and stop the remote-access server.
-                app.state::<portal::RemoteManager>().shutdown();
                 // ... and any preview proxies.
                 app.state::<preview::PreviewManager>().shutdown_all();
                 // ... and any embedded-browser views.
                 app.state::<browser::BrowserManager>().shutdown_all(app);
-                app.state::<workspace_forward::WorkspaceForwards>()
-                    .shutdown_all();
-                // ... and the Android devices those tunnels carried.
-                android::disconnect_remote_all();
-                // ... and any public-link tunnel process.
-                app.state::<tunnel::TunnelManager>().kill_all();
                 // ... and the device hub (expo-device-hub), whose record is
                 // removed so the next launch has nothing to reap.
                 app.state::<devicehub::DeviceHubManager>().shutdown();

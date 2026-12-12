@@ -61,7 +61,7 @@ describe("NoteReminder", () => {
   it("says which alarm will hold it, rather than promising one it can't keep", () => {
     const { rerender } = render(<NoteReminder onSet={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /remind me/i }));
-    expect(screen.getByText(/even with Canopy closed/)).toBeTruthy();
+    expect(screen.getByText(/even with ztide closed/)).toBeTruthy();
 
     rerender(<NoteReminder onSet={vi.fn()} systemCapable={false} />);
     expect(screen.getByText(/has to be running/)).toBeTruthy();

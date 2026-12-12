@@ -65,11 +65,11 @@ export function noticeTitle(stamp: GateStamp): string {
     case "warned":
       return `Heads up: this ${what}`;
     case "refused":
-      return `Canopy blocked: this ${what}`;
+      return `ztide blocked: this ${what}`;
     default:
       return f?.ruleText
-        ? `Canopy blocked: this ${what} — team rule '${f.ruleText}'`
-        : `Canopy blocked: this ${what}`;
+        ? `ztide blocked: this ${what} — team rule '${f.ruleText}'`
+        : `ztide blocked: this ${what}`;
   }
 }
 
@@ -187,7 +187,7 @@ export async function allowOnce(n: GateNotice, opts: { tell?: boolean } = {}): P
   if (opts.tell !== false) {
     tellAgent(
       n,
-      `Canopy: the person approved this once — you may run it now, exactly as before: ${actionText(n.stamp)}`,
+      `ztide: the person approved this once — you may run it now, exactly as before: ${actionText(n.stamp)}`,
     );
   }
 }
@@ -196,7 +196,7 @@ export function denyNotice(n: GateNotice, opts: { tell?: boolean } = {}): void {
   if (n.attentionId) resolveAttention(n.attentionId, "answered");
   resolve(n.id, "denied");
   if (opts.tell !== false && n.stamp.status === "needs-approval") {
-    tellAgent(n, `Canopy: the person declined. Don't run it, and don't try another way to do the same thing: ${actionText(n.stamp)}`);
+    tellAgent(n, `ztide: the person declined. Don't run it, and don't try another way to do the same thing: ${actionText(n.stamp)}`);
   }
 }
 

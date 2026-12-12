@@ -1,4 +1,4 @@
-// What an agent Canopy launches against a project is allowed to do.
+// What an agent ztide launches against a project is allowed to do.
 //
 // This is one module because authority kept being decided five times, in five
 // places, with five different answers — and the answers did not add up to a
@@ -32,7 +32,7 @@
 //     files in `cwd` and `writable_roots`. Editing files in other directories
 //     requires approval." A write outside the box does not depend on the model
 //     deciding not to.
-//   - claude: no OS workspace sandbox. Canopy's PreToolUse hook blocks a small
+//   - claude: no OS workspace sandbox. ztide's PreToolUse hook blocks a small
 //     set of destructive Bash commands and relocates research writes, but it
 //     does not call insideWorkspace for Edit/Write. The prompt and tool flags
 //     are policy here, not filesystem containment.
@@ -101,7 +101,7 @@ export interface WorkspaceGrant {
 
 /** Tools withheld from every task, whatever its authority.
  *
- *  KillShell ends processes Canopy is responsible for and did not start on the
+ *  KillShell ends processes ztide is responsible for and did not start on the
  *  agent's behalf; NotebookEdit is a file writer that bypasses the diff review
  *  every other write goes through. Neither is part of any job here. */
 const NEVER = ["KillShell", "NotebookEdit"];
@@ -149,7 +149,7 @@ export type CommandVerdict =
 /** Irreversible inside the box, or an attempt to leave it.
  *
  *  Each entry is a pattern plus the sentence the person actually reads, so the
- *  question is never "Canopy wants to run `git reset --hard`" — which asks a
+ *  question is never "ztide wants to run `git reset --hard`" — which asks a
  *  non-engineer to adjudicate a command — but what it would cost them.
  *
  *  Deliberately short. Every addition is another interruption, and an

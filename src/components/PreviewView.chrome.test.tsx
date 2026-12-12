@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
 const notify = () => mocks.listeners.forEach((listener) => listener());
 
 vi.mock("./AgentLaunchButton", () => ({ AgentLaunchButton: () => null }));
-vi.mock("../remoteExecution/workspace", () => ({ activeWorkspace: () => null }));
 vi.mock("../previewEngine", () => ({ previewEngine: () => "proxy" }));
 vi.mock("../browserTransport", () => ({ transportFor: () => null }));
 vi.mock("../browserHost", () => ({
@@ -82,7 +81,7 @@ vi.mock("../previewHost", () => {
     closePreviewTabSoon: vi.fn(),
   };
 });
-vi.mock("../remoteExecution/StreamSurface", () => ({
+vi.mock("./StreamSurface", () => ({
   StreamSurface: (props: Record<string, unknown>) => {
     mocks.surfaces.push(props);
     return <div data-testid="surface" data-key={String(props.connectKey)} />;
@@ -148,13 +147,13 @@ it("reconnects when the host closes the tab under the viewer", async () => {
 
 it("falls back to the embedded browser with the host's reason when Chrome cannot open the page", async () => {
   const { PreviewHostError } = await import("../previewHost");
-  mocks.previewStreamUrl.mockRejectedValue(new PreviewHostError(409, "Another copy of Canopy is using this preview profile."));
+  mocks.previewStreamUrl.mockRejectedValue(new PreviewHostError(409, "Another copy of ztide is using this preview profile."));
   mount();
   const streamUrl = mocks.surfaces.at(-1)!.streamUrl as (path: string) => Promise<string>;
   await act(async () => {
     await streamUrl("/browser/stream?maxWidth=1&maxHeight=1").catch(() => {});
   });
-  expect(screen.getByRole("status").textContent).toContain("Another copy of Canopy is using this preview profile.");
+  expect(screen.getByRole("status").textContent).toContain("Another copy of ztide is using this preview profile.");
   expect(screen.queryByTestId("surface")).toBeNull();
 });
 

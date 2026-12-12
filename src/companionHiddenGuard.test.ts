@@ -8,7 +8,7 @@
 //
 // The enforcement is structural rather than a filter each surface remembers:
 // `canopy_hook` writes no digest at all for a session carrying
-// CANOPY_COMPANION, and every listing Canopy has is built from those digests.
+// CANOPY_COMPANION, and every listing ztide has is built from those digests.
 // A session with no digest is invisible everywhere at once, including in
 // surfaces written after this test.
 //

@@ -35,8 +35,6 @@ export function cardStatus(tab: SubTab, bucket?: Bucket): CardStatus {
       return bucket ? { bucket, line: BUCKET_LABEL[bucket] } : NONE;
     case "pr":
       return prStatus(tab.pr);
-    case "chat":
-      return tab.unread ? { bucket: "attention", line: "Unread" } : NONE;
     default:
       return NONE;
   }

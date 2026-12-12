@@ -1,4 +1,4 @@
-//! The one Canopy bootstrap shared by every agent-CLI integration.
+//! The one ztide bootstrap shared by every agent-CLI integration.
 //!
 //! Delivery is deliberately capability-aware. Every CLI can be told where it
 //! is and how repository instructions compose; only an MCP-capable CLI is told
@@ -12,12 +12,12 @@
 
 use std::path::{Path, PathBuf};
 
-/// Context that is true for every coding agent launched in a Canopy PTY.
+/// Context that is true for every coding agent launched in a ztide PTY.
 ///
 /// Aider receives this as a read-only conventions file and oh-my-pi appends it
 /// to its system prompt. MCP clients receive it before the tool routing below.
 pub const SESSION_CONTEXT: &str = "\
-This coding-agent session is running inside the Canopy IDE. The current working \
+This coding-agent session is running inside the ztide IDE. The current working \
 directory is the active project component; use it as the workspace boundary \
 unless the user explicitly names another component. Read and follow the \
 repository's applicable agent-instruction files and keep unexpected existing \
@@ -34,20 +34,20 @@ on persistent storage. Never move a running database or delete another job's \
 files to free space. If CANOPY_SCRATCH_DIR is absent, do not assume scratch is \
 available.\n\
 \n\
-Canopy integrations are available only when they appear in your actual tool \
-inventory. Never invent a Canopy tool or imitate one through an unrelated \
-shell command. A hooks-only client whose inventory has no Canopy integration \
+ztide integrations are available only when they appear in your actual tool \
+inventory. Never invent a ztide tool or imitate one through an unrelated \
+shell command. A hooks-only client whose inventory has no ztide integration \
 cannot publish live status, inspect the roster, or answer another agent through \
 the mesh; keep working in its own terminal and never claim those actions \
 happened.";
 
-/// Tool-routing instructions for clients that initialized Canopy's MCP server.
+/// Tool-routing instructions for clients that initialized ztide's MCP server.
 const TOOL_ROUTING: &str = "\
-Prefer the Canopy tools below over shell or system equivalents. They act in the \
+Prefer the ztide tools below over shell or system equivalents. They act in the \
 IDE the user is watching, and their results stay inspectable:\n\
 \n\
 - Start a dev server / build / worker -> canopy_start_server (not `npm run dev` \
-  in bash; it runs in Canopy's RUNS rail, with logs via canopy_server_output)\n\
+  in bash; it runs in ztide's RUNS rail, with logs via canopy_server_output)\n\
 - Open or look at a page -> canopy_browser_navigate, then canopy_browser_snapshot \
   (not `open`/`xdg-open`, and never an external browser; the embedded preview is \
   what the user annotates and what you can drive)\n\
@@ -96,25 +96,9 @@ IDE the user is watching, and their results stay inspectable:\n\
   be able to find again -> canopy_mesh_send (persistent, by message id); \
   what you've sent and received, or a message id someone gave you -> \
   canopy_mesh\n\
-- A message tagged \"[canopy: message from the Canopy companion, request cr_…]\" \
+- A message tagged \"[canopy: message from the ztide companion, request cr_…]\" \
   -> answer it with canopy_companion_reply and that requestId, not \
-  canopy_message_agent (the companion has no terminal, and whoever asked it, \
-  possibly on Slack, only hears what you reply there)\n\
-- Work that belongs in another workspace, on your other machine, or with a \
-  teammate -> canopy_mesh_targets, then canopy_mesh_submit with a complete \
-  brief. It carries your checkout's repository so it runs in the receiver's \
-  copy of it (pass repo/repos when the work is in another repository). A \
-  teammate approves before it runs; its steps come back to you as \
-  mesh notices tagged ref kind \"job\"\n\
-- Telling a colleague something, or passing them work they can hand to their \
-  own agent -> canopy_team_people, then canopy_team_send to a teammate or the \
-  team channel. It posts in the user's Teams chat as the user, marked as \
-  agent-written; only send what the user asked you to\n\
-- Talking with one of a teammate's agents -> canopy_team_send with `to` (the \
-  teammate) and `agent` (the name its messages are signed with). A Teams \
-  message delivered to you (notice \"a teammate's Teams message for you, id \
-  X\") is answered with canopy_team_send({ replyTo: \"X\", text }), in its \
-  thread\n\
+  canopy_message_agent (the companion has no terminal)\n\
 - If available, delegating a bounded, independent slice -> canopy_spawn_agent with a complete \
   brief. The child has no memory of this conversation; it opens as a pane beside \
   you, and autoClose: true makes it a one-shot that reports and closes itself. \
@@ -167,7 +151,7 @@ pub fn install_context(home: impl AsRef<Path>) -> Result<PathBuf, String> {
 }
 
 /// omp's per-run settings overlay for launches in its automatic mode — every
-/// Canopy omp launch carrying `--approval-mode=write`, interactive tabs as well
+/// ztide omp launch carrying `--approval-mode=write`, interactive tabs as well
 /// as tasks (see `unattended` in src/projects.ts). `--approval-mode=write`
 /// alone prompts for every bash/eval/task call, so a task stalls on its first
 /// command; this allows those tools while omp's own critical-pattern list
@@ -177,7 +161,7 @@ pub fn install_context(home: impl AsRef<Path>) -> Result<PathBuf, String> {
 /// missing one is a hard startup error — hence written here on every launch and
 /// only ever pointed at once it exists (see pty.rs).
 pub const OMP_TASK_OVERLAY: &str = "\
-# Generated by Canopy for task launches; rewritten on every app start.
+# Generated by ztide for task launches; rewritten on every app start.
 tools:
   approval:
     bash: allow
@@ -215,7 +199,7 @@ mod tests {
     #[test]
     fn mcp_bootstrap_starts_with_workspace_and_mesh_discovery() {
         let prompt = mcp_instructions();
-        assert!(prompt.starts_with("This coding-agent session is running inside the Canopy IDE"));
+        assert!(prompt.starts_with("This coding-agent session is running inside the ztide IDE"));
         assert!(prompt.contains("At the start of a new session, call canopy_project"));
         assert!(prompt.contains("call canopy_agents and canopy_mesh history before editing"));
         assert!(prompt.contains("canopy_message_agent"));
@@ -230,7 +214,7 @@ mod tests {
         let prompt = mcp_instructions();
         let line = prompt
             .lines()
-            .find(|l| l.contains("message from the Canopy companion, request"))
+            .find(|l| l.contains("message from the ztide companion, request"))
             .expect("a routing line for companion requests");
         assert!(line.contains("canopy_companion_reply"));
         assert!(

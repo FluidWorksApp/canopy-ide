@@ -403,7 +403,7 @@ mod tests {
         // Started from the bundle or from CANOPY_PTY_HOST_EXE: no install dir.
         assert_eq!(
             install_dir_of(Path::new(
-                "/Applications/Canopy.app/Contents/MacOS/canopy-pty-host"
+                "/Applications/ztide.app/Contents/MacOS/canopy-pty-host"
             )),
             None
         );

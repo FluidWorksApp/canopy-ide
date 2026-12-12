@@ -90,7 +90,7 @@ export function hostNoticeMessages(notice: HostNotice): [string, string, string]
   const out: [string, string, string][] = [];
   if (notice.fell_back) {
     out.push([
-      "Terminals run inside Canopy this time",
+      "Terminals run inside ztide this time",
       "The terminal host could not be used, so these terminals end when you quit.",
       "pty-host-fell-back",
     ]);

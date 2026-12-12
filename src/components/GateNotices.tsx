@@ -1,4 +1,4 @@
-// Blocked-action cards, shown over the agent's own terminal: "Canopy blocked:
+// Blocked-action cards, shown over the agent's own terminal: "ztide blocked:
 // … [Allow once] [Edit rule]", and for an irreversible action the approval
 // itself — "[Approve once] [Deny]". The decisions come from canopy-hook; see
 // src/gates/events.ts for how they arrive and what each button does.
@@ -41,7 +41,7 @@ export function GateNotices({ ptyId, onEditRule }: Props) {
   };
 
   return (
-    <div className="gate-notices" role="region" aria-label="Actions Canopy stopped">
+    <div className="gate-notices" role="region" aria-label="Actions ztide stopped">
       {shown.map((n) => {
         const f = leadFinding(n.stamp);
         const ask = n.stamp.status === "needs-approval";

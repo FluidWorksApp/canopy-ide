@@ -1,5 +1,5 @@
 // Create/edit a project: name + labeled component directories.
-import { useEffect, useState, useRef } from "react";
+import { useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as ipc from "../ipc";
 import { basename } from "../paths";
@@ -9,15 +9,9 @@ import { useEscape } from "../useEscape";
 import { FilesIcon } from "./icons";
 import { Button } from "./ui";
 import { defaultLens, initialLensConfig } from "../projectLens";
-import {isRemoteHost} from "../host";
-import {Dialog} from "./Dialog";
-import {DirectoryPicker} from "../remoteExecution/DirectoryPicker";
-import { PlacementPicker } from "./PlacementPicker";
 import { ProjectIconPicker } from "./ProjectIconPicker";
 import { normalizeProjectIcon, type ProjectIcon } from "../projectIcon";
 import { readableCommand } from "../readableCommand";
-import { getProjectPreference, setProjectPreference } from "../placement/preferences";
-import { inheritPreference, type DisplayTarget, type Preference } from "../placement/types";
 
 interface ProjectDialogProps {
   existing?: Project;
@@ -29,21 +23,6 @@ interface ProjectDialogProps {
 
 export function ProjectDialog({ existing, initialCloneUrl, onSave, onCancel }: ProjectDialogProps) {
   const [saving,setSaving]=useState(false);
-  const [placement, setPlacement] = useState<Preference>(() => existing ? getProjectPreference(existing.id) : inheritPreference());
-  const [placementTargets, setPlacementTargets] = useState<DisplayTarget[]>([
-    { target: { kind: "local" }, name: "This Mac", online: true },
-  ]);
-  useEffect(() => {
-    let live = true;
-    void import("../placement/gather")
-      .then(({ gatherTargetInventory }) => gatherTargetInventory())
-      .then((inventory) => {
-        if (live && inventory.targets.some((target) => target.target.kind !== "local"))
-          setPlacementTargets(inventory.targets);
-      })
-      .catch(() => {});
-    return () => { live = false; };
-  }, []);
   const [name, setName] = useState(existing?.name ?? "");
   const [icon, setIcon] = useState<ProjectIcon | undefined>(() => normalizeProjectIcon(existing?.icon));
   const [components, setComponents] = useState<Component[]>(
@@ -59,18 +38,10 @@ export function ProjectDialog({ existing, initialCloneUrl, onSave, onCancel }: P
   const [cloneOpen, setCloneOpen] = useState(!!initialCloneUrl);
   const [cloneUrl, setCloneUrl] = useState(initialCloneUrl ?? "");
   const [cloning, setCloning] = useState(false);
-  const [cloneProgress,setCloneProgress]=useState<ipc.GitCloneProgress|null>(null);
-  const [cloneCancelling,setCloneCancelling]=useState(false);
-  const pendingCloneCancel=useRef(false);
-  const [cloneParent,setCloneParent]=useState("");
   const [cloneError, setCloneError] = useState<string | null>(null);
 
-  const [picker,setPicker]=useState<{multiple:boolean;resolve:(value:string|string[]|null)=>void}|null>(null);
-  const chooseDirectory=(options:{directory:true;multiple:boolean;title?:string}):Promise<string|string[]|null> => isRemoteHost()
-    ? new Promise(resolve=>setPicker({multiple:options.multiple,resolve}))
-    : openDialog(options);
   const addComponent = async () => {
-    const selection = await chooseDirectory({ directory: true, multiple: true });
+    const selection = await openDialog({ directory: true, multiple: true });
     const paths = Array.isArray(selection) ? selection : selection ? [selection] : [];
     const additions = paths
       .filter((p) => !components.some((c) => c.path === p))
@@ -87,17 +58,15 @@ export function ProjectDialog({ existing, initialCloneUrl, onSave, onCancel }: P
   const cloneFromUrl = async () => {
     const url = cloneUrl.trim();
     if (!url || cloning) return;
-    const parent = await chooseDirectory({
+    const parent = await openDialog({
       directory: true,
       multiple: false,
       title: "Choose a folder to clone the repository into",
     });
     if (typeof parent !== "string") return; // cancelled the picker
     setCloneError(null);
-    setCloning(true);setCloneParent(parent);setCloneProgress(null);setCloneCancelling(false);pendingCloneCancel.current=false;
-    let stop:(()=>void)|undefined;
+    setCloning(true);
     try {
-      if(isRemoteHost())stop=await ipc.onGitCloneProgress(p=>{if(p.url===url&&p.parent===parent){setCloneProgress(p);if(pendingCloneCancel.current){pendingCloneCancel.current=false;void ipc.gitCloneCancel(p.id).catch(e=>{setCloneError(String(e));setCloneCancelling(false);});}}});
       const res = await ipc.gitClone(parent, url);
       if (components.some((c) => c.path === res.path)) {
         setCloneError("That folder is already part of this project.");
@@ -112,7 +81,6 @@ export function ProjectDialog({ existing, initialCloneUrl, onSave, onCancel }: P
     } catch (e) {
       setCloneError(String(e));
     } finally {
-      stop?.();setCloneProgress(null);
       setCloning(false);
     }
   };
@@ -166,16 +134,6 @@ export function ProjectDialog({ existing, initialCloneUrl, onSave, onCancel }: P
 
   useEscape(onCancel,!cloning);
 
-  if(cloning&&isRemoteHost())return <Dialog title="Cloning repository" size="sm" body="Please wait while Git downloads the repository." meta={cloneProgress?.path??cloneParent} dismissLabel={cloneCancelling?'Cancelling…':'Cancel clone'} onDismiss={()=>{if(cloneCancelling)return;setCloneCancelling(true);if(!cloneProgress){pendingCloneCancel.current=true;return;}void ipc.gitCloneCancel(cloneProgress.id).catch(e=>{setCloneError(String(e));setCloneCancelling(false);});}}>
-    <div className="workspace-tools">
-      <p className="workspace-feedback">{cloneUrl}</p>
-      <div role="status">{cloneProgress?.stage??'Connecting to repository…'}</div>
-      <progress aria-label="Git clone progress" {...(cloneProgress?.percent!=null?{value:cloneProgress.percent,max:100}:{})}/>
-      <small>{cloneProgress?.percent!=null?`${cloneProgress.percent}% · `:''}{cloneProgress?.elapsedSeconds??0}s elapsed</small>
-      {cloneError&&<p role="alert" className="workspace-feedback error">{cloneError}</p>}
-      <small>Cancellation keeps incomplete files on the remote workspace.</small>
-    </div>
-  </Dialog>;
   return (
     <div className="modal-backdrop" onClick={onCancel}>
       <div className="modal pd-modal" onClick={(e) => e.stopPropagation()}>
@@ -368,15 +326,6 @@ export function ProjectDialog({ existing, initialCloneUrl, onSave, onCancel }: P
             onChange={setIcon}
           />
         )}
-        {existing && (
-          <PlacementPicker
-            label="Run agents on"
-            value={placement}
-            onChange={setPlacement}
-            targets={placementTargets}
-            allowInherit
-          />
-        )}
         </div>
         <div className="modal-actions">
           <Button onClick={onCancel}>
@@ -387,7 +336,6 @@ export function ProjectDialog({ existing, initialCloneUrl, onSave, onCancel }: P
             onClick={async () => {
               if(saving)return;
               setSaving(true);
-              if (existing) setProjectPreference(existing.id, placement);
               try { await onSave({
                 // Spread first: this dialog only edits name/components, and the
                 // caller replaces the whole project object. Rebuilding from
@@ -417,7 +365,6 @@ export function ProjectDialog({ existing, initialCloneUrl, onSave, onCancel }: P
           </Button>
         </div>
       </div>
-    {picker && <DirectoryPicker multiple={picker.multiple} onCancel={()=>{picker.resolve(null);setPicker(null);}} onSelect={paths=>{picker.resolve(picker.multiple?paths:paths[0]);setPicker(null);}}/>}
       </div>
   );
 }

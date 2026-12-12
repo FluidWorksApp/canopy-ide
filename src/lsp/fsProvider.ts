@@ -84,7 +84,7 @@ class TauriFileSystemProvider {
   async readFile(resource: Uri): Promise<Uint8Array> {
     try {
       return await readBoundedFile(resource.fsPath, {
-        // The VS Code overlay does not carry Canopy's project id. Keeping all
+        // The VS Code overlay does not carry ztide's project id. Keeping all
         // language-service reads under one scope is conservative: they still
         // share the renderer-wide limit and cannot peak across projects.
         scope: "lsp-files",

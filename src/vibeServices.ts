@@ -28,7 +28,7 @@ export interface ServiceSecret {
 export interface ServiceProvider {
   id: string;
   label: string;
-  /** How Canopy can drive it without a browser. */
+  /** How ztide can drive it without a browser. */
   reach: ServiceReach[];
   /** Account-backed access is preferred to copied credentials. The account
    *  name is what Build asks the person to link when no authenticated API/MCP
@@ -45,7 +45,7 @@ export interface ServiceProvider {
   docs: string;
 }
 
-/** Providers Canopy can link today. Deliberately small: each entry is a claim
+/** Providers ztide can link today. Deliberately small: each entry is a claim
  *  that we know how to reach it headlessly, and an unverified entry would send
  *  someone to a dashboard the whole feature exists to avoid. */
 export const SERVICE_PROVIDERS: readonly ServiceProvider[] = [
@@ -143,7 +143,7 @@ export type LinkPlan =
 export type LinkRefusal = "unknown-provider" | "env-file-is-tracked";
 
 export interface LinkContext {
-  /** Authenticated provider access Canopy can already reach. API/MCP wins over
+  /** Authenticated provider access ztide can already reach. API/MCP wins over
    *  CLI so a managed operation does not begin by asking for copied keys. */
   linkedReaches?: readonly ServiceReach[];
   /** Exact external MCP prefixes observed in enabled agent configuration.
@@ -214,7 +214,7 @@ export function planLink(providerId: string, context: LinkContext): LinkPlan {
       kind: "authenticate",
       bin: provider.cli.bin,
       command: `${provider.cli.bin} login`,
-      why: "this opens your browser once, and Canopy never sees the password",
+      why: "this opens your browser once, and ztide never sees the password",
     });
   }
 

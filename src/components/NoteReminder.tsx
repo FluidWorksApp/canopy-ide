@@ -7,7 +7,7 @@
 // case they don't cover.
 //
 // The line at the bottom of the menu is load-bearing rather than decoration.
-// A reminder handed to launchd arrives with Canopy closed; one that fell back
+// A reminder handed to launchd arrives with ztide closed; one that fell back
 // to the in-app timer does not, and a user who was never told the difference
 // would find out the first time it mattered. So the menu says which it will
 // be, and the chip says which it was.
@@ -103,7 +103,7 @@ export function NoteReminder({
               }${
                 reminder.system
                   ? ""
-                  : " · Canopy has to be running for this one to arrive"
+                  : " · ztide has to be running for this one to arrive"
               }`
             : "Be reminded about this note at a time you choose"
         }
@@ -157,8 +157,8 @@ export function NoteReminder({
           />
           <p className="note-remind-foot">
             {systemCapable
-              ? "Handed to macOS — it arrives even with Canopy closed, and opens this note."
-              : "Canopy has to be running on this platform for a reminder to arrive."}
+              ? "Handed to macOS — it arrives even with ztide closed, and opens this note."
+              : "ztide has to be running on this platform for a reminder to arrive."}
           </p>
           {reminder && (
             <button

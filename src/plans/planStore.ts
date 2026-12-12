@@ -143,7 +143,7 @@ export async function plansForSession(dir: string, sessionId: string): Promise<P
 // event, and the turn carries it as `planId` — a brief parked in a file links
 // the same as one typed whole. A launch that cannot set env for its turn (a
 // message into a running Build session) still carries the brief's
-// `[Canopy plan <id>]` mark in the prompt itself. Nothing is inferred from the
+// `[ztide plan <id>]` mark in the prompt itself. Nothing is inferred from the
 // folder or the time.
 //
 // A run ends one of two ways. A one-shot task is done when its turn ends. An

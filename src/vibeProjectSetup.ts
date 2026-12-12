@@ -134,7 +134,7 @@ export type SetupValidation =
 export interface VibeSetupValidationContext {
   projectRoot: string;
   repositoryFingerprint: string;
-  /** Canonical absolute paths observed by Canopy, not claimed by the agent. */
+  /** Canonical absolute paths observed by ztide, not claimed by the agent. */
   existingPaths: ReadonlySet<string>;
   providerIds: ReadonlySet<string>;
   existingComponents: readonly Component[];
@@ -218,7 +218,7 @@ export function validateVibeSetupProposal(
     if (!text(component.label)) errors.push(`${at}.label is required`);
     if (!["web", "api", "worker", "database", "mobile", "library", "tooling", "other"].includes(String(component.role))) errors.push(`${at}.role is invalid`);
     // Name the paths that failed. "must name observed project paths" is true of
-    // an invented file and of a real one Canopy's inventory did not reach, and
+    // an invented file and of a real one ztide's inventory did not reach, and
     // those want opposite fixes — one is the agent, the other is the cap on
     // fsSnapshotFiles. Undifferentiated, the message sends you to the wrong one.
     if (!strings(component.evidence) || component.evidence.length === 0) {
@@ -229,7 +229,7 @@ export function validateVibeSetupProposal(
         return !inside(context.projectRoot, resolved) || !context.existingPaths.has(resolved);
       });
       if (unobserved.length) {
-        errors.push(`${at}.evidence names paths Canopy did not observe: ${unobserved.join(", ")}`);
+        errors.push(`${at}.evidence names paths ztide did not observe: ${unobserved.join(", ")}`);
       }
     }
     const commands = Array.isArray(component.commands) ? component.commands : [];
@@ -428,7 +428,7 @@ export interface MaterializedVibeSetup {
   commandIds: Readonly<Record<string, string>>;
 }
 
-/** Canopy assigns identity. Agent keys are references within one proposal and
+/** ztide assigns identity. Agent keys are references within one proposal and
  * never become authority by themselves.
  *
  * Setup may only ADD to what the person already configured. It ran against
@@ -640,7 +640,7 @@ const INVENTORY_LIMIT = 1500;
 
 /** The brief, with the project's actual layout in it.
  *
- *  Canopy has already walked these directories — `observeVibeSetupRepository`
+ *  ztide has already walked these directories — `observeVibeSetupRepository`
  *  snapshots every file to compute the fingerprint, and then used that only to
  *  validate the answer. The agent was left to rediscover the same tree with
  *  glob, from a working directory that is merely the components' common
@@ -657,7 +657,7 @@ export function vibeSetupUserMessage(
   if (componentRoots.length === 0) return VIBE_SETUP_USER_MESSAGE;
   const listed = inventory.slice(0, INVENTORY_LIMIT);
   const layout = listed.length
-    ? `\n\nCanopy has already observed these files. Use this instead of searching; read individual files only where you need their contents:\n${listed.join("\n")}` +
+    ? `\n\nztide has already observed these files. Use this instead of searching; read individual files only where you need their contents:\n${listed.join("\n")}` +
       (inventory.length > listed.length
         ? `\n(+${inventory.length - listed.length} more files not listed — the components above are complete, this listing is not.)`
         : "")
@@ -697,7 +697,7 @@ function vibeSetupCorrectionUserMessage(
   previous: unknown,
   errors: readonly string[],
 ): string {
-  return `Canopy finished validating your previous project setup object. Do not inspect or explore the repositories again. Correct only the rejected structure below, preserve all supported findings, and return ${VIBE_SETUP_FINAL_MARKER} followed by one complete corrected JSON object.
+  return `ztide finished validating your previous project setup object. Do not inspect or explore the repositories again. Correct only the rejected structure below, preserve all supported findings, and return ${VIBE_SETUP_FINAL_MARKER} followed by one complete corrected JSON object.
 
 Validation errors:
 ${errors.map((error) => `- ${error}`).join("\n")}
@@ -706,7 +706,7 @@ Previous object:
 ${redactSecrets(JSON.stringify(previous))}`;
 }
 
-/** What Canopy can state about the project instead of making the agent infer
+/** What ztide can state about the project instead of making the agent infer
  *  it. The person configured these components and named them; a survey that
  *  begins by guessing at that is redoing settled work, and guessing differently
  *  each run. */
@@ -726,12 +726,12 @@ function briefSection(brief: VibeSetupProjectBrief | undefined): string {
     return (
       `  - ${component.label} — ${normalized(component.path)}\n` +
       (commands.length
-        ? `    already configured in Canopy:\n${commands.join("\n")}`
+        ? `    already configured in ztide:\n${commands.join("\n")}`
         : "    no run command configured yet")
     );
   });
   return (
-    `\n\nThis is the project "${brief.name}". Canopy already holds this much, ` +
+    `\n\nThis is the project "${brief.name}". ztide already holds this much, ` +
     `configured by the person who owns it:\n\n${lines.join("\n")}\n\n` +
     "Treat that as given, not as a hypothesis to re-derive: the labels are the " +
     "person's own words for these directories, and an already-configured " +
@@ -762,7 +762,7 @@ export function vibeSetupSystemPrompt(
   // `name`/`path`/`kind` instead of `label`/`root`/`role` — and a correct
   // survey was thrown away for answering in the wrong shape. Any change to the
   // interfaces above has to be made here too, or that returns.
-  return `You are Canopy's project setup agent.${scope} Read the entire repository, including non-JavaScript components. Do not edit files. Discover every component, how each runs, how components call or depend on one another, the one page-serving preview target, every long-lived process needed to run the project, databases and their schema/migration workflow, external services, and deployment evidence.${briefSection(brief)}
+  return `You are ztide's project setup agent.${scope} Read the entire repository, including non-JavaScript components. Do not edit files. Discover every component, how each runs, how components call or depend on one another, the one page-serving preview target, every long-lived process needed to run the project, databases and their schema/migration workflow, external services, and deployment evidence.${briefSection(brief)}
 
 Work one component at a time. Immediately after you finish reading a component, emit exactly one single-line checkpoint with its complete component object:
 ${VIBE_SETUP_COMPONENT_CHECKPOINT} {"key":"...","root":"...","label":"...","role":"...","commands":[],"evidence":[]}
@@ -860,7 +860,7 @@ Rules: every component directory you were given must appear. requiredProcesses m
 export function plainSetupActivity(tool: string): string | null {
   if (tool === "Shell") return "Looking through your project";
   if (tool === "Read" || tool === "Grep" || tool === "Glob") return "Reading how your project is put together";
-  if (tool.startsWith("canopy_")) return "Checking what Canopy already knows";
+  if (tool.startsWith("canopy_")) return "Checking what ztide already knows";
   return null;
 }
 
@@ -972,18 +972,18 @@ export interface VibeProjectSetupTaskInput {
   /** Named to the agent so it searches the project rather than everything that
    *  happens to sit beside it under projectRoot. */
   componentRoots?: readonly string[];
-  /** What Canopy already knows: what each directory is called, and any run
+  /** What ztide already knows: what each directory is called, and any run
    *  command already attached to it. Withholding it asked the agent to
    *  rediscover, from an unlabelled list of paths, facts the person had
-   *  already told Canopy — and to guess at names Canopy could simply state. */
+   *  already told ztide — and to guess at names ztide could simply state. */
   components?: readonly Component[];
-  /** Paths Canopy already observed, handed over so the agent reads rather than
+  /** Paths ztide already observed, handed over so the agent reads rather than
    *  searches. */
   inventory?: readonly string[];
   repositoryFingerprint: string;
   attemptCap?: number;
   timeoutMs?: number;
-  /** Schema/repository validation owned by Canopy. A JSON object is not a
+  /** Schema/repository validation owned by ztide. A JSON object is not a
    * successful attempt merely because it parses. */
   validateOutput?: (
     output: unknown,
@@ -1080,7 +1080,7 @@ export async function runVibeProjectSetupTask(
   // longer buys the same whole-project search three times. onActivity still
   // narrates each tool call while the bounded attempt is live.
   const timeoutMs = Math.max(1_000, Math.min(1_200_000, input.timeoutMs ?? 900_000));
-  // Setup reads its result off a JSON stream, so a CLI Canopy can only run
+  // Setup reads its result off a JSON stream, so a CLI ztide can only run
   // one-shot is not a slower route here — it is not a route at all. Ranking it
   // anyway spends the whole attempt budget on `has no verified streaming
   // runner`, thrown before a process exists, and reports it as the agent
@@ -1253,7 +1253,7 @@ export async function runVibeProjectSetupTask(
           // failure, so the same block is not tried on two more routes.
           else if (event.kind === "blocked") {
             error =
-              `Canopy requested permissions to use ${event.tool} in a session it started itself, ` +
+              `ztide requested permissions to use ${event.tool} in a session it started itself, ` +
               "and the request had nobody to answer it.";
             void live?.stop().catch(() => {});
             finishEvent?.({ kind: "failed", text: error, timedOut: false });
@@ -1307,7 +1307,7 @@ export async function runVibeProjectSetupTask(
         // "invalid-output" is returned both when the JSON will not parse and
         // when it parses but breaks a rule, and the two need opposite fixes:
         // one is the agent not answering in the required shape, the other is
-        // the answer disagreeing with what Canopy observed. Say which, and
+        // the answer disagreeing with what ztide observed. Say which, and
         // show the head of what actually came back — a refusal, a preamble
         // before the JSON, or an empty turn all land here identically.
         void ipc.jsLog(
@@ -1797,7 +1797,7 @@ function createVibeProjectSetupFlight(
         // change during the run" — and that rejected every correct survey of
         // an actively edited project. It is not an exotic case: setup runs
         // while the person is in Build, and a Build turn edits files, so
-        // Canopy invalidated its own setup by working. Observed here as a
+        // ztide invalidated its own setup by working. Observed here as a
         // survey rejected at 04:04 for a stylesheet saved at 04:03.
         //
         // Staleness is still checked, and precisely: every path the proposal
@@ -1897,7 +1897,7 @@ function createVibeProjectSetupFlight(
       // covers the whole preflight, including the native file snapshot, which
       // rejects a path outside the registered workspace scope. Discarded, every
       // one of those failures reads as "the agent couldn't work it out" and
-      // sends someone hunting the model for a fault in Canopy.
+      // sends someone hunting the model for a fault in ztide.
       void ipc.jsLog("error", `vibe-setup: preflight failed: ${String(error)}`);
       fail("I couldn't determine a safe complete setup for this project.");
     }

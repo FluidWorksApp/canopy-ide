@@ -170,13 +170,13 @@ describe("the OS bridge", () => {
 });
 
 describe("routing to the OS", () => {
-  it("routes team notices to the OS even while Canopy is focused", () => {
+  it("routes team notices to the OS even while ztide is focused", () => {
     expect(shouldReachOS(item({ source: "team", tone: "info" }), true)).toBe(true);
     expect(shouldReachOS(item({ source: "team", tone: "info" }), false)).toBe(true);
     expect(shouldReachOS(item({ source: "team", osHandled: true }), true)).toBe(false);
   });
 
-  it("keeps non-team notices in the app while Canopy is focused", () => {
+  it("keeps non-team notices in the app while ztide is focused", () => {
     expect(shouldReachOS(item({ kind: "question" }), true)).toBe(false);
     expect(shouldReachOS(item({ tone: "error" }), true)).toBe(false);
   });
@@ -195,7 +195,7 @@ describe("routing to the OS", () => {
 
   it("stays out of the OS when something else already put it there", () => {
     // A note reminder fired by launchd: the banner is already on screen, from
-    // a job that runs whether or not Canopy is open. Posting it again is the
+    // a job that runs whether or not ztide is open. Posting it again is the
     // one way this feature becomes two notifications for one reminder.
     expect(
       shouldReachOS(
@@ -303,13 +303,13 @@ describe("the face an item wears", () => {
 describe("osPayload", () => {
   it("titles from the source, names the project, and wears the glyph", () => {
     expect(osPayload(item({ source: "task", projectName: "api" })).title).toBe(
-      `Canopy — Task · api ${ashGlyph("done")}`,
+      `ztide — Task · api ${ashGlyph("done")}`,
     );
   });
 
   it("falls back to the bare source title with no project", () => {
     expect(osPayload(item({ source: "team" })).title).toBe(
-      `Canopy — Team ${ashGlyph("done")}`,
+      `ztide — Team ${ashGlyph("done")}`,
     );
   });
 
@@ -359,10 +359,10 @@ describe("targetOf", () => {
     ).toEqual({ kind: "project", projectId: "p2" });
   });
 
-  it("leaves a project-less item alone — team surfaces land where you are", () => {
+  it("leaves a project-less item alone", () => {
     expect(
-      targetOf(item({ source: "team", where: { kind: "chat", peer: null } })),
-    ).toEqual({ kind: "chat", peer: null });
+      targetOf(item({ where: { kind: "app" } })),
+    ).toEqual({ kind: "app" });
   });
 
   it("is null for an item with nowhere to go", () => {

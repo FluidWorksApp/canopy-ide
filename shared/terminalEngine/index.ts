@@ -1,7 +1,7 @@
 // One place decides which engine a terminal tab runs on.
 //
 //   ghostty  our engine: canopy-term-core (libghostty-vt) compiled to wasm,
-//            the same parser and screen the native Canopy Terminal uses.
+//            the same parser and screen the native ztide Terminal uses.
 //   xterm    xterm.js, the engine every release up to 0.5.14 used.
 //
 // Ghostty is the default. A terminal falls back to xterm, with a reason the

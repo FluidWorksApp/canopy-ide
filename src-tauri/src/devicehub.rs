@@ -20,12 +20,12 @@
 //! Apache-2.0). Nothing here speaks scrcpy or H.264: the hub does, and the
 //! viewer in `src/devices/stream.ts` decodes what it sends.
 //!
-//! Where Canopy forces a difference the code says so. The main ones: T3 is a
-//! Node server and runs the hub with its own Node; Canopy is a Rust app, so it
+//! Where ztide forces a difference the code says so. The main ones: T3 is a
+//! Node server and runs the hub with its own Node; ztide is a Rust app, so it
 //! finds `node` the way T3's packaged build does (on the user's PATH). T3's
 //! Effect scopes become a task per hub that owns the child and kills it when
 //! its record is dropped. The agent-device daemon, EAS, Simlock and SSH hosts
-//! are not ported: Canopy's agents keep their own adb tools
+//! are not ported: ztide's agents keep their own adb tools
 //! (`canopy_device_*` in context.rs), and only the local host exists.
 
 use std::collections::{HashMap, VecDeque};
@@ -326,7 +326,7 @@ impl HostPlatform {
 }
 
 /// The environment a device child inherits. T3 starts from the server's own
-/// environment; a GUI-launched Canopy has launchd's PATH, so PATH is the
+/// environment; a GUI-launched ztide has launchd's PATH, so PATH is the
 /// user's login PATH (`procenv::child_path`), which is what a server started
 /// from a terminal would have had.
 pub fn process_environment() -> HashMap<String, String> {
@@ -367,7 +367,7 @@ pub const NODE_UNAVAILABLE: &str =
 
 /// T3's `resolveNodeExecutable` for a packaged build: `node` (`node.exe` on
 /// Windows, PATHEXT `.EXE` only) from the host PATH, made absolute and real.
-/// T3 also refuses a `node` that is its own executable; Canopy is not Node,
+/// T3 also refuses a `node` that is its own executable; ztide is not Node,
 /// so that check has nothing to compare against.
 pub fn resolve_node(env: &HashMap<String, String>, host: HostPlatform) -> Result<PathBuf, String> {
     let name = if host.windows() { "node.exe" } else { "node" };
@@ -387,7 +387,7 @@ pub struct AndroidSdk {
 
 /// T3's `androidSdk`: ANDROID_HOME / ANDROID_SDK_ROOT, then the standard
 /// locations, then an `adb` on PATH. This is the machine's SDK, which the hub
-/// uses; Canopy's `android.rs` additionally honours a project's
+/// uses; ztide's `android.rs` additionally honours a project's
 /// `local.properties` for its own adb tools.
 pub fn android_sdk(env: &HashMap<String, String>, host: HostPlatform) -> AndroidSdk {
     let windows = host.windows();
@@ -1047,7 +1047,7 @@ fn hub_error(
 }
 
 /// T3's `waitForHttpReady({ path: "/readyz" })`: probe every 100 ms with a
-/// one second probe timeout, for up to thirty seconds. Canopy also stops early
+/// one second probe timeout, for up to thirty seconds. ztide also stops early
 /// when the hub has already exited, so a crash reports its output at once
 /// rather than after the full timeout.
 async fn wait_for_ready(
@@ -1105,7 +1105,7 @@ async fn spawn_hub(
     let mut cmd = tokio::process::Command::new(node);
     cmd.args(hub_args(&tool.entry_path, port, host))
         // T3 runs the hub in the server's working directory. A GUI app's is
-        // `/`, so Canopy uses the home directory instead.
+        // `/`, so ztide uses the home directory instead.
         .current_dir(
             env.get("HOME")
                 .or_else(|| env.get("USERPROFILE"))
@@ -1206,7 +1206,7 @@ pub const NOT_INSTALLED: &str =
     "Device streaming tools are not installed. Install them from the Device tab to stream devices.";
 
 impl DeviceHubManager {
-    /// T3's `ensureHubReady`, without the install: Canopy installs only from
+    /// T3's `ensureHubReady`, without the install: ztide installs only from
     /// the consent step (`device_hub_install`).
     pub async fn ensure_ready(&self) -> Result<String, String> {
         let inner = &self.inner;
@@ -1610,15 +1610,7 @@ impl DeviceHubManager {
         } else {
             None
         };
-        let mut listing = merge_listing(hub, android_available, avds);
-        // A device another machine lent this one is named for that machine.
-        for device in &mut listing.devices {
-            if device.platform == DevicePlatform::Android {
-                if let Some(label) = crate::android::remote_label(&device.id) {
-                    device.name = label;
-                }
-            }
-        }
+        let listing = merge_listing(hub, android_available, avds);
         Ok(listing)
     }
 

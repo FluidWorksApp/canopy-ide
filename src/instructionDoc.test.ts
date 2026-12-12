@@ -12,7 +12,7 @@ const FIXTURES: Record<string, string> = {
   noHeadings: "Just a paragraph with no structure at all.\n",
   titleOnly: "# My Project\n\nSome intro prose.\n",
   typical:
-    "# Canopy\n\nAn IDE for agents.\n\n## Commands\n\n- `npm test` runs the suite\n- `npm run lint` checks style\n\n## Conventions\n\nPrefer small functions.\n",
+    "# ztide\n\nAn IDE for agents.\n\n## Commands\n\n- `npm test` runs the suite\n- `npm run lint` checks style\n\n## Conventions\n\nPrefer small functions.\n",
   frontmatter:
     "---\nname: security-review\ndescription: Review a diff for security problems\n---\n\n## When to use\n\nOn any diff touching auth.\n",
   codeFence:
@@ -43,7 +43,7 @@ describe("round trip", () => {
 describe("parseDoc", () => {
   it("splits on ## and keeps the title in the preamble", () => {
     const doc = parseDoc(FIXTURES.typical);
-    expect(doc.preamble).toBe("# Canopy\n\nAn IDE for agents.\n\n");
+    expect(doc.preamble).toBe("# ztide\n\nAn IDE for agents.\n\n");
     expect(doc.sections.map((s) => s.heading)).toEqual(["Commands", "Conventions"]);
     expect(doc.sections[0].level).toBe(2);
   });
@@ -126,7 +126,7 @@ describe("editing", () => {
     expect(out).toContain("- `npm run build` compiles\n");
     // …and the untouched half is character-for-character what it was.
     expect(out).toContain("## Conventions\n\nPrefer small functions.\n");
-    expect(out.startsWith("# Canopy\n\nAn IDE for agents.\n\n")).toBe(true);
+    expect(out.startsWith("# ztide\n\nAn IDE for agents.\n\n")).toBe(true);
   });
 
   it("drops an item without touching its neighbours", () => {
@@ -190,10 +190,10 @@ describe("editing", () => {
 
   it("edits the preamble, which is where a #-organised file lives", () => {
     const doc = parseDoc(FIXTURES.typical);
-    doc.preamble = "# Canopy\n\nAn IDE for agents, rewritten.";
+    doc.preamble = "# ztide\n\nAn IDE for agents, rewritten.";
     doc.preambleDirty = true;
     const out = serializeDoc(doc);
-    expect(out.startsWith("# Canopy\n\nAn IDE for agents, rewritten.\n\n## Commands")).toBe(true);
+    expect(out.startsWith("# ztide\n\nAn IDE for agents, rewritten.\n\n## Commands")).toBe(true);
   });
 });
 

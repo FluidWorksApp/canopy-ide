@@ -1,4 +1,4 @@
-//! The environment a process needs when Canopy did not come from a terminal.
+//! The environment a process needs when ztide did not come from a terminal.
 //!
 //! A GUI app on macOS is launched by `launchd`, not by a shell, so it inherits
 //! `/usr/bin:/bin:/usr/sbin:/sbin` and nothing else — no `/opt/homebrew/bin`, no

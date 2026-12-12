@@ -2,7 +2,7 @@
 //!
 //! The stock `@tauri-apps/plugin-notification` path posts a notification and
 //! forgets it: on desktop the plugin calls `notify_rust::Notification::show()`,
-//! which has no response handler at all. macOS still activates Canopy when the
+//! which has no response handler at all. macOS still activates ztide when the
 //! banner is clicked — it was posted under our bundle id — so a click raised
 //! the window and dropped the user wherever they happened to be. "An agent
 //! finished in project X, terminal 12" arrived as a banner that, clicked, told
@@ -19,14 +19,14 @@
 //! notification still shows, it just can't be routed. Nothing calls a
 //! platform-specific API from the frontend — `notify_native` is the one door.
 //!
-//! Whether something may interrupt while Canopy is in front is the frontend's
+//! Whether something may interrupt while ztide is in front is the frontend's
 //! call (`shouldReachOS` in `src/attention.ts`): a teammate's message does,
 //! everything else waits for the window to lose focus. macOS has its own rule
 //! — `NSUserNotificationCenter` files a notification from the frontmost app
 //! straight into Notification Center without a banner unless its delegate
 //! answers `shouldPresentNotification:` with YES — and mac_notification_sys's
 //! delegate does not implement that method. So without
-//! `present_while_frontmost`, a bundled Canopy that is in front silently
+//! `present_while_frontmost`, a bundled ztide that is in front silently
 //! swallowed every banner the frontend asked for. (A dev build posts as
 //! Terminal, which is usually not frontmost, so dev builds could still show it.)
 
@@ -116,7 +116,7 @@ fn post_macos(app: AppHandle, title: String, body: String, target: Option<String
 
 /// Teach mac_notification_sys's `NotificationCenterDelegate` to answer
 /// `userNotificationCenter:shouldPresentNotification:` with YES, so a banner
-/// shows even while Canopy is the frontmost app. macOS only asks when it has
+/// shows even while ztide is the frontmost app. macOS only asks when it has
 /// already decided not to present, so this never adds a banner the frontend
 /// did not request — the decision of who may interrupt stays in
 /// `shouldReachOS`. Added at runtime because the delegate class lives inside
@@ -199,7 +199,7 @@ mod tests {
     use objc2::sel;
 
     /// The delegate mac_notification_sys installs must let banners through
-    /// while Canopy is frontmost; without it a focused app never shows one.
+    /// while ztide is frontmost; without it a focused app never shows one.
     #[test]
     fn delegate_presents_while_frontmost() {
         let cls = AnyClass::get(c"NotificationCenterDelegate")

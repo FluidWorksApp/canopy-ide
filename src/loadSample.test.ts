@@ -12,7 +12,7 @@ describe("the status bar graph's samples", () => {
     expect(s).toEqual({ cpu: 0.25, mem: 0.25 });
   });
 
-  it("on a desktop, shares Canopy's CPU over the cores and reads the computer's memory", () => {
+  it("on a desktop, shares ztide's CPU over the cores and reads the computer's memory", () => {
     const s = loadSample({ cpu: 200, mem_bytes: GB, procs: 3, includes_webviews: true, system: { availableBytes: 12 * GB, totalBytes: 16 * GB } }, 8);
     expect(s).toEqual({ cpu: 0.25, mem: 0.25 });
   });

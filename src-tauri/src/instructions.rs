@@ -1,6 +1,6 @@
 //! Agent instruction files: discovery, reading and writing.
 //!
-//! Every agent Canopy launches is shaped by markdown on disk it never shows the
+//! Every agent ztide launches is shaped by markdown on disk it never shows the
 //! user — `CLAUDE.md`, `AGENTS.md`, `.cursor/rules/*.mdc`, `SKILL.md` packs,
 //! subagent definitions — spread across the project *and* the home directory, in
 //! locations that differ per CLI. This module is the map.

@@ -108,7 +108,7 @@ function SourceRow({
       <label
         className={`mcp-source-switch ${changed ? "mcp-source-switch-changed" : ""}`}
         title={managed
-          ? "Canopy's context bridge is managed from Settings → Agents"
+          ? "ztide's context bridge is managed from Settings → Agents"
           : pending
             ? "Approve or reject this project server from Claude Code"
             : selected

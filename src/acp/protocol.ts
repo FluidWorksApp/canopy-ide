@@ -1,7 +1,7 @@
 /** Wire shapes for the Agent Client Protocol (https://agentclientprotocol.com),
  *  protocol version 1: JSON-RPC 2.0, one message per line over stdio.
  *
- *  Only what Canopy sends or reads is typed. Everything else on a message is
+ *  Only what ztide sends or reads is typed. Everything else on a message is
  *  ignored, so an agent's vendor extensions (`_kiro.dev/...`, `_meta`) degrade
  *  to silence instead of a throw. */
 
@@ -37,12 +37,12 @@ export const RPC_METHOD_NOT_FOUND = -32601;
 export const RPC_INVALID_PARAMS = -32602;
 export const RPC_INTERNAL_ERROR = -32603;
 
-/** What Canopy offers the agent. Nothing is advertised that is not
+/** What ztide offers the agent. Nothing is advertised that is not
  *  implemented. `fs` is on only when the session was given file handlers
  *  (see `acpClientCapabilities`). `terminal` is never offered: the agent keeps
  *  running its own shell, which the permission policy in permissions.ts gates,
- *  and Canopy has no pty it could lend per tool call. `auth.terminal` is not
- *  advertised either, so agents never ask Canopy to run an interactive login;
+ *  and ztide has no pty it could lend per tool call. `auth.terminal` is not
+ *  advertised either, so agents never ask ztide to run an interactive login;
  *  the person is told what to run instead (`authHint`). */
 export interface AcpClientCapabilities {
   fs: { readTextFile: boolean; writeTextFile: boolean };
@@ -77,7 +77,7 @@ export interface AcpAgentCapabilities {
 }
 
 /** `type` is absent or 'agent' when the agent signs in by itself; 'terminal'
- *  needs an interactive login Canopy does not offer. */
+ *  needs an interactive login ztide does not offer. */
 export interface AcpAuthMethod {
   id: string;
   name?: string;
@@ -98,7 +98,7 @@ export const RPC_AUTH_REQUIRED = -32000;
 export const RPC_SESSION_CLOSED = -32002;
 /** The request was cancelled by `$/cancel_request`. */
 export const RPC_REQUEST_CANCELLED = -32800;
-/** Canopy refused a file request (outside root, read-only, protected path). */
+/** ztide refused a file request (outside root, read-only, protected path). */
 export const RPC_FORBIDDEN = -32003;
 
 export interface AcpConfigValue {

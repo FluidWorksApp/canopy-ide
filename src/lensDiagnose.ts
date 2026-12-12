@@ -4,7 +4,7 @@
 // Diagnosing and fixing are separate runs on purpose (Torres: "always separate
 // diagnosing from fixing"). The diagnosis is an askBrain call, which is
 // read-only by construction — plan mode plus a writer-tool denylist, no MCP,
-// no Canopy tools — so a diagnosis cannot edit anything even if it wanted to.
+// no ztide tools — so a diagnosis cannot edit anything even if it wanted to.
 // Only "Fix it" hands the diagnosis to the existing Build session, which is
 // the fixing agent and already verifies and checkpoints its own work.
 //

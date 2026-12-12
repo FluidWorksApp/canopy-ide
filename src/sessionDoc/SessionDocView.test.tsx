@@ -2,13 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { askBrain, BrainAnswer } from "../brainCall";
 import type { LedgerDraft, LedgerEntry } from "../ledger";
-import type { HandoffCard } from "../teamMessaging/cardSchema";
 import { assembleSessionDoc } from "./assemble";
-import { buildHandoffCard } from "./card";
 import { resetNarrativesForTests, storeNarrative } from "./narrative";
-import { ReceivedHandoffView, SessionDocView, type SessionDocDeps } from "./SessionDocView";
-import { ChatCard } from "../components/ChatCard";
-import { OPEN_SESSION_DOC_EVENT, type SessionDocRequest } from "./events";
+import { SessionDocView, type SessionDocDeps } from "./SessionDocView";
+import type { SessionDocRequest } from "./events";
 
 vi.mock("../prWatchStore", () => ({ watchedPaths: () => [] }));
 
@@ -83,8 +80,6 @@ function makeDeps(over: Partial<SessionDocDeps> = {}) {
       appended.push(draft);
       return { ...draft, id: "h1", ts: 1, root: "/repo/app" } as LedgerEntry<unknown>;
     }) as never,
-    share: vi.fn(),
-    buildCard: buildHandoffCard,
     copy: vi.fn(async () => {}),
     launch: vi.fn(async () => ({ started: true, note: "Started an agent in /repo/app." })),
     agents: async () => [
@@ -235,12 +230,6 @@ describe("SessionDocView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy as markdown" }));
     expect(deps.copy).toHaveBeenCalledWith(expect.stringContaining("PS: ping me"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Send to a teammate…" }));
-    await waitFor(() => expect(deps.share).toHaveBeenCalled(), WAIT);
-    const card = (deps.share as ReturnType<typeof vi.fn>).mock.calls[0][0] as HandoffCard;
-    expect(card).toMatchObject({ type: "handoff", session: SID, title: "Passwordless login" });
-    expect(card.packet).toContain("PS: ping me");
-
     fireEvent.click(screen.getByRole("button", { name: "Continue in a new agent…" }));
     const start = await screen.findByRole("button", { name: "Start agent from this packet" }, WAIT);
     await waitFor(() => expect((screen.getByLabelText("Agent") as HTMLSelectElement).value).toBe("brain-cli"), WAIT);
@@ -253,32 +242,6 @@ describe("SessionDocView", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Resume the original session" }));
     expect(onResume).toHaveBeenCalled();
-  });
-});
-
-describe("receiving a handoff", () => {
-  it("a handoff card's Take over opens the packet, which starts an agent here", async () => {
-    const md = "# Handoff: Passwordless login\n\n## Next steps\n\n1. Write tests";
-    const card = await buildHandoffCard({ title: "Passwordless login", agent: "claude", sessionId: SID, markdown: md });
-    const opened: SessionDocRequest[] = [];
-    const listen = (e: Event) => opened.push((e as CustomEvent<SessionDocRequest>).detail);
-    window.addEventListener(OPEN_SESSION_DOC_EVENT, listen);
-    const message = { id: "00000000-0000-4000-8000-000000000001", sender: "bob", recipient: "me", text: "x", created: 1, card };
-    render(<ChatCard message={message as never} userId="me" messages={[message as never]} name={(id) => (id === "bob" ? "Bob" : id)} />);
-    expect(screen.getByText(/handed off by Bob/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Take over" }));
-    window.removeEventListener(OPEN_SESSION_DOC_EVENT, listen);
-    expect(opened[0]).toMatchObject({ kind: "received", packet: md, from: "Bob", session: SID });
-    cleanup();
-
-    const { deps } = makeDeps();
-    render(<ReceivedHandoffView request={opened[0] as Extract<SessionDocRequest, { kind: "received" }>} onClose={() => {}} deps={deps} />);
-    expect(screen.getByText(/1\. Write tests/)).toBeTruthy();
-    const start = screen.getByRole("button", { name: "Start agent from this packet" });
-    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false), WAIT);
-    fireEvent.click(start);
-    await screen.findByText("Started an agent in /repo/app.", undefined, WAIT);
-    expect(deps.launch).toHaveBeenCalledWith(expect.objectContaining({ agent: "brain-cli", prompt: expect.stringContaining(md) }));
   });
 });
 

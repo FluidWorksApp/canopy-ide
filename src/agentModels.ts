@@ -18,11 +18,11 @@ export interface ModelChoice {
 }
 
 /**
- * `inline` — the CLI takes the model name on the command line, so Canopy can
+ * `inline` — the CLI takes the model name on the command line, so ztide can
  * offer the list itself and switch in one click.
  *
  * `picker` — the command opens the CLI's own chooser in the terminal, and the
- * user picks there. Canopy must not name models for these: their catalogues
+ * user picks there. ztide must not name models for these: their catalogues
  * are per-account (which providers you have keys for, which models your org
  * enabled), so the only list that is right is the one the CLI itself draws.
  */
@@ -100,7 +100,7 @@ export const MODEL_SWITCH: Record<string, ModelSwitch> = {
   //   amp: its only "/model" string is a `provider/model` format error.
 };
 
-/** The switch for an agent, or null when Canopy has no verified way to change
+/** The switch for an agent, or null when ztide has no verified way to change
  *  that CLI's model — which is also the answer for an unidentified terminal. */
 export const modelSwitchFor = (agent?: string | null): ModelSwitch | null =>
   (agent && MODEL_SWITCH[agent]) || null;

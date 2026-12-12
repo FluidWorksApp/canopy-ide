@@ -13,7 +13,7 @@ const QUESTION =
 
 /** Build defaults to action, but an unmistakable question stays read-only.
  * Direct requests such as “can you fix this?” win over their question-shaped
- * grammar because they still ask Canopy to change the project. */
+ * grammar because they still ask ztide to change the project. */
 export function vibeRequestMode(message: string): VibeRequestMode {
   const text = message.trim();
   if (!text) return "change";

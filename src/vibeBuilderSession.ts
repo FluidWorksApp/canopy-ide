@@ -136,7 +136,7 @@ export interface VibeBuilderSessionOptions {
   /** Why there is no check command, when there is none — the one sentence
    *  `inferVibeCheck` produces for a project a non-coder set up. Without it the
    *  turn records `check: unknown` forever and says nothing about why, which
-   *  leaves a permanently `incomplete` turn looking like a Canopy fault rather
+   *  leaves a permanently `incomplete` turn looking like a ztide fault rather
    *  than a missing script the user can add in one line. */
   checkCaveat?: string | null;
   /** The project's other component directories. Writable alongside the
@@ -296,7 +296,7 @@ export interface VibeBuilderSessionDeps {
    *  verification summary into the task panels. */
   updateMetadata(runId: string, metadata: unknown): Promise<unknown>;
   reserveAttempt: typeof reserveAttempt;
-  /** Every route Canopy could launch this turn on, with its fleet state. */
+  /** Every route ztide could launch this turn on, with its fleet state. */
   listRoutes(): Promise<RouteCandidate[]>;
   /** Runs one repair task for a reported problem. Injectable so tests never
    *  launch an agent; the default dynamic-imports the runtime, because a
@@ -751,7 +751,7 @@ async function reviewGitCheckpoint(args: {
   };
 }
 
-/** Every CLI Canopy could route this project onto, with its live fleet state
+/** Every CLI ztide could route this project onto, with its live fleet state
  *  and the models that family currently offers. Only CLIs with a known family
  *  are candidates — a route whose family we cannot name cannot be ranked. */
 async function listNativeRoutes(): Promise<RouteCandidate[]> {
@@ -1312,7 +1312,7 @@ export class VibeBuilderSession implements BuilderSession {
    *  The rest is `TaskRun`'s shape. `label` is what the turn was launched as
    *  and `title` is what it was about, which is the same split every other row
    *  uses. `appInstance` is deliberately absent: a Build attempt still running
-   *  when Canopy quits SHOULD be swept to `interrupted` by the startup sweep,
+   *  when ztide quits SHOULD be swept to `interrupted` by the startup sweep,
    *  and claiming an instance would exempt it from exactly that. */
   private historyMetadata(goal: string, cli: string): Record<string, unknown> {
     return {
@@ -1555,7 +1555,7 @@ export class VibeBuilderSession implements BuilderSession {
     }
     const intent = parseVibeIntent(message);
     // Linking a service changes the application, so the Build agent owns the
-    // actual turn. Canopy still performs the secret-safety preflight below,
+    // actual turn. ztide still performs the secret-safety preflight below,
     // but the old path stopped at a generated five-step guide and never sent
     // the person's request anywhere. The guide then appeared as a question
     // even though it contained no single thing a person could answer.
@@ -2447,7 +2447,7 @@ export class VibeBuilderSession implements BuilderSession {
           );
         }
         break;
-      // Canopy asked itself for permission and had nobody to answer. Left
+      // ztide asked itself for permission and had nobody to answer. Left
       // alone the turn ends looking successful, and what reaches a
       // non-engineer is the model's own advice to go and grant the tools —
       // in a screen that does not exist. The attempt ends on it instead, and
@@ -2455,7 +2455,7 @@ export class VibeBuilderSession implements BuilderSession {
       // vibeFailover).
       case "blocked": {
         this.lastRunnerError =
-          `Canopy requested permissions to use ${event.tool} in a session it started itself, ` +
+          `ztide requested permissions to use ${event.tool} in a session it started itself, ` +
           "and the request had nobody to answer it.";
         if (reservation) {
           void this.persist(() =>
@@ -2630,7 +2630,7 @@ export class VibeBuilderSession implements BuilderSession {
     const check = await this.runProjectChecks(at);
     if (turnEpoch !== this.turnEpoch) return;
     // With no command to run, the default note ("no configured check command is
-    // available") describes Canopy's state rather than the user's: it never
+    // available") describes ztide's state rather than the user's: it never
     // says the turn stays unverified until a check script exists, which is the
     // only part they can act on. Recorded on the observation, so the durable
     // ledger carries the reason and not just the absence.
@@ -2709,9 +2709,9 @@ export class VibeBuilderSession implements BuilderSession {
     }
     // A failed check is not a result to report. It is a problem to solve.
     //
-    // This is the hole the person kept falling into: Canopy ran `pnpm run
+    // This is the hole the person kept falling into: ztide ran `pnpm run
     // build`, it exited 1, the captured output said in plain English
-    // "node_modules missing, did you mean to install?" — and Canopy wrote that
+    // "node_modules missing, did you mean to install?" — and ztide wrote that
     // to an artifact and told them "Verification found a problem". It had the
     // fault, the fix and the authority, and used none of them, because repair
     // was wired only to a server crashing three times.
@@ -2779,7 +2779,7 @@ export class VibeBuilderSession implements BuilderSession {
     );
     this.pendingCheckpoint = null;
 
-    // A reversible checkpoint that passed every policy gate is Canopy's job,
+    // A reversible checkpoint that passed every policy gate is ztide's job,
     // not a Git decision to delegate to someone in Build mode. The successful
     // commit itself arms future observations; no first-run confirmation card
     // is needed.
@@ -3097,7 +3097,7 @@ export class VibeBuilderSession implements BuilderSession {
       bin: agentCliFor(cli)?.bin ?? this.options.cliBin,
       policy: {
         systemPromptAppend:
-          (this.options.onBootstrapReady ? "This project has no application yet. Implement the person's brief in the existing project directory. Default to React, TypeScript and Vite for a web app unless the brief requires a different stack. Add dev, build and check scripts, a lockfile and tests for core behavior. Install dependencies, build and check the app. For database features prefer a local Supabase stack or Firebase emulators, preserve migrations/rules/indexes in source, and add seeded authenticated CRUD and authorization tests. Never provision or change production to make a local preview work. Canopy will discover and supervise the created app after this turn. " : "") +
+          (this.options.onBootstrapReady ? "This project has no application yet. Implement the person's brief in the existing project directory. Default to React, TypeScript and Vite for a web app unless the brief requires a different stack. Add dev, build and check scripts, a lockfile and tests for core behavior. Install dependencies, build and check the app. For database features prefer a local Supabase stack or Firebase emulators, preserve migrations/rules/indexes in source, and add seeded authenticated CRUD and authorization tests. Never provision or change production to make a local preview work. ztide will discover and supervise the created app after this turn. " : "") +
           `You are the Build-mode collaborator for ${this.options.projectName}. ` +
           `The project components and their observed runtime/data topology are ${JSON.stringify({
             components: (this.options.projectComponents ?? []).map((component) => ({
@@ -3117,8 +3117,8 @@ export class VibeBuilderSession implements BuilderSession {
           "If they ask for a change, make it actually run: create or update every affected component, preserve database schema changes as migrations, install what it needs, build it, and check your own work. " +
           "Test database changes locally when a local workflow exists. For a managed provider, prefer an already-linked account API or provider MCP tool over a shell CLI. If no account route is linked, use canopy_ask_user to ask the person to link their provider account; if account linking is unavailable or they decline, use the provider's authenticated CLI as the fallback. Never ask them to paste a long-lived provider access token into chat. Never push a managed database migration merely because Build opened; inspect migration status and ask explicitly before changing remote schema or data, whether the operation uses an API, MCP tool, or CLI. " +
           "Explain outcomes in plain language — the person reading you does not read stack traces. " +
-          "Preview always runs on local development servers in the project browser. A request to preview must never deploy to a hosting provider or change production resources. Deployment means publishing to production through Canopy's explicit publish flow. " +
-          "Canopy runs verification independently.",
+          "Preview always runs on local development servers in the project browser. A request to preview must never deploy to a hosting provider or change production resources. Deployment means publishing to production through ztide's explicit publish flow. " +
+          "ztide runs verification independently.",
         permissionMode: grant.permissionMode,
         // The whole sidecar, not the three tools someone thought of. Nobody is
         // sitting in this session to answer a prompt, and a Build turn reaches
@@ -3350,7 +3350,7 @@ export class VibeBuilderSession implements BuilderSession {
           id: `checkpoint-changed-${reservation.attempt.attemptId}-${this.deps.now()}`,
           kind: "notice",
           prompt: "The project changed while I was saving it.",
-          detail: "I left everything as-is. Canopy will try the checkpoint again after the next change.",
+          detail: "I left everything as-is. ztide will try the checkpoint again after the next change.",
         });
         return;
       }

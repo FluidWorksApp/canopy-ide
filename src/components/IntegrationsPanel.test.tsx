@@ -146,7 +146,7 @@ describe("IntegrationsPanel", () => {
 
     expect(screen.getByText("Backend platforms")).toBeTruthy();
     expect(screen.getByText("Secrets & security")).toBeTruthy();
-    expect(screen.getByText("Canopy uses a linked API first, then a provider CLI when needed.")).toBeTruthy();
+    expect(screen.getByText("ztide uses a linked API first, then a provider CLI when needed.")).toBeTruthy();
     expect(screen.getAllByText("CLI · API · MCP").length).toBeGreaterThan(0);
     const supabaseRow = screen.getByText("Supabase").closest(".integration-provider-row");
     expect(supabaseRow?.textContent).toContain("needed");

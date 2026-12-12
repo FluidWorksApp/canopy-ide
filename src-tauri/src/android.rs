@@ -220,15 +220,10 @@ fn adb(sdk: &Sdk, serial: Option<&str>) -> Command {
 
 // ---------- devices ----------
 
-/// Everything adb can see, parsed from `devices -l`, with the label of each
-/// device another machine lent this one.
+/// Everything adb can see, parsed from `devices -l`.
 pub fn devices(sdk: &Sdk) -> Result<Vec<Device>, String> {
     let out = run(adb(sdk, None).args(["devices", "-l"]))?;
-    let mut list = parse_devices(&out);
-    for device in &mut list {
-        device.label = remote_label(&device.serial);
-    }
-    Ok(list)
+    Ok(parse_devices(&out))
 }
 
 fn parse_devices(out: &str) -> Vec<Device> {
@@ -272,138 +267,6 @@ pub fn android_devices(project_dir: Option<String>) -> Result<Vec<Device>, Strin
 
 // ---------- devices on other machines ----------
 //
-// A device whose adbd listens on another machine's loopback reaches this
-// computer through that machine's preview tunnel (workspace_forward.rs) as a
-// local port. `adb connect 127.0.0.1:<port>` then makes it an ordinary device
-// of this computer's adb server, so the Device tab, the device hub's stream and
-// the `canopy_device_*` tools all use it unchanged. The renderer decides when
-// (src/devices/remoteAndroid.ts); this keeps the names and the teardown.
-
-type Labels = std::sync::Mutex<std::collections::HashMap<String, String>>;
-/// Serial (`127.0.0.1:<port>`) to label, for devices attached here.
-static REMOTE: std::sync::LazyLock<Labels> = std::sync::LazyLock::new(Default::default);
-
-const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(12);
-const DISCONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-
-pub fn remote_label(serial: &str) -> Option<String> {
-    REMOTE.lock().ok()?.get(serial).cloned()
-}
-
-/// Only a forwarded port on this computer's loopback: nothing here may point
-/// this computer's adb at an arbitrary host.
-fn forwarded_address(address: &str) -> Result<u16, String> {
-    address
-        .strip_prefix("127.0.0.1:")
-        .and_then(|port| port.parse::<u16>().ok())
-        .filter(|port| *port > 0)
-        .ok_or_else(|| format!("not a forwarded device address: {address}"))
-}
-
-/// `adb connect` exits 0 when it fails, so its words decide.
-fn connect_succeeded(out: &str) -> bool {
-    let out = out.to_ascii_lowercase();
-    out.contains("connected to") && !out.contains("failed") && !out.contains("cannot")
-}
-
-fn adb_timed(sdk: &Sdk, args: &[&str], timeout: std::time::Duration) -> Result<String, String> {
-    let mut cmd = adb(sdk, None);
-    cmd.args(args);
-    match crate::devicehub::run_with_timeout(cmd, timeout) {
-        Ok(out) => {
-            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            Ok(match (text.is_empty(), err.is_empty()) {
-                (_, true) => text,
-                (true, false) => err,
-                (false, false) => format!("{text}\n{err}"),
-            })
-        }
-        Err(crate::devicehub::RunFailure::TimedOut) => {
-            Err(format!("adb {} did not finish in time", args.join(" ")))
-        }
-        Err(crate::devicehub::RunFailure::Spawn(e)) => Err(e),
-    }
-}
-
-/// Attach a forwarded device to this computer's adb under `label`, and say
-/// what adb then thinks of it (`device`, `offline`, `unauthorized`, or
-/// `missing` when adb accepted the address but lists nothing there).
-#[tauri::command]
-pub async fn android_remote_connect(
-    project_dir: Option<String>,
-    address: String,
-    label: String,
-) -> Result<String, String> {
-    forwarded_address(&address)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let sdk = sdk_or_err(project_dir.as_deref())?;
-        let out = adb_timed(&sdk, &["connect", &address], CONNECT_TIMEOUT)?;
-        if !connect_succeeded(&out) {
-            return Err(if out.is_empty() {
-                format!("adb could not connect to {address}")
-            } else {
-                out
-            });
-        }
-        let label = label.trim();
-        if let Ok(mut remote) = REMOTE.lock() {
-            if label.is_empty() {
-                remote.remove(&address);
-            } else {
-                remote.insert(address.clone(), label.chars().take(120).collect());
-            }
-        }
-        let state = devices(&sdk)?
-            .into_iter()
-            .find(|d| d.serial == address)
-            .map(|d| d.state)
-            .unwrap_or_else(|| "missing".into());
-        Ok(state)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// Let go of a forwarded device. Not an error when adb had already let go.
-#[tauri::command]
-pub async fn android_remote_disconnect(
-    project_dir: Option<String>,
-    address: String,
-) -> Result<(), String> {
-    forwarded_address(&address)?;
-    if let Ok(mut remote) = REMOTE.lock() {
-        remote.remove(&address);
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        let sdk = sdk_or_err(project_dir.as_deref())?;
-        adb_timed(&sdk, &["disconnect", &address], DISCONNECT_TIMEOUT).map(|_| ())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// On quit: every forwarded device goes with the tunnels that carried it, so
-/// this computer's adb is not left holding dead `127.0.0.1:<port>` entries.
-pub fn disconnect_remote_all() {
-    let serials: Vec<String> = match REMOTE.lock() {
-        Ok(mut remote) => remote.drain().map(|(serial, _)| serial).collect(),
-        Err(_) => return,
-    };
-    if serials.is_empty() {
-        return;
-    }
-    let Some(sdk) = resolve(None).sdk else {
-        return;
-    };
-    for serial in serials {
-        let _ = adb_timed(
-            &sdk,
-            &["disconnect", &serial],
-            std::time::Duration::from_secs(2),
-        );
-    }
-}
 
 // ---------- emulators ----------
 
@@ -991,95 +854,6 @@ fn local_dir(project_dir: &str) -> Option<&str> {
 
 // ---------- staging files from a cloud workspace ----------
 
-/// An APK built in a cloud workspace is copied here, in slices, before it is
-/// installed on a device attached to this computer.
-const STAGE_DIR: &str = "canopy-android-stage";
-const STAGE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
-const STAGE_KEEP_SECS: u64 = 24 * 60 * 60;
-
-fn stage_name_ok(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    (5..=128).contains(&name.len())
-        && (lower.ends_with(".apk") || lower.ends_with(".apks"))
-        && !name.starts_with('.')
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-}
-
-/// Write one slice of a staged file under `dir`. The first slice (offset 0)
-/// starts the file afresh and clears day-old leftovers; each later slice must
-/// land exactly at the current end. Returns the file's path once `done`.
-pub fn stage_slice(
-    dir: &Path,
-    name: &str,
-    offset: u64,
-    bytes: &[u8],
-    done: bool,
-) -> Result<Option<PathBuf>, String> {
-    use std::io::Write;
-    if !stage_name_ok(name) {
-        return Err(format!("not a stageable APK name: {name}"));
-    }
-    if offset.saturating_add(bytes.len() as u64) > STAGE_MAX_BYTES {
-        return Err("that APK is larger than 1 GB; Canopy won't copy it here".into());
-    }
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let path = dir.join(name);
-    if offset == 0 {
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for entry in entries.flatten() {
-                let old = entry
-                    .metadata()
-                    .ok()
-                    .and_then(|m| m.modified().ok())
-                    .and_then(|t| t.elapsed().ok())
-                    .is_some_and(|age| age.as_secs() > STAGE_KEEP_SECS);
-                if old {
-                    let _ = std::fs::remove_file(entry.path());
-                }
-            }
-        }
-        let _ = std::fs::remove_file(&path);
-    } else {
-        let have = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        if have != offset {
-            return Err(format!(
-                "staging {name} lost its place (have {have} bytes, slice starts at {offset})"
-            ));
-        }
-    }
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .map_err(|e| e.to_string())?;
-    file.write_all(bytes).map_err(|e| e.to_string())?;
-    Ok(done.then_some(path))
-}
-
-/// Copy one slice of a cloud workspace's APK to this computer (see
-/// `stage_slice`); resolves with the local path once the last slice lands.
-#[tauri::command]
-pub async fn android_stage_file(
-    name: String,
-    offset: u64,
-    b64: String,
-    done: bool,
-) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        use base64::Engine;
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(b64.as_bytes())
-            .map_err(|e| format!("invalid slice: {e}"))?;
-        let dir = std::env::temp_dir().join(STAGE_DIR);
-        stage_slice(&dir, &name, offset, &bytes, done)
-            .map(|p| p.map(|p| p.to_string_lossy().to_string()))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1121,42 +895,6 @@ mod tests {
     #[test]
     fn ignores_comments_and_other_keys() {
         assert_eq!(parse_sdk_dir("#sdk.dir=/nope\nndk.dir=/x\n"), None);
-    }
-
-    #[test]
-    fn only_a_loopback_port_may_be_attached() {
-        assert_eq!(forwarded_address("127.0.0.1:52011"), Ok(52011));
-        assert!(forwarded_address("10.0.0.5:5555").is_err());
-        assert!(forwarded_address("127.0.0.1:0").is_err());
-        assert!(forwarded_address("127.0.0.1:5555 x").is_err());
-        assert!(forwarded_address("emulator-5554").is_err());
-    }
-
-    #[test]
-    fn reads_adb_connect_by_its_words_not_its_exit_code() {
-        assert!(connect_succeeded("connected to 127.0.0.1:52011"));
-        assert!(connect_succeeded("already connected to 127.0.0.1:52011"));
-        assert!(!connect_succeeded(
-            "failed to connect to '127.0.0.1:52011': Connection refused"
-        ));
-        assert!(!connect_succeeded(
-            "cannot connect to 127.0.0.1:52011: Operation timed out"
-        ));
-        assert!(!connect_succeeded(""));
-    }
-
-    #[test]
-    fn a_lent_device_carries_its_label_until_let_go() {
-        REMOTE
-            .lock()
-            .unwrap()
-            .insert("127.0.0.1:52999".into(), "redroid12 on build-box".into());
-        assert_eq!(
-            remote_label("127.0.0.1:52999").as_deref(),
-            Some("redroid12 on build-box")
-        );
-        REMOTE.lock().unwrap().remove("127.0.0.1:52999");
-        assert_eq!(remote_label("127.0.0.1:52999"), None);
     }
 
     #[test]
@@ -1270,33 +1008,4 @@ mod tests {
         assert_eq!(local_dir(here), Some(here));
     }
 
-    #[test]
-    fn stages_an_apk_in_order_and_refuses_bad_names_and_gaps() {
-        let dir = std::env::temp_dir().join(format!("canopy-stage-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(
-            stage_slice(&dir, "a1b2.apk", 0, b"PK", false).unwrap(),
-            None
-        );
-        assert!(
-            stage_slice(&dir, "a1b2.apk", 5, b"x", false).is_err(),
-            "a gap is refused"
-        );
-        let path = stage_slice(&dir, "a1b2.apk", 2, b"zz", true)
-            .unwrap()
-            .unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"PKzz");
-        assert!(path.starts_with(&dir));
-        for bad in [
-            "../x.apk", "a/b.apk", "a\\b.apk", "x.exe", ".apk", "evil..sh",
-        ] {
-            assert!(stage_slice(&dir, bad, 0, b"x", true).is_err(), "{bad}");
-        }
-        // Starting again replaces the old copy.
-        let again = stage_slice(&dir, "a1b2.apk", 0, b"Q", true)
-            .unwrap()
-            .unwrap();
-        assert_eq!(std::fs::read(&again).unwrap(), b"Q");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }

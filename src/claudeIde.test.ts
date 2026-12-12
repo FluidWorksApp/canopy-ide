@@ -62,7 +62,7 @@ describe("claudeIdeLaunchEnv", () => {
     expect(claudeIdeLaunchEnv(claude)).toEqual([]);
   });
 
-  it("leaves every other CLI on Canopy's MCP editor tools", () => {
+  it("leaves every other CLI on ztide's MCP editor tools", () => {
     for (const command of ["codex", "gemini", "opencode", "claude-utils run", "bash"]) {
       expect(claudeIdeLaunchEnv({ command, root: "/w" }), command).toEqual([]);
     }

@@ -1,4 +1,4 @@
-// Terminal links follow the same fixed rule as every other URL in Canopy: a
+// Terminal links follow the same fixed rule as every other URL in ztide: a
 // plain click opens internally and a command-click opens the OS browser.
 import { IS_MAC } from "./platform";
 import { commandHeld, format } from "./shortcuts";
@@ -481,7 +481,7 @@ export function createLinkHint(host: HTMLElement): LinkHint {
         const label = el.querySelector<HTMLElement>(".term-link-hint-label");
         const chip = el.querySelector<HTMLElement>(".term-link-hint-chord");
         if (label)
-          label.textContent = kind === "folder" ? `Open folder in ${IS_MAC ? "Finder" : "the file manager"}` : kind === "file" ? "Open file in Canopy" : "Open in Canopy";
+          label.textContent = kind === "folder" ? `Open folder in ${IS_MAC ? "Finder" : "the file manager"}` : kind === "file" ? "Open file in ztide" : "Open in ztide";
         if (chip) {
           chip.textContent = kind === "url" ? `${LINK_CHORD} for browser` : "";
           chip.hidden = kind !== "url";

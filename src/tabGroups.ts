@@ -148,12 +148,11 @@ export function settleGroups(
  *  named here as plain strings so this module stays free of the view. */
 export const DOC_STACKS: { key: string; label: string; types: readonly string[] }[] = [
   { key: "workspaces", label: "Workspaces", types: ["agent"] },
-  { key: "files", label: "Files", types: ["file", "collab"] },
+  { key: "files", label: "Files", types: ["file"] },
   { key: "browser", label: "Browser", types: ["preview"] },
   { key: "tasks", label: "Tasks", types: ["ticket", "task-history", "workflows"] },
   { key: "reviews", label: "Reviews", types: ["pr", "review"] },
   { key: "history", label: "History", types: ["branch", "commit"] },
-  { key: "team", label: "Team", types: ["chat", "shared-project"] },
 ];
 
 /** The generic documents stack — where an unrecognised tab type lands. */

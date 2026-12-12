@@ -141,7 +141,7 @@ export function scanDiffForSecrets(diff: string): SecretScanResult {
  *  is safe to state and only the value is not; carrying it here makes the
  *  artifact self-explanatory to someone reading it later without the finding
  *  beside it, and leaks nothing the finding record does not already say. */
-export const redactionMarker = (rule: string) => `[redacted by Canopy: ${rule}]`;
+export const redactionMarker = (rule: string) => `[redacted by ztide: ${rule}]`;
 
 /** Replace credential-shaped spans with a marker, keeping the surrounding diff
  *  readable.

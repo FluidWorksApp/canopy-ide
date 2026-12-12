@@ -1,4 +1,4 @@
-// Ash — the Canopy mark read as a face. Everything about the mascot that isn't
+// Ash — the ztide mark read as a face. Everything about the mascot that isn't
 // SVG: the state vocabulary, the map from an agent's lifecycle onto it, the
 // size ladder, and the two-character terminal form.
 

@@ -69,7 +69,7 @@ describe("the envelope line", () => {
     expect(line).toContain("caret at line 120");
   });
 
-  it("says it is Canopy's, not the user's", () => {
+  it("says it is ztide's, not the user's", () => {
     // The model has to be able to tell the envelope from the user's words in
     // a cold resumed transcript, where the brief may be turns away.
     expect(spotlightEnvelope(file())).toContain("not the user's words");

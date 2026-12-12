@@ -48,7 +48,6 @@ export function useCompaction(o: {
   /** A terminal here is running the session. */
   live: boolean;
   lifeState: string;
-  remote: boolean;
   /** The account the session ran under (its digest's profile). */
   profile?: string | null;
   activity: ipc.SessionActivity | null;
@@ -57,7 +56,7 @@ export function useCompaction(o: {
   refresh(): void;
 }): Compaction {
   const [state, setState] = useState<CompactionPhase>({ phase: "idle" });
-  const plan = compactPlan({ agent: o.agent, live: o.live, lifeState: o.lifeState, remote: o.remote });
+  const plan = compactPlan({ agent: o.agent, live: o.live, lifeState: o.lifeState });
   const supported = !!o.sessionId && compactCommand(o.agent, { kind: "all" }) !== null;
   const compactions = o.activity?.compactions.length ?? 0;
   const latest = useRef(o);
@@ -78,7 +77,7 @@ export function useCompaction(o: {
       const o = latest.current;
       const scope = { ...cur.scope, note } as CompactScope;
       const command = compactCommand(o.agent, scope);
-      const p = compactPlan({ agent: o.agent, live: o.live, lifeState: o.lifeState, remote: o.remote });
+      const p = compactPlan({ agent: o.agent, live: o.live, lifeState: o.lifeState });
       if (!command || p.route === "unavailable") {
         setState({ phase: "failed", message: p.route === "unavailable" ? p.why : "Nothing to send." });
         return;

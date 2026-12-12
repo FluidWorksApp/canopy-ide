@@ -1,6 +1,6 @@
 // A snapshot must not hand back what the vault promised never to show.
 //
-// canopy_vault_fill's whole contract is "Canopy types the password into the
+// canopy_vault_fill's whole contract is "ztide types the password into the
 // page's own fields; you never see it". The fill honours that — but a snapshot
 // taken afterwards reads every input's `value`, so the secret came straight
 // back out through a different door, into the agent's context and its

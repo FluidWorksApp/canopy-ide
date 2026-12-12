@@ -247,7 +247,7 @@ fn age_penalty(ts: i64, now: i64) -> f64 {
 /// Drop documents left in the pre-agent-column shape, and unbookmark the files
 /// they came from. Returns how many rows went.
 ///
-/// Two builds of Canopy can be running against one `~/.canopy` — a packaged app
+/// Two builds of ztide can be running against one `~/.canopy` — a packaged app
 /// and a dev build — and the older one's `CREATE TABLE IF NOT EXISTS` accepts
 /// the newer table happily, so its six-column insert lands with agent and cwd
 /// NULL. Nothing else here can clean that up: search drops such a row (a NULL
@@ -465,7 +465,6 @@ pub async fn spot_ingest(
         // Not a window onto another machine's terminal: its output is not
         // this machine's to index.
         map.values()
-            .filter(|s| !ptys.is_proxy(s.id))
             .map(|s| (s.id, s.title.lock().unwrap().clone(), s.cwd.clone()))
             .collect()
     } else {

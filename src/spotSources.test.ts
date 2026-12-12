@@ -426,7 +426,7 @@ describe("indexRows", () => {
   });
 
   it("opens a conversation even when no digest describes it", async () => {
-    // The whole point of indexing every agent: a hit whose session Canopy has
+    // The whole point of indexing every agent: a hit whose session ztide has
     // no hook record for used to be dropped, which is how entire CLIs went
     // missing from search while their transcripts sat in the index.
     vi.spyOn(ipc, "spotSearch").mockResolvedValue([hit()]);
