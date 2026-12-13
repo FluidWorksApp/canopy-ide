@@ -365,8 +365,8 @@ describe("AgentDetailsCard", () => {
   });
 
   it("shows agent icons on Lineage rows and opens the subagent's own conversation on click", async () => {
-    const { container } = setup();
-    const iconBadge = container.querySelector('.agent-card-sub-icon[data-agent="claude"]');
+    setup();
+    const iconBadge = document.querySelector('.agent-card-sub-icon[data-agent="claude"]');
     expect(iconBadge).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /semantic_reviewer/ }));

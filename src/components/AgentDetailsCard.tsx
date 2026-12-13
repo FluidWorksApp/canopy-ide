@@ -473,7 +473,7 @@ function SubagentConversationDialog({
             <div className="subagent-conv-note">
               {subagent.status === "running"
                 ? "Sub-agent is starting — waiting for its first turn…"
-                : "No conversation transcript was recorded for this sub-agent."}
+                : "No text was returned."}
             </div>
           )}
 
