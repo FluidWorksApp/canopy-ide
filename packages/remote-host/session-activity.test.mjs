@@ -14,7 +14,7 @@ test('a background agent from launch to report, and the context it left',()=>{
   L({type:'user',timestamp:'2026-10-26T06:58:58.000Z',message:{content:'<task-notification> <task-id>a3fa</task-id> <tool-use-id>toolu_1</tool-use-id> <status>completed</status> <result>This agent\'s report was delivered to you as a message.</result> <usage><subagent_tokens>74476</subagent_tokens><tool_uses>22</tool_uses><duration_ms>206624</duration_ms></usage> </task-notification>'}}),
  ]);
  assert.equal(a.subagents.length,1);
- assert.deepEqual({...a.subagents[0],started_ms:0,ended_ms:0},{id:'toolu_1',agent_id:'a3fa',description:'Reliability research',kind:'general-purpose',status:'done',background:true,started_ms:0,ended_ms:0,duration_ms:206624,tokens:74476,tool_uses:22,result:'Review is the bottleneck.'});
+ assert.deepEqual({...a.subagents[0],started_ms:0,ended_ms:0},{id:'toolu_1',agent_id:'a3fa',description:'Reliability research',kind:'general-purpose',model:null,prompt:null,status:'done',background:true,started_ms:0,ended_ms:0,duration_ms:206624,tokens:74476,tool_uses:22,result:'Review is the bottleneck.'});
  assert.deepEqual(a.context,{model:'claude-opus-5-5',tokens:44846,at_ms:Date.parse('2026-10-26T06:50:00.000Z')});
 });
 
@@ -63,9 +63,9 @@ test('found through the profile home, read incrementally, unknown CLIs answer no
   assert.equal(await sessionActivity(home,{sessionId:'abc-123',agent:'other'}),null);
   assert.equal(await sessionActivity(home,{sessionId:'../x',agent:'claude'}),null);
   // Subagent conversation transcript under <session_id>/subagents/agent-<agentId>.jsonl
-  const subDir=join(home,'.claude','projects','p','abc-123','subagents');
+  const subDir=path.join(home,'.claude','projects','p','abc-123','subagents');
   await mkdir(subDir,{recursive:true});
-  await writeFile(join(subDir,'agent-sub99.jsonl'),[
+  await writeFile(path.join(subDir,'agent-sub99.jsonl'),[
    L({type:'user',timestamp:'2026-10-27T10:00:00Z',message:{content:'Build iPhone NFC support'}}),
    L({type:'attachment',timestamp:'2026-10-27T10:00:01Z'}),
    L({type:'assistant',timestamp:'2026-10-27T10:00:02Z',message:{model:'claude-sonnet-4-6',content:[
