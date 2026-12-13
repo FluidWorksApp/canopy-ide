@@ -99,3 +99,38 @@ export function leaveThisMac(registry: EnvironmentRegistry = liveEnvironments): 
   // are stable for the page, so joining again reuses them.
   stopListeningToMachine(THIS_MAC_ENV);
 }
+
+/** Silently reconnect disconnected BYOM machines on window focus / network
+ *  wake. Because BYOM machines are the user's own hardware (never metered cloud
+ *  VMs), re-establishing the connection on wake has zero billing side effects. */
+export function installByomWakeReconnect(
+  registry: EnvironmentRegistry = liveEnvironments,
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  let running = false;
+  const wake = () => {
+    if (running || document.hidden) return;
+    const ids = [...open.keys()]
+      .filter((env) => env.startsWith("remote:"))
+      .map((env) => env.slice("remote:".length));
+    if (!ids.length) return;
+    running = true;
+    void Promise.allSettled(
+      ids.map(async (id) => {
+        const env = targetKey({ kind: "remote", workspaceId: id });
+        const entry = registry.get(env);
+        if (entry && entry.status === "connected") return;
+        open.delete(env);
+        await connectMachine(id, undefined, registry);
+      }),
+    ).finally(() => {
+      running = false;
+    });
+  };
+  window.addEventListener("focus", wake);
+  window.addEventListener("online", wake);
+  return () => {
+    window.removeEventListener("focus", wake);
+    window.removeEventListener("online", wake);
+  };
+}

@@ -269,7 +269,7 @@ import {
   type QuitStopAllAsk,
 } from "./quitStopAll";
 import { QuitStopAllDialog } from "./components/QuitStopAllDialog";
-import { startCreditWatcher } from "./credits";
+import { installByomWakeReconnect } from "./environments/live";
 import {
   checkForUpdateAnyChannel,
   installUpdate,
@@ -1871,9 +1871,7 @@ export default function App() {
       setSettingsOpen({ tab });
     };
     window.addEventListener("canopy:open-settings", openSettings);
-    // Warns once per crossing when the account balance runs low or out while
-    // managed workspaces are in use (credits.ts).
-    const stopCreditWatcher = startCreditWatcher();
+    const stopWakeReconnect = installByomWakeReconnect();
     void ipc.hookBridgePath().then(setHookPath);
     // A relay may already be live (hot reload in dev, a future auto-start) —
     // ask rather than assume "off".
@@ -1885,7 +1883,7 @@ export default function App() {
       cancelled = true;
       window.removeEventListener("keydown", keys);
       window.removeEventListener("canopy:open-settings", openSettings);
-      stopCreditWatcher();
+      stopWakeReconnect();
       if (zoomHideTimer.current !== null)
         window.clearTimeout(zoomHideTimer.current);
       subs.forEach((s) => void s.then((fn) => fn()));
