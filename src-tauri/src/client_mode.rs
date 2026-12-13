@@ -19,6 +19,13 @@ pub struct RemoteConnection {
     pub expires_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_account_key: Option<String>,
+    /// Stable host identity verified against `/.well-known/canopy/host` before
+    /// sending bearer tokens across failover routes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<String>,
+    /// Ordered candidate routes for multi-route failover (LAN -> Tailscale -> Tunnel).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<String>,
 }
 #[derive(Default)]
 pub struct RemoteConnectionState(pub Mutex<Option<RemoteConnection>>);
@@ -236,7 +243,19 @@ fn is_tailnet_name(host: &str) -> bool {
     })
 }
 
-/// A connection the app may send a token to: https, or http to loopback or a tailnet name.
+fn is_private_lan_ipv4(host: &str) -> bool {
+    let Ok(ip) = host.parse::<std::net::Ipv4Addr>() else {
+        return false;
+    };
+    let [a, b, _, _] = ip.octets();
+    a == 10
+        || (a == 192 && b == 168)
+        || (a == 172 && (16..=31).contains(&b))
+        || (a == 100 && (64..=127).contains(&b))
+}
+
+/// A connection the app may send a token to: https, or http to loopback,
+/// private LAN, or a tailnet name.
 pub(crate) fn check_connection(connection: &RemoteConnection) -> Result<(), String> {
     let endpoint =
         reqwest::Url::parse(&connection.endpoint).map_err(|_| "Invalid host endpoint")?;
@@ -244,9 +263,12 @@ pub(crate) fn check_connection(connection: &RemoteConnection) -> Result<(), Stri
         endpoint.host_str(),
         Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
     );
-    // Tailscale encrypts tailnet traffic, so its MagicDNS names may use plain http.
+    // Tailscale encrypts tailnet traffic, so its MagicDNS names may use plain http;
+    // private RFC1918 LAN routes are accepted for local-network canopy-host machines.
     let tailnet = endpoint.host_str().is_some_and(is_tailnet_name);
-    if !(endpoint.scheme() == "https" || (endpoint.scheme() == "http" && (loopback || tailnet)))
+    let private_lan = endpoint.host_str().is_some_and(is_private_lan_ipv4);
+    if !(endpoint.scheme() == "https"
+        || (endpoint.scheme() == "http" && (loopback || tailnet || private_lan)))
         || !endpoint.username().is_empty()
         || endpoint.password().is_some()
         || connection
@@ -1396,12 +1418,15 @@ mod own_machine_tests {
             client_id: None,
             expires_at: None,
             credential_account_key: None,
+            host_id: None,
+            routes: Vec::new(),
         }
     }
 
     #[test]
     fn tokens_go_only_to_https_loopback_or_tailnet_names() {
         assert!(check_connection(&connection("http://127.0.0.1:8787")).is_ok());
+        assert!(check_connection(&connection("http://192.168.1.40:8787")).is_ok());
         assert!(check_connection(&connection("http://box.tail1234.ts.net:8787")).is_ok());
         assert!(check_connection(&connection("https://vm.example")).is_ok());
         assert!(check_connection(&connection("http://vm.example:8787")).is_err());
