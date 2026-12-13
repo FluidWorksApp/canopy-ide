@@ -22,7 +22,7 @@ export function credentialFileName(name){
 
 /** The scratch folders, resolved; one that does not exist is left out. */
 export async function scratchRoots(home,{tmp=os.tmpdir(),extra=['/tmp','/var/tmp']}={}){
- const wanted=[...(home?[path.join(home,'.canopy','sessions'),path.join(home,'.canopy','spot')]:[]),tmp,...extra];
+ const wanted=[...(home?[path.join(home,'.canopy','sessions'),path.join(home,'.canopy','spot'),path.join(home,'.gemini','antigravity-cli','brain')]:[]),tmp,...extra];
  const roots=[];
  for(const root of wanted){try{const real=await realpath(root);if(!roots.includes(real))roots.push(real);}catch{}}
  return roots;

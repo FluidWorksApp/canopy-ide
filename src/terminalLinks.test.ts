@@ -15,6 +15,7 @@ import {
   opensLink,
   LINK_CHORD,
   terminalFileLinks,
+  parseFileUri,
 } from "./terminalLinks";
 import { IS_MAC } from "./platform";
 
@@ -313,6 +314,56 @@ describe("paths, as far as the file system says they reach", () => {
     expect(await linksAt(["open https://example.com/image.png"], 0, async () => {
       throw new Error("not asked");
     })).toEqual([]);
+  });
+
+  it("resolves home-relative ~/ paths using the probe's expanded path", async () => {
+    const raw = "~/.gemini/antigravity-cli/brain/abc/audit.md";
+    const resolved = "/Users/me/.gemini/antigravity-cli/brain/abc/audit.md";
+    const probe: PathProbe = async (paths) => {
+      const found = new Map<string, { isDir: boolean; resolved?: string }>();
+      if (paths.includes(raw)) found.set(raw, { isDir: false, resolved });
+      return found;
+    };
+    const [link] = await linksAt([`See ${raw} for details.`], 0, probe);
+    expect(link).toMatchObject({ path: resolved, isDir: false });
+    expect(link.range).toEqual({ start: { x: 5, y: 1 }, end: { x: 4 + raw.length, y: 1 } });
+  });
+
+  it("does not emit unexpanded ~/ paths when the file system cannot be probed", async () => {
+    const broken: PathProbe = async () => {
+      throw new Error("no file system");
+    };
+    expect(await linksAt(["See ~/.gemini/audit.md now"], 0, broken)).toEqual([]);
+  });
+});
+
+describe("parseFileUri", () => {
+  it("parses local file:// URIs with percent-encoding and line hashes", () => {
+    expect(parseFileUri("file:///Users/me/My%20Notes/plan.md#L12-L34")).toEqual({
+      path: "/Users/me/My Notes/plan.md",
+      line: 12,
+    });
+    expect(parseFileUri("file://localhost/Users/me/audit.md#42")).toEqual({
+      path: "/Users/me/audit.md",
+      line: 42,
+    });
+    expect(parseFileUri("file:///Users/me/main.ts:19:4")).toEqual({
+      path: "/Users/me/main.ts",
+      line: 19,
+    });
+  });
+
+  it("normalizes Windows drive file URIs", () => {
+    expect(parseFileUri("file:///C:/Users/me/notes.md#L7")).toEqual({
+      path: "C:/Users/me/notes.md",
+      line: 7,
+    });
+  });
+
+  it("rejects non-file schemes and non-local hosts", () => {
+    expect(parseFileUri("https://example.com/a.md")).toBeNull();
+    expect(parseFileUri("javascript:alert(1)")).toBeNull();
+    expect(parseFileUri("file://remote-host/share/secret.txt")).toBeNull();
   });
 });
 

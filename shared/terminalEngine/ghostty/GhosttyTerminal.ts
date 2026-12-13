@@ -1223,20 +1223,35 @@ export class GhosttyTerminal {
     if (handler && at.line >= base) {
       const row = at.line - base;
       const uri = this.call((wasm) => wasm.hyperlink_at(row, at.col), undefined);
-      if (uri && /^https?:/i.test(uri)) {
+      if (uri && /^(?:https?|file):/i.test(uri)) {
+        const sameAt = (r: number, c: number) =>
+          this.call((wasm) => wasm.hyperlink_at(r, c), undefined) === uri;
+        let startRow = row;
         let from = at.col;
+        while (from > 0 && sameAt(startRow, from - 1)) from--;
+        // Follow a wrapped OSC 8 hyperlink backwards across adjacent rows.
+        while (from === 0 && startRow > 0 && sameAt(startRow - 1, this.cols - 1)) {
+          startRow--;
+          from = this.cols - 1;
+          while (from > 0 && sameAt(startRow, from - 1)) from--;
+        }
+        let endRow = row;
         let to = at.col + 1;
-        const same = (c: number) => this.call((wasm) => wasm.hyperlink_at(row, c), undefined) === uri;
-        while (from > 0 && same(from - 1)) from--;
-        while (to < this.cols && same(to)) to++;
+        while (to < this.cols && sameAt(endRow, to)) to++;
+        // Follow a wrapped OSC 8 hyperlink forwards across adjacent rows.
+        while (to === this.cols && endRow + 1 < this.rows && sameAt(endRow + 1, 0)) {
+          endRow++;
+          to = 1;
+          while (to < this.cols && sameAt(endRow, to)) to++;
+        }
         const range = {
-          start: { x: from + 1, y: at.line + 1 },
-          end: { x: to, y: at.line + 1 },
+          start: { x: from + 1, y: base + startRow + 1 },
+          end: { x: to, y: base + endRow + 1 },
         };
         return {
-          line: at.line,
+          line: base + startRow,
           from,
-          endLine: at.line,
+          endLine: base + endRow,
           to,
           text: uri,
           activate: (e) => handler.activate(e, uri, range),

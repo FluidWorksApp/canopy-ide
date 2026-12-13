@@ -27,6 +27,11 @@ test('an agent scratchpad file under the temp folder is readable',async()=>{
   const session=path.join(w.home,'.canopy','sessions','s1','plan.md');
   await writeFile(session,'plan');
   assert.equal(await scratchFile(session,w.home,w.options),session);
+  const agyDir=path.join(w.home,'.gemini','antigravity-cli','brain','conv-1');
+  await mkdir(agyDir,{recursive:true});
+  const agyArtifact=path.join(agyDir,'audit.md');
+  await writeFile(agyArtifact,'# audit\n');
+  assert.equal(await scratchFile(agyArtifact,w.home,w.options),agyArtifact);
  }finally{await w.done();}
 });
 

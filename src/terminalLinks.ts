@@ -254,13 +254,54 @@ export interface PathLink {
   isDir: boolean;
 }
 
-/** Answers which of `paths` exist, and whether each is a folder. Missing paths
- *  are left out. Throws when the file system cannot be asked at all. */
-export type PathProbe = (paths: string[]) => Promise<Map<string, { isDir: boolean }>>;
+/** Parse a terminal OSC 8 `file://` URI into an absolute filesystem path plus
+ *  an optional 1-based line number (`#L12`, `#L12-L34`, `#12`, or `:12`).
+ *  Rejects non-`file:` schemes and non-local hosts (e.g. `file://remote/share`). */
+export function parseFileUri(uri: string): { path: string; line?: number } | null {
+  if (!/^file:/i.test(uri)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "file:") return null;
+  const host = parsed.hostname.toLowerCase();
+  if (host && host !== "localhost") return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(parsed.pathname);
+  } catch {
+    return null;
+  }
+  // Windows file URIs arrive as `/C:/Users/...` — drop the leading slash.
+  if (/^\/[A-Za-z]:[\\/]/.test(decoded)) decoded = decoded.slice(1);
+  if (!/^(?:\/|[A-Za-z]:[\\/])/.test(decoded)) return null;
 
-/** Where a path can start: a slash (not two: that is a URL's) or a drive
- *  letter, at the start of the text or after a space, bracket, quote or `=`. */
-const PATH_START = /(?:^|(?<=[\s([{<'"`=]))(?:\/(?!\/)|[A-Za-z]:[\\/])/g;
+  let line: number | undefined;
+  const hash = parsed.hash.replace(/^#/, "");
+  const hashLine = /^L?(\d+)(?:-L?\d+)?$/i.exec(hash);
+  if (hashLine) {
+    line = Number(hashLine[1]);
+  }
+  const at = withLine(decoded);
+  return {
+    path: at.path,
+    line: line ?? at.line,
+  };
+}
+
+/** Answers which of `paths` exist, and whether each is a folder. Missing paths
+ *  are left out. `resolved` carries the expanded absolute path for `~/` links.
+ *  Throws when the file system cannot be asked at all. */
+export type PathProbe = (
+  paths: string[],
+) => Promise<Map<string, { isDir: boolean; resolved?: string }>>;
+
+/** Where a path can start: a slash (not two: that is a URL's), a home-relative
+ *  `~/`, or a drive letter, at the start of the text or after a space, bracket,
+ *  quote or `=`. */
+const PATH_START = /(?:^|(?<=[\s([{<'"`=]))(?:\/(?!\/)|~\/|[A-Za-z]:[\\/])/g;
 /** Characters that end a sentence or a quote, not a path, when they end the
  *  words read. Each is tried both ways: a folder can be named "Notes (2026)". */
 const TRAILING = /[.,;:!?)\]}>'"`\u2026\u3002\uff0c\u3001\uff1b\uff1a\uff01\uff1f]$/;
@@ -370,7 +411,7 @@ export async function findPathLinks(text: string, probe: PathProbe, { before = t
       }
     }
   }
-  let found: Map<string, { isDir: boolean }> | null;
+  let found: Map<string, { isDir: boolean; resolved?: string }> | null;
   try {
     found = await probe([...asked]);
   } catch {
@@ -385,14 +426,14 @@ export async function findPathLinks(text: string, probe: PathProbe, { before = t
       // The file system could not be asked: the first word as written, less
       // closing punctuation, as links were found before the file system was.
       const plain = first[first.length - 1];
-      if (plain) best = { ...plain, isDir: false };
+      if (plain && !plain.path.startsWith("~/")) best = { ...plain, isDir: false };
     } else {
       for (const c of all) {
         const hit = found.get(c.path);
         if (!hit || (best && c.end <= best.end)) continue;
         // A folder never carries a line number.
         if (hit.isDir && c.line !== undefined) continue;
-        best = { ...c, isDir: hit.isDir };
+        best = { ...c, path: hit.resolved ?? c.path, isDir: hit.isDir };
       }
     }
     if (!best) continue;
