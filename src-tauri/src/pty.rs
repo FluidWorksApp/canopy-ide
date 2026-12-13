@@ -2000,8 +2000,8 @@ pub(crate) fn default_spawn_memory_env(
     let mut out = Vec::new();
 
     let node_mb = (allowance_mib / 2).clamp(2048, 8192);
-    let node_has_cap = existing_node_options
-        .is_some_and(|raw| raw.contains("--max-old-space-size"));
+    let node_has_cap =
+        existing_node_options.is_some_and(|raw| raw.contains("--max-old-space-size"));
     if !node_has_cap {
         let value = match existing_node_options.map(str::trim) {
             Some(prev) if !prev.is_empty() => format!("{prev} --max-old-space-size={node_mb}"),

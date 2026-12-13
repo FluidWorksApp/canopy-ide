@@ -355,8 +355,7 @@ fn runaway_pause_targets(session: &SessionStats) -> Vec<u32> {
         }
         non_root.push(proc_.pid);
         let is_agent = agent_bin.as_deref().is_some_and(|bin| {
-            proc_.name.eq_ignore_ascii_case(bin)
-                || proc_.cmd.to_ascii_lowercase().contains(bin)
+            proc_.name.eq_ignore_ascii_case(bin) || proc_.cmd.to_ascii_lowercase().contains(bin)
         });
         if !is_agent {
             non_agent.push(proc_.pid);
@@ -446,8 +445,7 @@ fn update_terminal_governor(app: &AppHandle, sys: &mut System, stats: &[SessionS
     let mut elevated = false;
     for status in &snapshot.sessions {
         if status.allowance_bytes > 0
-            && status.current_bytes.saturating_mul(100)
-                >= status.allowance_bytes.saturating_mul(75)
+            && status.current_bytes.saturating_mul(100) >= status.allowance_bytes.saturating_mul(75)
         {
             elevated = true;
         }

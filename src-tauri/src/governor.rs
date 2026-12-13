@@ -154,8 +154,7 @@ pub struct GrantRequest {
 pub const RUNAWAY_PAUSE_MULTIPLIER: u64 = 2;
 
 pub fn exceeds_runaway_pause_threshold(current_bytes: u64, allowance_bytes: u64) -> bool {
-    allowance_bytes > 0
-        && current_bytes >= allowance_bytes.saturating_mul(RUNAWAY_PAUSE_MULTIPLIER)
+    allowance_bytes > 0 && current_bytes >= allowance_bytes.saturating_mul(RUNAWAY_PAUSE_MULTIPLIER)
 }
 
 #[cfg(unix)]
