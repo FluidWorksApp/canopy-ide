@@ -1561,6 +1561,12 @@ export class GhosttyTerminal {
     this.requestPaint();
   }
 
+  /** Release the backing canvas bitmap while this terminal is hidden. */
+  releaseCanvas(): void {
+    this.renderer?.releaseCanvas();
+    this.needsFull = true;
+  }
+
   /** Erase the screen and scrollback, keeping the line the cursor is on. */
   clear(): void {
     this.ensureFresh();

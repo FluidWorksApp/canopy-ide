@@ -149,6 +149,27 @@ pub struct GrantRequest {
     pub increments: Vec<u64>,
 }
 
+/// Runaway safety threshold: only pause a terminal's expendable children if
+/// its memory usage reaches 200% of its allotted allowance (never below 200%).
+pub const RUNAWAY_PAUSE_MULTIPLIER: u64 = 2;
+
+pub fn exceeds_runaway_pause_threshold(current_bytes: u64, allowance_bytes: u64) -> bool {
+    allowance_bytes > 0
+        && current_bytes >= allowance_bytes.saturating_mul(RUNAWAY_PAUSE_MULTIPLIER)
+}
+
+#[cfg(unix)]
+pub(crate) fn resume_pids_signal(pids: &[u32]) {
+    for &pid in pids {
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGCONT);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn resume_pids_signal(_pids: &[u32]) {}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct TerminalBudgetStatus {
     pub id: u32,
@@ -169,6 +190,10 @@ pub struct TerminalBudgetStatus {
     pub grant_request: Option<GrantRequest>,
     pub stop_request_id: String,
     pub cli_key: Option<String>,
+    /// True when the runaway safety brake paused this terminal's processes
+    /// after crossing 200% of its allotted allowance.
+    #[serde(default)]
+    pub paused_runaway: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -271,6 +296,8 @@ struct SessionBudget {
     relief_since_ms: Option<u64>,
     cli_key: Option<String>,
     evaluated_default_cli: Option<String>,
+    paused_runaway: bool,
+    paused_pids: Vec<u32>,
 }
 
 impl SessionBudget {
@@ -316,6 +343,7 @@ impl SessionBudget {
             grant_request: self.pending.clone(),
             stop_request_id: format!("pty-{}-stop-{}", self.id, self.budget_generation),
             cli_key: self.cli_key.clone(),
+            paused_runaway: self.paused_runaway,
         }
     }
 }
@@ -729,6 +757,8 @@ impl TerminalGovernor {
                 relief_since_ms: None,
                 cli_key: observation.cli_key.clone(),
                 evaluated_default_cli: None,
+                paused_runaway: false,
+                paused_pids: Vec::new(),
             });
 
             if observation.cli_key.is_some() {
@@ -926,6 +956,83 @@ impl TerminalGovernor {
         Self::snapshot_locked(&self.inner.lock().unwrap())
     }
 
+    pub fn mark_runaway_paused(
+        &self,
+        id: u32,
+        pids: Vec<u32>,
+        at_ms: u64,
+    ) -> Option<GovernorEvent> {
+        let mut inner = self.inner.lock().unwrap();
+        let session = inner.sessions.get_mut(&id)?;
+        if session.paused_runaway || session.state == BudgetState::Stopping {
+            return None;
+        }
+        session.paused_runaway = true;
+        session.paused_pids = pids;
+        session.budget_generation = session.budget_generation.saturating_add(1);
+        if session.pending.is_none() {
+            inner.next_request = inner.next_request.saturating_add(1);
+            let request_id = format!("pty-{id}-grant-{}", inner.next_request);
+            let session = inner.sessions.get_mut(&id)?;
+            session.pending = Some(GrantRequest {
+                request_id,
+                budget_generation: session.budget_generation,
+                increments: session.grant_choices(),
+            });
+        }
+        let status = inner.sessions.get(&id)?.status();
+        push_incident(
+            &mut inner,
+            GovernorIncident {
+                at_ms,
+                id,
+                event: "runaway_paused",
+                from: Some(status.state),
+                to: Some(status.state),
+                current_bytes: status.current_bytes,
+                allowance_bytes: status.allowance_bytes,
+                detail: "paused runaway process tree after exceeding 200% of allowance",
+            },
+        );
+        Some(GovernorEvent {
+            kind: "runaway_paused",
+            status,
+        })
+    }
+
+    pub fn resume_runaway(
+        &self,
+        id: u32,
+        at_ms: u64,
+    ) -> Result<(Vec<u32>, TerminalBudgetStatus), String> {
+        let mut inner = self.inner.lock().unwrap();
+        let Some(session) = inner.sessions.get_mut(&id) else {
+            return Err(format!("no monitored terminal {id}"));
+        };
+        let pids = std::mem::take(&mut session.paused_pids);
+        let was_paused = std::mem::replace(&mut session.paused_runaway, false);
+        if was_paused {
+            session.budget_generation = session.budget_generation.saturating_add(1);
+        }
+        let status = session.status();
+        if was_paused {
+            push_incident(
+                &mut inner,
+                GovernorIncident {
+                    at_ms,
+                    id,
+                    event: "runaway_resumed",
+                    from: Some(status.state),
+                    to: Some(status.state),
+                    current_bytes: status.current_bytes,
+                    allowance_bytes: status.allowance_bytes,
+                    detail: "resumed paused runaway process tree on user request",
+                },
+            );
+        }
+        Ok((pids, status))
+    }
+
     pub fn incidents(&self) -> Vec<GovernorIncident> {
         self.inner
             .lock()
@@ -1033,6 +1140,12 @@ impl TerminalGovernor {
         }
 
         let mut session = inner.sessions.remove(&id).expect("checked above");
+        let paused_to_resume = if session.paused_runaway {
+            session.paused_runaway = false;
+            std::mem::take(&mut session.paused_pids)
+        } else {
+            Vec::new()
+        };
         session.granted_bytes = session.granted_bytes.saturating_add(increment_bytes);
         session.last_grant = Some(AppliedGrant {
             request_id: request_id.to_string(),
@@ -1079,6 +1192,10 @@ impl TerminalGovernor {
                 detail,
             },
         );
+        drop(inner);
+        if !paused_to_resume.is_empty() {
+            resume_pids_signal(&paused_to_resume);
+        }
         Ok(GrantOutcome {
             applied: true,
             idempotent: false,
@@ -1174,6 +1291,14 @@ impl TerminalGovernor {
             return Err(detail.into());
         }
         let before = session.status();
+        let paused_to_resume = if session.paused_runaway {
+            session.paused_pids.clone()
+        } else {
+            Vec::new()
+        };
+        if !paused_to_resume.is_empty() {
+            resume_pids_signal(&paused_to_resume);
+        }
         if let Err(error) = request_stop() {
             push_incident(
                 &mut inner,
@@ -1191,6 +1316,8 @@ impl TerminalGovernor {
             return Err(format!("could not request graceful terminal stop: {error}"));
         }
         let mut session = inner.sessions.remove(&id).expect("checked above");
+        session.paused_runaway = false;
+        session.paused_pids.clear();
         let from = session.state;
         session.state = BudgetState::Stopping;
         session.pending = None;
@@ -1504,6 +1631,24 @@ pub fn terminal_governor_stop(
         );
     }
     Ok(outcome)
+}
+
+#[tauri::command]
+pub fn terminal_governor_resume(
+    app: AppHandle,
+    state: State<'_, TerminalGovernor>,
+    id: u32,
+) -> Result<TerminalBudgetStatus, String> {
+    let (pids, status) = state.resume_runaway(id, now_ms())?;
+    resume_pids_signal(&pids);
+    let _ = app.emit(
+        "terminal:governor",
+        GovernorEvent {
+            kind: "runaway_resumed",
+            status: status.clone(),
+        },
+    );
+    Ok(status)
 }
 
 #[tauri::command]
@@ -2183,5 +2328,29 @@ mod tests {
         let error = persist_remembered_defaults(&path, &values, &HashMap::new()).unwrap_err();
         assert!(error.contains("full"));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn runaway_pause_only_triggers_at_or_above_200_percent_and_resumes_cleanly() {
+        let allowance = gib(4);
+        assert!(!exceeds_runaway_pause_threshold(gib(4), allowance));
+        assert!(!exceeds_runaway_pause_threshold(gib(6), allowance));
+        assert!(!exceeds_runaway_pause_threshold(gib(8) - 1, allowance));
+        assert!(exceeds_runaway_pause_threshold(gib(8), allowance));
+        assert!(exceeds_runaway_pause_threshold(gib(10), allowance));
+
+        let governor = TerminalGovernor::default();
+        governor.observe(&[(7, gib(8))], gib(16), gib(8), 1_000);
+        let event = governor
+            .mark_runaway_paused(7, vec![1001, 1002], 2_000)
+            .expect("should mark paused");
+        assert_eq!(event.kind, "runaway_paused");
+        assert!(event.status.paused_runaway);
+        // Second mark is a no-op while already paused.
+        assert!(governor.mark_runaway_paused(7, vec![1001], 2_500).is_none());
+
+        let (pids, status) = governor.resume_runaway(7, 3_000).unwrap();
+        assert_eq!(pids, vec![1001, 1002]);
+        assert!(!status.paused_runaway);
     }
 }

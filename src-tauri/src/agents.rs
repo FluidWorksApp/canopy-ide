@@ -21,6 +21,7 @@ use crate::agentid::AgentHint;
 use crate::pty::PtyManager;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
+const FAST_POLL_INTERVAL: Duration = Duration::from_millis(500);
 /// Check listening ports every Nth poll. lsof forks a process, so it is the
 /// costliest thing in the monitor loop, and a dev server's port changes roughly
 /// once per session — 10s is far tighter than the fact ever moves.
@@ -333,10 +334,63 @@ fn listening_ports(_pids: &[u32]) -> HashMap<u32, Vec<u16>> {
     HashMap::new()
 }
 
+/// Select expendable descendant PIDs to pause when a terminal exceeds 200% of
+/// its allowance: prefers child processes below the root shell and agent CLI
+/// so the agent CLI stays responsive; falls back to non-root processes if all
+/// descendants look like agent processes.
+fn runaway_pause_targets(session: &SessionStats) -> Vec<u32> {
+    if session.procs.len() <= 1 {
+        return Vec::new();
+    }
+    let root_pid = session.procs[0].pid;
+    let agent_bin = session
+        .agent_hint
+        .as_ref()
+        .map(|hint| hint.bin.to_ascii_lowercase());
+    let mut non_agent = Vec::new();
+    let mut non_root = Vec::new();
+    for proc_ in &session.procs {
+        if proc_.pid == root_pid {
+            continue;
+        }
+        non_root.push(proc_.pid);
+        let is_agent = agent_bin.as_deref().is_some_and(|bin| {
+            proc_.name.eq_ignore_ascii_case(bin)
+                || proc_.cmd.to_ascii_lowercase().contains(bin)
+        });
+        if !is_agent {
+            non_agent.push(proc_.pid);
+        }
+    }
+    if !non_agent.is_empty() {
+        non_agent
+    } else {
+        non_root
+    }
+}
+
+#[cfg(unix)]
+fn pause_pids_signal(pids: &[u32]) -> Vec<u32> {
+    let mut paused = Vec::new();
+    for &pid in pids {
+        if unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) } == 0 {
+            paused.push(pid);
+        }
+    }
+    paused
+}
+
+#[cfg(not(unix))]
+fn pause_pids_signal(_pids: &[u32]) -> Vec<u32> {
+    Vec::new()
+}
+
 /// Feed the terminal governor from this monitor's already-refreshed process
 /// tree. The only additional refresh is the host-wide memory counters; this
 /// deliberately does not create another process-table walker.
-fn update_terminal_governor(app: &AppHandle, sys: &mut System, stats: &[SessionStats]) {
+/// Returns `true` when any terminal is under elevated memory pressure (≥75% of
+/// its allowance), signaling the monitor loop to poll faster (500 ms).
+fn update_terminal_governor(app: &AppHandle, sys: &mut System, stats: &[SessionStats]) -> bool {
     let host = crate::watchdog::memory_pressure(sys);
     let containment = app.try_state::<crate::containment::ContainmentManager>();
     let observations: Vec<crate::governor::TerminalObservation> = stats
@@ -355,13 +409,14 @@ fn update_terminal_governor(app: &AppHandle, sys: &mut System, stats: &[SessionS
         })
         .collect();
     let Some(governor) = app.try_state::<crate::governor::TerminalGovernor>() else {
-        return;
+        return false;
     };
+    let now_ms = crate::pty::now_ms();
     for event in governor.observe_detailed(
         &observations,
         host.total_bytes,
         host.available_bytes,
-        crate::pty::now_ms(),
+        now_ms,
         |id, allowance| {
             if let Some(containment) = containment.as_ref() {
                 containment.raise_allowance(id, allowance)
@@ -384,6 +439,55 @@ fn update_terminal_governor(app: &AppHandle, sys: &mut System, stats: &[SessionS
         }
         let _ = app.emit("terminal:governor", event);
     }
+
+    // 200% runaway safety brake: never SIGSTOP at 100%, only pause expendable
+    // children if a terminal reaches >= 200% of its allotted allowance.
+    let snapshot = governor.snapshot();
+    let mut elevated = false;
+    for status in &snapshot.sessions {
+        if status.allowance_bytes > 0
+            && status.current_bytes.saturating_mul(100)
+                >= status.allowance_bytes.saturating_mul(75)
+        {
+            elevated = true;
+        }
+        if status.paused_runaway
+            || status.state == crate::governor::BudgetState::Stopping
+            || !crate::governor::exceeds_runaway_pause_threshold(
+                status.current_bytes,
+                status.allowance_bytes,
+            )
+        {
+            continue;
+        }
+        let Some(session) = stats.iter().find(|s| s.id == status.id) else {
+            continue;
+        };
+        let targets = runaway_pause_targets(session);
+        let paused = pause_pids_signal(&targets);
+        if paused.is_empty() {
+            continue;
+        }
+        if let Some(event) = governor.mark_runaway_paused(status.id, paused, now_ms) {
+            crate::notify::notify_native(
+                app.clone(),
+                "Runaway process paused (≥200% memory)".into(),
+                format!(
+                    "{} reached {} MiB against a {} MiB allowance and was paused. Open Canopy to resume, allow more, or stop it.",
+                    if session.title.trim().is_empty() {
+                        session.name.as_str()
+                    } else {
+                        session.title.as_str()
+                    },
+                    event.status.current_bytes / (1024 * 1024),
+                    event.status.allowance_bytes / (1024 * 1024),
+                ),
+                Some(format!("canopy://terminal?pty={}", event.status.id)),
+            );
+            let _ = app.emit("terminal:governor", event);
+        }
+    }
+    elevated
 }
 
 pub fn start_monitor(app: AppHandle) {
@@ -402,8 +506,10 @@ pub fn start_monitor(app: AppHandle) {
             // answer for a given binary only changes when it is reinstalled.
             let mut resolver = crate::agentid::Resolver::default();
             let mut responsible = crate::app_footprint::ResponsibleCache::default();
+            let mut next_sleep = POLL_INTERVAL;
             loop {
-                thread::sleep(POLL_INTERVAL);
+                thread::sleep(next_sleep);
+                next_sleep = POLL_INTERVAL;
                 tick = tick.wrapping_add(1);
                 let manager = app.state::<PtyManager>();
                 // Clone the handles out, then ask each pty what it has in the
@@ -659,7 +765,10 @@ pub fn start_monitor(app: AppHandle) {
                         }
                     }
                 }
-                update_terminal_governor(&app, &mut sys, &stats);
+                let elevated = update_terminal_governor(&app, &mut sys, &stats);
+                if elevated {
+                    next_sleep = FAST_POLL_INTERVAL;
+                }
                 if let Some(cache) = app.try_state::<StatsCache>() {
                     *cache.0.lock().unwrap() = stats.clone();
                 }

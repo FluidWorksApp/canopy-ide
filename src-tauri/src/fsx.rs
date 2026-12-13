@@ -476,9 +476,12 @@ pub(crate) fn touches_git_state(path: &str) -> bool {
 
 fn ignored_watch_path(path: &str) -> bool {
     let normalized = path.replace('\\', "/");
-    normalized
-        .split('/')
-        .any(|component| component == "node_modules" || component == ".git")
+    normalized.split('/').any(|component| {
+        matches!(
+            component,
+            "node_modules" | ".git" | "target" | ".next" | "dist" | "build" | ".venv"
+        )
+    })
 }
 
 /// Merge a native callback into the root's single bounded pending batch. Only
@@ -2436,6 +2439,10 @@ mod tests {
         assert!(ignored_watch_path(r"C:\w\repo\node_modules"));
         assert!(ignored_watch_path(r"C:\w\repo\.git\objects\ab\cd"));
         assert!(ignored_watch_path(r"C:\w\repo\.git"));
+        assert!(ignored_watch_path("/w/repo/target/debug/deps/app.d"));
+        assert!(ignored_watch_path("/w/repo/.next/cache/webpack/a"));
+        assert!(ignored_watch_path("/w/repo/dist/index.js"));
+        assert!(ignored_watch_path("/w/repo/.venv/lib/python3.12"));
         assert!(!ignored_watch_path(r"C:\w\repo\src\main.rs"));
 
         for p in [
