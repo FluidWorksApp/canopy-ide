@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,realpath,mkdir,writeFile,appendFile,rm} from 'node:fs/promises';
 import os from 'node:os';import path from 'node:path';
-import {activityFromLines,sessionActivity} from './session-activity.mjs';
+import {activityFromLines,conversationFromLines,sessionActivity,subagentConversation} from './session-activity.mjs';
 
 const L=v=>JSON.stringify(v);
 
@@ -62,5 +62,27 @@ test('found through the profile home, read incrementally, unknown CLIs answer no
   assert.equal(a.subagents[0].status,'done');
   assert.equal(await sessionActivity(home,{sessionId:'abc-123',agent:'other'}),null);
   assert.equal(await sessionActivity(home,{sessionId:'../x',agent:'claude'}),null);
+  // Subagent conversation transcript under <session_id>/subagents/agent-<agentId>.jsonl
+  const subDir=join(home,'.claude','projects','p','abc-123','subagents');
+  await mkdir(subDir,{recursive:true});
+  await writeFile(join(subDir,'agent-sub99.jsonl'),[
+   L({type:'user',timestamp:'2026-10-27T10:00:00Z',message:{content:'Build iPhone NFC support'}}),
+   L({type:'attachment',timestamp:'2026-10-27T10:00:01Z'}),
+   L({type:'assistant',timestamp:'2026-10-27T10:00:02Z',message:{model:'claude-sonnet-4-6',content:[
+    {type:'text',text:'Checking NFC entitlements.'},
+    {type:'tool_use',id:'tu1',name:'Read',input:{file_path:'ios/Info.plist'}},
+   ]}}),
+   L({type:'user',timestamp:'2026-10-27T10:00:03Z',message:{content:[{type:'tool_result',tool_use_id:'tu1',is_error:true,content:'Missing entitlement'}]}}),
+  ].join('\n')+'\n');
+  const conv=await subagentConversation(home,{sessionId:'abc-123',agent:'claude',agentId:'sub99'});
+  assert.equal(conv.model,'claude-sonnet-4-6');
+  assert.equal(conv.messages.length,3);
+  assert.equal(conv.messages[0].role,'user');
+  assert.equal(conv.messages[1].tools[0].name,'Read');
+  assert.equal(conv.messages[1].tools[0].summary,'ios/Info.plist');
+  assert.equal(conv.messages[2].role,'tool_error');
+  assert.equal(await subagentConversation(home,{sessionId:'abc-123',agent:'claude',agentId:'../bad'}),null);
+  const direct=conversationFromLines([L({type:'assistant',message:{content:'hi'}})]);
+  assert.equal(direct.messages[0].text,'hi');
  }finally{await rm(home,{recursive:true,force:true});}
 });

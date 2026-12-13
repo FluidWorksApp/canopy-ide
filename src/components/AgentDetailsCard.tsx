@@ -27,7 +27,14 @@ import {
   taskHeadline,
   type AgentTask,
 } from "../agentTasks";
-import { fmtSpan, subagentSpan, useSessionActivity } from "../sessionActivity";
+import {
+  fmtSpan,
+  readSubagentConversation,
+  subagentSpan,
+  useSessionActivity,
+  type ActivityKey,
+} from "../sessionActivity";
+import { fmtTokens } from "../format";
 import { liveEnvironments } from "../environments/live";
 import { openRemoteFile } from "../environments/remoteFiles";
 import { collectAssets, previewAssets, type Asset } from "../agentAssets";
@@ -260,15 +267,243 @@ function ChecksBadge({ pr }: { pr: ipc.PrInfo }) {
   );
 }
 
+/** Best-effort CLI brand id from a thread's subtitle (e.g. "Claude Code · haiku" -> "claude"). */
+function inferAgentId(subtitle?: string): string | null {
+  if (!subtitle) return null;
+  const s = subtitle.toLowerCase();
+  if (s.includes("claude")) return "claude";
+  if (s.includes("antigravity") || s.includes("agy")) return "agy";
+  if (s.includes("codex")) return "codex";
+  if (s.includes("opencode")) return "opencode";
+  if (s.includes("cursor")) return "cursor";
+  if (s.includes("aider")) return "aider";
+  if (s.includes("grok")) return "grok";
+  if (s.includes("amp")) return "amp";
+  if (s.includes("kiro")) return "kiro";
+  if (s.includes("oh-my-pi") || s.includes("omp")) return "omp";
+  return null;
+}
+
+/** Normalize agent aliases ("antigravity" -> "agy") for AgentIcon brand lookup. */
+function brandIdFor(agent: string): string {
+  const lower = agent.trim().toLowerCase();
+  if (lower === "antigravity") return "agy";
+  return lower || "claude";
+}
+
+/** Spacious live conversation viewer for an in-CLI subagent (Claude Code, etc.),
+ *  reading `subagents/agent-<id>.jsonl` and polling every 2.5s while running. */
+function SubagentConversationDialog({
+  subagent,
+  agent,
+  activityKey,
+  now,
+  onClose,
+}: {
+  subagent: ipc.SubagentRun;
+  agent: string;
+  activityKey: ActivityKey | null;
+  now: number;
+  onClose: () => void;
+}) {
+  const [conv, setConv] = useState<ipc.SubagentConversation | null>(null);
+  const [loading, setLoading] = useState(Boolean(subagent.agent_id && activityKey));
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!activityKey || !subagent.agent_id) {
+      setConv(null);
+      setLoading(false);
+      return;
+    }
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const poll = async (initial: boolean) => {
+      if (initial) setLoading(true);
+      const next = await readSubagentConversation(activityKey, subagent.agent_id!);
+      if (!alive) return;
+      setConv(next);
+      setLoading(false);
+      if (subagent.status === "running") {
+        timer = setTimeout(() => void poll(false), 2500);
+      }
+    };
+    void poll(true);
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [
+    activityKey?.agent,
+    activityKey?.sessionId,
+    activityKey?.cwd,
+    activityKey?.profile,
+    activityKey?.env,
+    subagent.agent_id,
+    subagent.status,
+  ]);
+
+  const span = subagentSpan(subagent, now);
+  const model = conv?.model ?? subagent.model ?? null;
+  const messages = conv?.messages ?? [];
+  const hasUserPrompt = messages.some((m) => m.role === "user" && m.text.trim().length > 0);
+  const lastAssistantText = [...messages].reverse().find((m) => m.role === "assistant" && m.text)?.text ?? "";
+  const showFallbackResult =
+    Boolean(subagent.result?.trim()) &&
+    (!lastAssistantText || !lastAssistantText.includes(subagent.result!.trim().slice(0, 60)));
+
+  return createPortal(
+    <div
+      className="subagent-conv-scrim"
+      role="presentation"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="subagent-conv-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${subagent.description || "Sub-agent"} conversation`}
+      >
+        <header className="subagent-conv-head">
+          <div className="subagent-conv-title-row">
+            <span className={`agent-card-sub-icon agent-card-sub-${subagent.status}`}>
+              <AgentIcon id={brandIdFor(agent)} size={15} />
+              <span className="agent-card-sub-dot" aria-hidden="true" />
+            </span>
+            <div className="subagent-conv-titles">
+              <h3>{subagent.description || "(no description)"}</h3>
+              <div className="subagent-conv-meta">
+                <span className={`subagent-conv-status is-${subagent.status}`}>
+                  {subagent.status === "running"
+                    ? "Running"
+                    : subagent.status === "done"
+                      ? "Completed"
+                      : subagent.status === "failed"
+                        ? "Failed"
+                        : "Stopped"}
+                </span>
+                {model && <span>{model}</span>}
+                {subagent.kind && subagent.kind !== "general-purpose" && (
+                  <span>{subagent.kind}</span>
+                )}
+                {span != null && <span>{fmtSpan(span)}</span>}
+                {subagent.tokens != null && <span>{fmtTokens(subagent.tokens)} tokens</span>}
+                {subagent.tool_uses != null && (
+                  <span>
+                    {subagent.tool_uses} tool call{subagent.tool_uses === 1 ? "" : "s"}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="agent-card-icon"
+            title="Close conversation"
+            aria-label="Close conversation"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </header>
+
+        <div className="subagent-conv-body" ref={bodyRef}>
+          {conv?.truncated && (
+            <div className="subagent-conv-note">
+              Showing the most recent {messages.length} turns from this sub-agent's transcript.
+            </div>
+          )}
+
+          {!hasUserPrompt && subagent.prompt && (
+            <div className="subagent-conv-msg is-user">
+              <div className="subagent-conv-role">Task prompt</div>
+              <div className="subagent-conv-text">{subagent.prompt}</div>
+            </div>
+          )}
+
+          {loading && messages.length === 0 && (
+            <div className="subagent-conv-note">Loading sub-agent conversation…</div>
+          )}
+
+          {messages.map((m, idx) => (
+            <div key={idx} className={`subagent-conv-msg is-${m.role}`}>
+              <div className="subagent-conv-role">
+                {m.role === "user"
+                  ? idx === 0
+                    ? "Task prompt"
+                    : "Parent message"
+                  : m.role === "tool_error"
+                    ? "Tool error"
+                    : "Sub-agent"}
+              </div>
+              {m.text && <div className="subagent-conv-text">{m.text}</div>}
+              {m.tools.length > 0 && (
+                <ul className="subagent-conv-tools">
+                  {m.tools.map((tool, ti) => (
+                    <li key={ti}>
+                      <span className="subagent-conv-tool-name">{tool.name}</span>
+                      {tool.summary && (
+                        <span className="subagent-conv-tool-summary">{tool.summary}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+
+          {showFallbackResult && (
+            <div className="subagent-conv-msg is-assistant">
+              <div className="subagent-conv-role">Final summary</div>
+              <div className="subagent-conv-text">{subagent.result}</div>
+            </div>
+          )}
+
+          {!loading && messages.length === 0 && !subagent.prompt && !showFallbackResult && (
+            <div className="subagent-conv-note">
+              {subagent.status === "running"
+                ? "Sub-agent is starting — waiting for its first turn…"
+                : "No conversation transcript was recorded for this sub-agent."}
+            </div>
+          )}
+
+          {subagent.status === "running" && (messages.length > 0 || Boolean(subagent.prompt)) && (
+            <div className="subagent-conv-live">
+              <span className="agent-card-sub-dot" aria-hidden="true" />
+              <span>Working — updating live…</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 /** The agent's sub-agents and spawned child threads, as T3 Code's "Lineage":
  *  live spawned threads (clickable to switch directly between parent and child
  *  threads) and running CLI sub-agents on top, with finished ones collapsed
- *  under "Previous agents". */
+ *  under "Previous agents". Every row displays the CLI's real icon + status,
+ *  and clicking an in-CLI subagent opens its live conversation transcript. */
 function Lineage({
+  agent,
+  activityKey,
   subagents,
   threads = [],
   onSelectThread,
 }: {
+  agent: string;
+  activityKey: ActivityKey | null;
   subagents: readonly ipc.SubagentRun[];
   threads?: readonly LineageThread[];
   onSelectThread?: (tabId: string) => void;
@@ -291,13 +526,18 @@ function Lineage({
     previous.filter((s) => s.status === "failed").length +
     previousThreads.filter((t) => t.status === "failed").length;
   const now = useNow(totalRunning > 0);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openSubagentId, setOpenSubagentId] = useState<string | null>(null);
+  const openSubagent = openSubagentId
+    ? subagents.find((s) => s.id === openSubagentId) ?? null
+    : null;
+
   const threadRow = (t: LineageThread) => {
     const elapsed =
       !t.isRoot && t.status === "running" && t.startedAt != null
         ? Math.max(0, Math.floor(now / 1000) - t.startedAt)
         : null;
     const label = t.subtitle ? `${t.title} · ${t.subtitle}` : t.title;
+    const rowAgent = brandIdFor(t.agent ?? (t.isRoot ? agent : inferAgentId(t.subtitle) ?? agent));
     return (
       <li
         key={`thread:${t.tabId}`}
@@ -315,7 +555,10 @@ function Lineage({
           aria-current={t.active ? "true" : undefined}
           onClick={() => onSelectThread?.(t.tabId)}
         >
-          <span className="agent-card-sub-dot" aria-hidden="true" />
+          <span className="agent-card-sub-icon" data-agent={rowAgent} aria-hidden="true">
+            <AgentIcon id={rowAgent} size={13} />
+            <span className="agent-card-sub-dot" />
+          </span>
           <span className="agent-card-sub-name">{t.title}</span>
           {t.isRoot ? (
             <span className="agent-card-dim agent-card-sub-meta">Parent</span>
@@ -335,17 +578,24 @@ function Lineage({
   };
   const row = (s: ipc.SubagentRun) => {
     const span = subagentSpan(s, now);
-    const open = openId === s.id;
+    const open = openSubagentId === s.id;
+    const rowAgent = brandIdFor(agent);
     return (
-      <li key={s.id} className={`agent-card-sub agent-card-sub-${s.status}`}>
+      <li
+        key={s.id}
+        className={`agent-card-sub agent-card-sub-${s.status}${open ? " agent-card-sub-active" : ""}`}
+      >
         <button
           type="button"
           className="agent-card-sub-btn"
-          title={s.description}
+          title={`View conversation: ${s.description || "(no description)"}`}
           aria-expanded={open}
-          onClick={() => setOpenId(open ? null : s.id)}
+          onClick={() => setOpenSubagentId(open ? null : s.id)}
         >
-          <span className="agent-card-sub-dot" aria-hidden="true" />
+          <span className="agent-card-sub-icon" data-agent={rowAgent} aria-hidden="true">
+            <AgentIcon id={rowAgent} size={13} />
+            <span className="agent-card-sub-dot" />
+          </span>
           <span className="agent-card-sub-name">
             {s.description || "(no description)"}
           </span>
@@ -355,19 +605,6 @@ function Lineage({
             </span>
           )}
         </button>
-        {open && (
-          <div
-            className="agent-card-sub-result"
-            role="region"
-            aria-label={`${s.description || "Agent"} result`}
-          >
-            {s.result?.trim()
-              ? s.result
-              : s.status === "running"
-                ? "Still working…"
-                : "No text was returned."}
-          </div>
-        )}
       </li>
     );
   };
@@ -405,6 +642,15 @@ function Lineage({
           {previousThreads.map(threadRow)}
           {previous.slice(0, MAX_PREVIOUS).map(row)}
         </ul>
+      )}
+      {openSubagent && (
+        <SubagentConversationDialog
+          subagent={openSubagent}
+          agent={agent}
+          activityKey={activityKey}
+          now={now}
+          onClose={() => setOpenSubagentId(null)}
+        />
       )}
     </div>
   );
@@ -690,7 +936,7 @@ export function AgentDetailsCard({
 
   // The sub-agents, read from the session's transcript, polled faster while the
   // agent is working.
-  const activity = useSessionActivity(
+  const activityKey: ActivityKey | null =
     digest?.session_id && !collapsed
       ? {
           agent,
@@ -699,9 +945,10 @@ export function AgentDetailsCard({
           profile: digest.profile ?? null,
           ...(remoteMachine ? { env: remoteMachine.env } : {}),
         }
-      : null,
-    { fast: life?.state === "working" },
-  );
+      : null;
+  const activity = useSessionActivity(activityKey, {
+    fast: life?.state === "working",
+  });
   const subagents = activity?.subagents ?? [];
   // Servers the terminal is running get their own section with a link; the
   // Assets list keeps only the files the agent made.
@@ -1391,6 +1638,8 @@ export function AgentDetailsCard({
       <div className="agent-card-section">
       {subagents.length > 0 || (lineageThreads && lineageThreads.length > 0) ? (
         <Lineage
+          agent={agent}
+          activityKey={activityKey}
           subagents={subagents}
           threads={lineageThreads}
           onSelectThread={onSelectLineageThread}

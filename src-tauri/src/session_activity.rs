@@ -38,6 +38,12 @@ use std::sync::{LazyLock, Mutex};
 const RESULT_CHARS: usize = 600;
 /// Longest description kept.
 const DESCRIPTION_CHARS: usize = 200;
+/// Longest opening prompt kept per subagent for the conversation viewer.
+const PROMPT_CHARS: usize = 2000;
+/// Max bytes read from the tail of a subagent's own JSONL transcript.
+const CONVERSATION_MAX_BYTES: u64 = 2 * 1024 * 1024;
+/// Max conversation messages returned per subagent read.
+const CONVERSATION_MAX_MESSAGES: usize = 150;
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Subagent {
@@ -48,6 +54,10 @@ pub struct Subagent {
     pub description: String,
     /// The subagent type the session asked for ("general-purpose", …).
     pub kind: Option<String>,
+    /// The model requested for the subagent, when specified on the tool call.
+    pub model: Option<String>,
+    /// The opening prompt sent to the subagent.
+    pub prompt: Option<String>,
     /// "running", "done", "failed" or "stopped".
     pub status: String,
     pub background: bool,
@@ -58,6 +68,28 @@ pub struct Subagent {
     pub tool_uses: Option<u64>,
     /// The first stretch of what it reported back, as plain text.
     pub result: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct SubagentToolCall {
+    pub name: String,
+    pub summary: String,
+}
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct SubagentMessage {
+    /// "user" | "assistant" | "tool_error"
+    pub role: String,
+    pub text: String,
+    pub tools: Vec<SubagentToolCall>,
+    pub at_ms: Option<i64>,
+}
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct SubagentConversation {
+    pub model: Option<String>,
+    pub messages: Vec<SubagentMessage>,
+    pub truncated: bool,
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -308,6 +340,15 @@ fn apply_line(st: &mut State, v: &Value) {
                             DESCRIPTION_CHARS,
                         ),
                         kind: input["subagent_type"].as_str().map(str::to_string),
+                        model: input["model"]
+                            .as_str()
+                            .filter(|m| !m.trim().is_empty())
+                            .map(str::to_string),
+                        prompt: input["prompt"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|p| !p.is_empty())
+                            .map(|p| chars(p, PROMPT_CHARS)),
                         status: "running".into(),
                         background: input["run_in_background"] == true,
                         started_ms: at,
@@ -491,6 +532,213 @@ pub async fn session_activity(
     .map_err(|e| e.to_string())
 }
 
+fn valid_agent_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn tool_summary(input: &Value) -> String {
+    for key in [
+        "file_path",
+        "path",
+        "command",
+        "pattern",
+        "query",
+        "url",
+        "description",
+        "prompt",
+    ] {
+        if let Some(s) = input[key].as_str() {
+            let folded = s.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !folded.is_empty() {
+                return chars(&folded, 160);
+            }
+        }
+    }
+    String::new()
+}
+
+/// Parse a subagent's own JSONL transcript into a readable conversation feed.
+pub fn conversation_from_lines<'a>(
+    lines: impl IntoIterator<Item = &'a str>,
+) -> SubagentConversation {
+    let mut model: Option<String> = None;
+    let mut messages: Vec<SubagentMessage> = Vec::new();
+    for line in lines {
+        if line.is_empty() || (!line.contains("\"assistant\"") && !line.contains("\"user\"")) {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let kind = v["type"].as_str().unwrap_or("");
+        let at_ms = ts_ms(&v);
+        match kind {
+            "assistant" => {
+                let msg = &v["message"];
+                if let Some(m) = msg["model"]
+                    .as_str()
+                    .filter(|m| !m.is_empty() && !m.starts_with('<'))
+                {
+                    model = Some(m.to_string());
+                }
+                let mut text_parts: Vec<String> = Vec::new();
+                let mut tools: Vec<SubagentToolCall> = Vec::new();
+                if let Some(items) = msg["content"].as_array() {
+                    for c in items {
+                        match c["type"].as_str().unwrap_or("") {
+                            "text" => {
+                                if let Some(t) = c["text"].as_str() {
+                                    let trimmed = t.trim();
+                                    if !trimmed.is_empty() {
+                                        text_parts.push(trimmed.to_string());
+                                    }
+                                }
+                            }
+                            "tool_use" => {
+                                let name = c["name"].as_str().unwrap_or("Tool").to_string();
+                                tools.push(SubagentToolCall {
+                                    name,
+                                    summary: tool_summary(&c["input"]),
+                                });
+                            }
+                            _ => {}
+                        }
+                    }
+                } else if let Some(t) = msg["content"].as_str() {
+                    let trimmed = t.trim();
+                    if !trimmed.is_empty() {
+                        text_parts.push(trimmed.to_string());
+                    }
+                }
+                let text = chars(&text_parts.join("\n\n"), 4000);
+                if !text.is_empty() || !tools.is_empty() {
+                    messages.push(SubagentMessage {
+                        role: "assistant".into(),
+                        text,
+                        tools,
+                        at_ms,
+                    });
+                }
+            }
+            "user" => {
+                let content = &v["message"]["content"];
+                if let Some(s) = content.as_str() {
+                    let trimmed = s.trim();
+                    if !trimmed.is_empty() {
+                        messages.push(SubagentMessage {
+                            role: "user".into(),
+                            text: chars(trimmed, 4000),
+                            tools: Vec::new(),
+                            at_ms,
+                        });
+                    }
+                } else if let Some(items) = content.as_array() {
+                    let mut text_parts: Vec<String> = Vec::new();
+                    for c in items {
+                        match c["type"].as_str().unwrap_or("") {
+                            "text" => {
+                                if let Some(t) = c["text"].as_str() {
+                                    let trimmed = t.trim();
+                                    if !trimmed.is_empty() {
+                                        text_parts.push(trimmed.to_string());
+                                    }
+                                }
+                            }
+                            "tool_result" if c["is_error"] == true => {
+                                if let Some(err) = text_of(&c["content"]) {
+                                    let trimmed = err.trim();
+                                    if !trimmed.is_empty() {
+                                        messages.push(SubagentMessage {
+                                            role: "tool_error".into(),
+                                            text: chars(trimmed, 800),
+                                            tools: Vec::new(),
+                                            at_ms,
+                                        });
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    let text = chars(&text_parts.join("\n\n"), 4000);
+                    if !text.is_empty() {
+                        messages.push(SubagentMessage {
+                            role: "user".into(),
+                            text,
+                            tools: Vec::new(),
+                            at_ms,
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let truncated = messages.len() > CONVERSATION_MAX_MESSAGES;
+    if truncated {
+        let drop = messages.len() - CONVERSATION_MAX_MESSAGES;
+        messages.drain(0..drop);
+    }
+    SubagentConversation {
+        model,
+        messages,
+        truncated,
+    }
+}
+
+pub fn read_subagent_conversation(
+    parent_transcript: &Path,
+    agent_id: &str,
+) -> Option<SubagentConversation> {
+    use std::io::{Read, Seek, SeekFrom};
+    if !valid_agent_id(agent_id) {
+        return None;
+    }
+    let sub_dir = parent_transcript.with_extension("").join("subagents");
+    let candidates = [
+        sub_dir.join(format!("agent-{agent_id}.jsonl")),
+        sub_dir.join(format!("{agent_id}.jsonl")),
+    ];
+    let path = candidates.into_iter().find(|p| p.exists())?;
+    let mut f = std::fs::File::open(&path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let start = len.saturating_sub(CONVERSATION_MAX_BYTES);
+    if start > 0 && f.seek(SeekFrom::Start(start)).is_err() {
+        return None;
+    }
+    let mut raw = Vec::new();
+    f.take(CONVERSATION_MAX_BYTES).read_to_end(&mut raw).ok()?;
+    let text = String::from_utf8_lossy(&raw);
+    let mut lines: Vec<&str> = text.lines().collect();
+    if start > 0 && !lines.is_empty() {
+        // First line may be partial when reading from a tail offset.
+        lines.remove(0);
+    }
+    Some(conversation_from_lines(lines))
+}
+
+#[tauri::command]
+pub async fn subagent_conversation(
+    session_id: String,
+    agent: String,
+    agent_id: String,
+    roots: Option<Vec<String>>,
+    profile: Option<String>,
+) -> Result<Option<SubagentConversation>, String> {
+    let roots = roots.unwrap_or_default();
+    tokio::task::spawn_blocking(move || {
+        let parent =
+            crate::stores::activity_transcript(&agent, &session_id, &roots, profile.as_deref())?;
+        read_subagent_conversation(&parent, &agent_id)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -652,5 +900,43 @@ mod tests {
         let b = read_activity(&path);
         assert_eq!(b.subagents[0].status, "done");
         std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn parses_subagent_conversation_and_skips_noise() {
+        let lines = [
+            line(serde_json::json!({
+                "type": "user",
+                "timestamp": "2026-10-27T10:00:00Z",
+                "message": { "content": "Build iPhone NFC support" }
+            })),
+            line(serde_json::json!({ "type": "attachment" })),
+            line(serde_json::json!({
+                "type": "assistant",
+                "timestamp": "2026-10-27T10:00:02Z",
+                "message": {
+                    "model": "claude-sonnet-4-6",
+                    "content": [
+                        { "type": "text", "text": "Inspecting Info.plist." },
+                        { "type": "tool_use", "id": "tu1", "name": "Read", "input": { "file_path": "ios/Info.plist" } }
+                    ]
+                }
+            })),
+            line(serde_json::json!({
+                "type": "user",
+                "timestamp": "2026-10-27T10:00:03Z",
+                "message": { "content": [{ "type": "tool_result", "tool_use_id": "tu1", "is_error": true, "content": "Not found" }] }
+            })),
+        ];
+        let conv = conversation_from_lines(lines.iter().map(String::as_str));
+        assert_eq!(conv.model.as_deref(), Some("claude-sonnet-4-6"));
+        assert!(!conv.truncated);
+        assert_eq!(conv.messages.len(), 3);
+        assert_eq!(conv.messages[0].role, "user");
+        assert_eq!(conv.messages[1].tools.len(), 1);
+        assert_eq!(conv.messages[1].tools[0].summary, "ios/Info.plist");
+        assert_eq!(conv.messages[2].role, "tool_error");
+        assert!(!valid_agent_id("../etc/passwd"));
+        assert!(valid_agent_id("a3b117d1fb9ccbfca"));
     }
 }
