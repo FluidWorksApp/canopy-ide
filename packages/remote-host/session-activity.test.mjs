@@ -63,7 +63,7 @@ test('found through the profile home, read incrementally, unknown CLIs answer no
   assert.equal(await sessionActivity(home,{sessionId:'abc-123',agent:'other'}),null);
   assert.equal(await sessionActivity(home,{sessionId:'../x',agent:'claude'}),null);
   // Subagent conversation transcript under <session_id>/subagents/agent-<agentId>.jsonl
-  const subDir=path.join(home,'.claude','projects','p','abc-123','subagents');
+  const subDir=path.join(dir,'abc-123','subagents');
   await mkdir(subDir,{recursive:true});
   await writeFile(path.join(subDir,'agent-sub99.jsonl'),[
    L({type:'user',timestamp:'2026-10-27T10:00:00Z',message:{content:'Build iPhone NFC support'}}),
