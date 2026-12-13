@@ -2,8 +2,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ gatesAllowOnce: vi.fn(async () => {}), ptyWrite: vi.fn(async () => {}) }));
+const m = vi.hoisted(() => ({
+  gatesAllowOnce: vi.fn(async () => {}),
+  ptyWrite: vi.fn(async () => {}),
+  writeClipboardText: vi.fn(async () => {}),
+}));
 vi.mock("../ipc", () => ({ gatesAllowOnce: m.gatesAllowOnce, ptyWrite: m.ptyWrite }));
+vi.mock("../terminalClipboard", () => ({ writeClipboardText: m.writeClipboardText }));
 vi.mock("../attention", () => ({ postAttention: vi.fn(() => "a"), resolveAttention: vi.fn() }));
 vi.mock("../ledger", () => ({ queryLedger: vi.fn(async () => [{}]), appendLedger: vi.fn() }));
 
@@ -58,5 +63,54 @@ describe("GateNotices", () => {
     expect(screen.getByRole("button", { name: "Approve once" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Deny" }));
     expect(screen.queryByRole("button", { name: "Approve once" })).toBeNull();
+  });
+
+  it("shows the complete untruncated command with cwd, expand toggle, and copy button", async () => {
+    const longCommand =
+      "R=ap-south-1; B=fluidworks-tfstate-example-ap-south-1; " +
+      "aws s3api list-object-versions --bucket \"$B\" --region \"$R\" --output json | " +
+      "jq -r '.Versions[]?, .DeleteMarkers[]? | \"\\(.Key)\\t\\(.VersionId)\"' | " +
+      "while IFS=$'\\t' read -r k v; do aws s3api delete-object --bucket \"$B\" --key \"$k\" --version-id \"$v\"; done && " +
+      "aws s3api delete-bucket --bucket \"$B\" --region \"$R\"";
+    observeGateEvents([
+      {
+        sessionId: "s-long",
+        cwd: "/Users/dev/infra",
+        pty: 9,
+        event: "PreToolUse",
+        tool: "Bash",
+        agent: "claude",
+        gate: {
+          id: "needs-approval-long",
+          status: "needs-approval",
+          key: "c".repeat(32),
+          root: "/Users/dev/infra",
+          tool: "Bash",
+          action: longCommand,
+          reason: "",
+          findings: [
+            {
+              kind: "irreversible",
+              class: "cloud-delete",
+              label: "deletes live cloud resources and their data",
+            },
+          ],
+        },
+      },
+    ]);
+
+    render(<GateNotices ptyId={9} />);
+    const pre = screen.getByLabelText("Full command to review");
+    expect(pre.textContent).toBe(longCommand);
+    expect(screen.getByText("Bash")).toBeTruthy();
+    expect(screen.getByText("/Users/dev/infra")).toBeTruthy();
+
+    const expandBtn = screen.getByRole("button", { name: "Expand" });
+    fireEvent.click(expandBtn);
+    expect(pre.className).toContain("is-expanded");
+    expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(m.writeClipboardText).toHaveBeenCalledWith(longCommand));
   });
 });
