@@ -13,7 +13,8 @@ import { draftPrWithBrain, type BrainPrDraft } from "../prDraftBrain";
 import * as ipc from "../ipc";
 import { PROVENANCE_WRITTEN_EVENT, prIdentity } from "../provenance";
 import { offersAutoMerge } from "../prMergeAuto";
-import { agentCliFor } from "../projects";
+import { AGENT_CLIS, agentCliFor, canonicalAgentCliId } from "../projects";
+import { DEFAULT_AGENT_CLI_ID } from "../../shared/agentCliIdentity";
 import { prConflictContext, prFixChecksContext } from "../prs";
 import { openInOsBrowser } from "../links";
 import { activeWorkspace } from "../remoteExecution/workspace";
@@ -267,28 +268,21 @@ function ChecksBadge({ pr }: { pr: ipc.PrInfo }) {
   );
 }
 
-/** Best-effort CLI brand id from a thread's subtitle (e.g. "Claude Code · haiku" -> "claude"). */
+/** Best-effort CLI brand id from a thread's subtitle via the CLI manifest. */
 function inferAgentId(subtitle?: string): string | null {
   if (!subtitle) return null;
   const s = subtitle.toLowerCase();
-  if (s.includes("claude")) return "claude";
-  if (s.includes("antigravity") || s.includes("agy")) return "agy";
-  if (s.includes("codex")) return "codex";
-  if (s.includes("opencode")) return "opencode";
-  if (s.includes("cursor")) return "cursor";
-  if (s.includes("aider")) return "aider";
-  if (s.includes("grok")) return "grok";
-  if (s.includes("amp")) return "amp";
-  if (s.includes("kiro")) return "kiro";
-  if (s.includes("oh-my-pi") || s.includes("omp")) return "omp";
+  for (const cli of AGENT_CLIS) {
+    const terms = [cli.id, cli.name, cli.bin, ...(cli.aliases ?? [])];
+    if (terms.some((term) => term && s.includes(term.toLowerCase()))) return cli.id;
+  }
   return null;
 }
 
-/** Normalize agent aliases ("antigravity" -> "agy") for AgentIcon brand lookup. */
+/** Normalize agent aliases for AgentIcon brand lookup via the CLI manifest. */
 function brandIdFor(agent: string): string {
   const lower = agent.trim().toLowerCase();
-  if (lower === "antigravity") return "agy";
-  return lower || "claude";
+  return canonicalAgentCliId(lower) ?? (lower || DEFAULT_AGENT_CLI_ID);
 }
 
 /** Spacious live conversation viewer for an in-CLI subagent (Claude Code, etc.),
