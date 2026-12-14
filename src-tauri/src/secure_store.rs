@@ -189,10 +189,11 @@ mod runner {
         }
 
         fn cached(&self, service: &str, account: &str) -> Option<Option<Vec<u8>>> {
-            self.cache
-                .lock()
-                .ok()
-                .and_then(|guard| guard.get(&(service.to_string(), account.to_string())).cloned())
+            self.cache.lock().ok().and_then(|guard| {
+                guard
+                    .get(&(service.to_string(), account.to_string()))
+                    .cloned()
+            })
         }
 
         fn release_busy(&self) {
@@ -339,7 +340,10 @@ mod runner {
                 gate.1.notify_all();
             }
             for h in handles {
-                assert_eq!(h.join().unwrap().unwrap().as_deref(), Some(&b"secret-value"[..]));
+                assert_eq!(
+                    h.join().unwrap().unwrap().as_deref(),
+                    Some(&b"secret-value"[..])
+                );
             }
             assert_eq!(calls.load(Ordering::SeqCst), 1);
             // Subsequent read hits cache without touching backend.
@@ -366,7 +370,10 @@ mod runner {
                     if *fail_flag.lock().unwrap() {
                         return Err("unwritable".into());
                     }
-                    b_set.lock().unwrap().insert((s.into(), a.into()), v.to_vec());
+                    b_set
+                        .lock()
+                        .unwrap()
+                        .insert((s.into(), a.into()), v.to_vec());
                     Ok(())
                 },
                 move |s, a| {
@@ -440,7 +447,12 @@ mod runner {
 fn global_runner() -> &'static runner::StoreRunner {
     static RUNNER: std::sync::OnceLock<runner::StoreRunner> = std::sync::OnceLock::new();
     RUNNER.get_or_init(|| {
-        runner::StoreRunner::new(STORE_TIMEOUT, platform::get, platform::set, platform::delete)
+        runner::StoreRunner::new(
+            STORE_TIMEOUT,
+            platform::get,
+            platform::set,
+            platform::delete,
+        )
     })
 }
 
