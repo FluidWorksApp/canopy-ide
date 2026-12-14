@@ -77,16 +77,63 @@ export async function processListeningPorts(pids,sockets,io={readdir,readlink}){
  }));
  return [...ports].sort((a,b)=>a-b);
 }
+/** Parse `ps -axo pid=,ppid=,pgid=,rss=,pcpu=,tty=,comm=,args=` output on macOS. */
+export function parseDarwinPs(raw){
+ const processes=[];
+ for(const line of String(raw??'').split('\n')){
+  const m=line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([0-9.]+)\s+(\S+)\s+(\S+)(?:\s+(.*))?$/);
+  if(!m)continue;
+  const pid=Number(m[1]),parent=Number(m[2]),group=Number(m[3]),rssKb=Number(m[4]),cpu=Number(m[5]);
+  const tty=m[6]==='??'||m[6]==='-'?0:m[6];
+  const comm=m[7],argsStr=(m[8]??comm).trim();
+  const argv=argsStr.split(/\s+/).slice(0,2);
+  processes.push({pid,parent,group,tty,foreground:group,started:pid,rss:rssKb,cpu,name:path.basename(comm),exe:comm,argv});
+ }
+ return processes;
+}
+export function parseDarwinLsofPorts(raw){
+ const byPid=new Map();let pid=null;
+ for(const line of String(raw??'').split('\n')){
+  if(line.startsWith('p'))pid=Number(line.slice(1));
+  else if(line.startsWith('n')&&pid){
+   const port=Number(line.match(/:(\d+)$/)?.[1]);
+   if(port>0){let set=byPid.get(pid);if(!set){set=new Set();byPid.set(pid,set);}set.add(port);}
+  }
+ }
+ return byPid;
+}
+async function readDarwinSessions(sessions,known){
+ const {stdout}=await exec('ps',['-axo','pid=,ppid=,pgid=,rss=,pcpu=,tty=,comm=,args='],{maxBuffer:4*1024*1024});
+ const processes=parseDarwinPs(stdout);
+ const runnerProc=processes.find(p=>path.basename(p.argv[0]??'')==='node'&&['runner.mjs',CANOPY_CODE+'/runner.mjs'].includes(p.argv[1]));
+ const runnerPid=runnerProc?.pid;
+ const bindings=runnerPid?bindSessionProcesses(sessions,processes,runnerPid,known):new Map();
+ const liveIds=new Set(sessions.filter(s=>s.exitCode==null).map(s=>s.id));
+ for(const id of known.keys())if(!liveIds.has(id))known.delete(id);
+ const byPid=new Map(processes.map(p=>[p.pid,p]));
+ const belongs=(proc,root)=>{for(let depth=0;proc&&depth<64;depth++){if(proc.pid===root.pid)return true;proc=byPid.get(proc.parent);}return false;};
+ const lsofOut=await exec('lsof',['-nP','-iTCP','-sTCP:LISTEN','-F','pn'],{maxBuffer:2*1024*1024}).then(r=>r.stdout).catch(()=> '');
+ const portMap=parseDarwinLsofPorts(lsofOut);
+ return sessions.filter(s=>s.exitCode==null).map(session=>{
+  const root=bindings.get(session.id),owned=root?processes.filter(p=>belongs(p,root)):[];
+  const procs=owned.map(p=>({pid:p.pid,parent:p.parent,name:p.name,cmd:path.basename(p.argv[0]??p.exe??p.name),cpu:Number.isFinite(p.cpu)?p.cpu:0,mem_bytes:Math.max(0,p.rss*1024),agent:!!processAgentHint(p.argv,p.exe,p.name)}));
+  const hint=owned.map(p=>processAgentHint(p.argv,p.exe,p.name)).find(Boolean)??null;
+  const ports=[...new Set(owned.flatMap(p=>[...(portMap.get(p.pid)??[])]))].sort((a,b)=>a-b);
+  return {id:session.id,title:session.title,cwd:WORKSPACE_ROOT,total_cpu:procs.reduce((s,p)=>s+p.cpu,0),total_mem_bytes:procs.reduce((s,p)=>s+p.mem_bytes,0),procs,ports,agent_hint:hint,quiet_ms:null,since_input_ms:null,output_bytes:0};
+ });
+}
 export function sessionProcessReader(){
  const known=new Map(),previous=new Map();let units;
  return async sessions=>{
+  if(process.platform==='darwin')return readDarwinSessions(sessions,known);
   units??=Promise.all(['CLK_TCK','PAGESIZE'].map(name=>exec('getconf',[name]).then(result=>Number(result.stdout))));
   const [hz,pageSize]=await units;
+  const needEnviron=sessions.some(session=>session.exitCode==null&&session.requestId&&!known.has(session.id));
   const processes=[];let runnerPid;
   for(const id of (await readdir('/proc')).filter(id=>/^\d+$/.test(id)).slice(0,4096)){
    try{const proc=parseProcessStat(await readFile('/proc/'+id+'/stat','utf8'));const argv=(await readFile('/proc/'+id+'/cmdline','utf8')).split('\0').slice(0,2);proc.argv=argv;proc.exe=await readlink('/proc/'+id+'/exe').catch(()=>null);
     if(path.basename(argv[0]??'')==='node'&&['runner.mjs',CANOPY_CODE+'/runner.mjs'].includes(argv[1]))runnerPid=proc.pid;
-    if(sessions.some(session=>session.requestId)){const env=await readFile('/proc/'+id+'/environ','utf8').catch(()=> '');proc.requestId=env.split('\0').find(value=>value.startsWith('CANOPY_SESSION_REQUEST_ID='))?.slice('CANOPY_SESSION_REQUEST_ID='.length);}
+    if(needEnviron){const env=await readFile('/proc/'+id+'/environ','utf8').catch(()=> '');proc.requestId=env.split('\0').find(value=>value.startsWith('CANOPY_SESSION_REQUEST_ID='))?.slice('CANOPY_SESSION_REQUEST_ID='.length);}
     processes.push(proc);
    }catch{/* Processes may exit between reads. */}
   }

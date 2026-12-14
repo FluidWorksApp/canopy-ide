@@ -38,6 +38,7 @@ export function workspaceMiscCommands(ctx){
   terminal_governor_incidents:async()=>governor.incidents(),
   terminal_governor_grant:async({id,budgetGeneration,requestId,incrementBytes})=>governor.grant(Number(id),Number(budgetGeneration),String(requestId??''),Number(incrementBytes)),
   terminal_governor_stop:async({id,budgetGeneration,requestId})=>governor.stop(Number(id),Number(budgetGeneration),String(requestId??''),stopSession),
+  terminal_governor_resume:async({id})=>governor.resumeRunaway(Number(id)),
   terminal_governor_remember_default:async({id,grantRequestId,grantBudgetGeneration,incrementBytes,confirmed})=>governor.rememberDefault(Number(id),String(grantRequestId??''),Number(grantBudgetGeneration),Number(incrementBytes),confirmed===true),
   terminal_governor_memory_maxima:async()=>governor.maxima(),
   terminal_governor_set_memory_maximum:async({cliKey,maxAllowanceBytes})=>governor.setMaximum(cliKey,maxAllowanceBytes),

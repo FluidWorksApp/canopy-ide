@@ -4602,6 +4602,19 @@ export default function App() {
               .catch((error) => setGovernorError(String(error)))
               .finally(() => setGovernorBusy(false));
           }}
+          onResume={() => {
+            if (governorBusy) return;
+            beginGovernorPromptCooldown(pendingGovernor.id);
+            setGovernorBusy(true);
+            setGovernorError(null);
+            void ipc
+              .terminalGovernorResume(pendingGovernor.id)
+              .then(() => {
+                refreshTerminalGovernor();
+              })
+              .catch((error) => setGovernorError(String(error)))
+              .finally(() => setGovernorBusy(false));
+          }}
           onStop={() => {
             if (governorBusy) return;
             beginGovernorPromptCooldown(pendingGovernor.id);

@@ -1114,12 +1114,16 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
       updateRetention();
       if (visible) {
         if (deferredTheme) onThemeChange();
+        term.refresh(0, Math.max(0, term.rows - 1));
         void (async () => {
           await compaction.show();
           if (!disposed && streamingRef.current) await attachViewer();
         })();
       } else {
         linkHint.hide();
+        if ("releaseCanvas" in term && typeof term.releaseCanvas === "function") {
+          term.releaseCanvas();
+        }
         // Hiding a remote terminal used to detach its stream and empty its buffer,
         // and showing it again meant a new ticket, a new socket and a snapshot of
         // up to 683 KiB over the network: a blank pane and "Reconnecting…" every

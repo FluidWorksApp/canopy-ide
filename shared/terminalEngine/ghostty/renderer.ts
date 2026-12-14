@@ -137,6 +137,15 @@ export class CanvasRenderer {
     this.currentFill = "";
   }
 
+  /** Release the backing store bitmap while a terminal is hidden or compacted.
+   *  The next `paint()` restores the exact canvas size automatically. */
+  releaseCanvas(): void {
+    if (this.canvas.width !== 0) this.canvas.width = 0;
+    if (this.canvas.height !== 0) this.canvas.height = 0;
+    this.currentFont = "";
+    this.currentFill = "";
+  }
+
   /** Paint rows. `dirty` null paints all of them. Returns how many it drew. */
   paint(
     source: RenderSource,
@@ -146,9 +155,14 @@ export class CanvasRenderer {
   ): number {
     const ctx = this.ctx;
     if (!ctx) return 0;
+    let forceAll = dirty === null;
+    if (this.canvas.width === 0 || this.canvas.height === 0) {
+      this.resize(source.cols, source.rows);
+      forceAll = true;
+    }
     let drawn = 0;
     for (let row = 0; row < source.rows; row++) {
-      if (dirty && !dirty[row]) continue;
+      if (!forceAll && dirty && !dirty[row]) continue;
       this.paintRow(ctx, source, row, palette, minimumContrast);
       drawn++;
     }
