@@ -1,8 +1,47 @@
-import {mkdir,readFile,copyFile,constants,lstat,realpath,link,unlink,stat,rename} from 'node:fs/promises';
+import {mkdir,open,copyFile,constants,lstat,realpath,link,unlink,stat,rename} from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {WorkspaceProfiles} from './profiles.mjs';
 import {sessionDigestReader} from './session-digests.mjs';
+
+// Safety cap on transcript transfer size. Comparisons stream in 64 KiB chunks,
+// so long-running sessions (>512 MiB) transfer in constant memory.
+const MAX_CONVERSATION=4*1024*1024*1024;
+const COMPARE_CHUNK=64*1024;
+
+async function readExact(handle,buf,length,position){
+ let offset=0;
+ while(offset<length){
+  const {bytesRead}=await handle.read(buf,offset,length-offset,position+offset);
+  if(!bytesRead)throw Error('Unexpected end of conversation file');
+  offset+=bytesRead;
+ }
+}
+
+/** Stream-compare `copiedPath` against `existingPath` in 64 KiB chunks. */
+export async function compareTranscripts(copiedPath,existingPath){
+ const [copiedHandle,existingHandle]=await Promise.all([open(copiedPath,'r'),open(existingPath,'r')]);
+ try{
+  const [copiedStat,existingStat]=await Promise.all([copiedHandle.stat(),existingHandle.stat()]);
+  if(copiedStat.size<existingStat.size)return 'divergent';
+  const existingBuf=Buffer.allocUnsafe(COMPARE_CHUNK),copiedBuf=Buffer.allocUnsafe(COMPARE_CHUNK);
+  let lastByte=null,pos=0;
+  while(pos<existingStat.size){
+   const want=Math.min(COMPARE_CHUNK,existingStat.size-pos);
+   await Promise.all([
+    readExact(existingHandle,existingBuf,want,pos),
+    readExact(copiedHandle,copiedBuf,want,pos),
+   ]);
+   if(!existingBuf.subarray(0,want).equals(copiedBuf.subarray(0,want)))return 'divergent';
+   lastByte=existingBuf[want-1];
+   pos+=want;
+  }
+  if(copiedStat.size===existingStat.size)return 'equal';
+  return lastByte===10?'extends':'divergent';
+ }finally{
+  await Promise.all([copiedHandle.close().catch(()=>{}),existingHandle.close().catch(()=>{})]);
+ }
+}
 
 // Copies only the selected conversation, never auth/config files or a whole
 // account home. The original remains available under its original account.
@@ -25,7 +64,7 @@ export async function prepareSession(home,{agent,sessionId,sourceProfile,targetP
   if(await realpath(current)!==current)throw Error('Conversation directory must not be a symlink');
  }
  const before=await stat(row.transcript_path);
- if(before.size>128*1024*1024)throw Error('Conversation is too large to transfer safely');
+ if(before.size>MAX_CONVERSATION)throw Error('Conversation is too large to transfer safely');
  const staging=destination+'.'+randomUUID()+'.transfer';
  try{
   await copyFile(row.transcript_path,staging,constants.COPYFILE_EXCL);
@@ -37,12 +76,12 @@ export async function prepareSession(home,{agent,sessionId,sourceProfile,targetP
   catch(error){
    if(error.code!=='EEXIST')throw error;
    const info=await lstat(destination);
-   if(!info.isFile()||info.isSymbolicLink()||info.size>128*1024*1024)throw Error('Conversation destination is not a regular supported file');
-   const [copied,existing]=await Promise.all([readFile(staging),readFile(destination)]);
-   if(!copied.equals(existing)){
+   if(!info.isFile()||info.isSymbolicLink()||info.size>MAX_CONVERSATION)throw Error('Conversation destination is not a regular supported file');
+   const relation=await compareTranscripts(staging,destination);
+   if(relation!=='equal'){
     // A return to a previously used account should bring its older transcript
     // forward. Divergent branches are never overwritten.
-    if(!existing.length||existing.at(-1)!==10||!copied.subarray(0,existing.length).equals(existing))
+    if(relation!=='extends')
      throw Error('This account already has a different version of this conversation; it was preserved');
     const latest=await lstat(destination);
     if(latest.ino!==info.ino||latest.size!==info.size||latest.mtimeMs!==info.mtimeMs)

@@ -5,9 +5,54 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The sessions that reach a limit are the long ones, and real transcripts have
-/// passed 120 MiB. Both copies are held in memory only when they are compared.
-const MAX_CONVERSATION: u64 = 512 * 1024 * 1024;
+/// Safety cap on transcript transfer size. Comparisons stream in 64 KiB chunks,
+/// so multi-hundred-MiB long-running sessions transfer in constant memory.
+const MAX_CONVERSATION: u64 = 4 * 1024 * 1024 * 1024;
+
+#[derive(Debug, PartialEq, Eq)]
+enum TranscriptRelation {
+    Equal,
+    Extends,
+    Divergent,
+}
+
+/// Compare `copied` against `existing` in 64 KiB chunks so large transcripts
+/// never have to be loaded into memory at once.
+fn compare_transcripts(copied: &Path, existing: &Path) -> Result<TranscriptRelation, String> {
+    use std::io::Read;
+    let mut copied_file = fs::File::open(copied).map_err(|e| e.to_string())?;
+    let mut existing_file = fs::File::open(existing).map_err(|e| e.to_string())?;
+    let copied_len = copied_file.metadata().map_err(|e| e.to_string())?.len();
+    let existing_len = existing_file.metadata().map_err(|e| e.to_string())?.len();
+    if copied_len < existing_len {
+        return Ok(TranscriptRelation::Divergent);
+    }
+    let mut existing_buf = vec![0u8; 64 * 1024];
+    let mut copied_buf = vec![0u8; 64 * 1024];
+    let mut last_byte: Option<u8> = None;
+    let mut remaining = existing_len;
+    while remaining > 0 {
+        let want = (remaining as usize).min(existing_buf.len());
+        existing_file
+            .read_exact(&mut existing_buf[..want])
+            .map_err(|e| e.to_string())?;
+        copied_file
+            .read_exact(&mut copied_buf[..want])
+            .map_err(|e| e.to_string())?;
+        if existing_buf[..want] != copied_buf[..want] {
+            return Ok(TranscriptRelation::Divergent);
+        }
+        last_byte = Some(existing_buf[want - 1]);
+        remaining -= want as u64;
+    }
+    if copied_len == existing_len {
+        Ok(TranscriptRelation::Equal)
+    } else if last_byte == Some(b'\n') {
+        Ok(TranscriptRelation::Extends)
+    } else {
+        Ok(TranscriptRelation::Divergent)
+    }
+}
 
 fn find(
     root: &Path,
@@ -119,22 +164,23 @@ pub(crate) fn prepare(
                 if !info.is_file() || info.len() > MAX_CONVERSATION {
                     return Err("Target conversation differs; it was preserved".into());
                 }
-                let copied = fs::read(&temporary).map_err(|e| e.to_string())?;
-                let existing = fs::read(&destination).map_err(|e| e.to_string())?;
-                if copied != existing {
-                    if existing.last() != Some(&b'\n') || !copied.starts_with(&existing) {
+                match compare_transcripts(&temporary, &destination)? {
+                    TranscriptRelation::Equal => {}
+                    TranscriptRelation::Divergent => {
                         return Err("Target conversation differs; it was preserved".into());
                     }
-                    let latest = fs::symlink_metadata(&destination).map_err(|e| e.to_string())?;
-                    if !latest.is_file()
-                        || latest.len() != info.len()
-                        || latest.modified().ok() != info.modified().ok()
-                    {
-                        return Err(
-                            "Target conversation is still changing; it was preserved".into()
-                        );
+                    TranscriptRelation::Extends => {
+                        let latest = fs::symlink_metadata(&destination).map_err(|e| e.to_string())?;
+                        if !latest.is_file()
+                            || latest.len() != info.len()
+                            || latest.modified().ok() != info.modified().ok()
+                        {
+                            return Err(
+                                "Target conversation is still changing; it was preserved".into()
+                            );
+                        }
+                        fs::rename(&temporary, &destination).map_err(|e| e.to_string())?;
                     }
-                    fs::rename(&temporary, &destination).map_err(|e| e.to_string())?;
                 }
                 Ok(())
             }
@@ -426,6 +472,32 @@ mod tests {
         assert_eq!(fs::read(&source).unwrap(), b"conversation");
         assert_eq!(fs::read(&destination).unwrap(), b"other history");
         assert!(prepare(home, "claude", "../id", "default", "work").is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn streaming_comparison_handles_multi_chunk_equal_extends_and_divergent() {
+        let mut nonce = [0u8; 16];
+        getrandom::getrandom(&mut nonce).unwrap();
+        let base = std::env::temp_dir().join(format!("canopy-stream-cmp-{:x?}", nonce));
+        fs::create_dir_all(&base).unwrap();
+        let a = base.join("copied.jsonl");
+        let b = base.join("existing.jsonl");
+        let chunk = format!("{}\n", "x".repeat(70 * 1024));
+        fs::write(&b, &chunk).unwrap();
+        fs::write(&a, &chunk).unwrap();
+        assert_eq!(compare_transcripts(&a, &b).unwrap(), TranscriptRelation::Equal);
+        fs::write(&a, format!("{chunk}next turn\n")).unwrap();
+        assert_eq!(compare_transcripts(&a, &b).unwrap(), TranscriptRelation::Extends);
+        // Divergence past the first 64 KiB boundary must be caught.
+        let mut mutated = chunk.clone().into_bytes();
+        mutated[68 * 1024] = b'y';
+        fs::write(&a, &mutated).unwrap();
+        assert_eq!(compare_transcripts(&a, &b).unwrap(), TranscriptRelation::Divergent);
+        // Existing file without trailing newline cannot be extended.
+        fs::write(&b, "no-newline").unwrap();
+        fs::write(&a, "no-newline-more\n").unwrap();
+        assert_eq!(compare_transcripts(&a, &b).unwrap(), TranscriptRelation::Divergent);
         fs::remove_dir_all(base).unwrap();
     }
 }
