@@ -20,6 +20,7 @@ it("hides the token, says how the machine is reached, and explains failures", ()
   expect(maskedLink(`http://vm.example:8787/connect#token=${TOKEN}`)).not.toContain(TOKEN);
   expect(maskedLink("http://box")).toBe("http://box");
   expect(routeLabel("http://box.tail1234.ts.net:8787")).toBe("box.tail1234.ts.net · over Tailscale");
+  expect(routeLabel("http://192.168.1.42:8787")).toBe("192.168.1.42 · over LAN");
   expect(routeLabel("http://127.0.0.1:8787")).toBe("127.0.0.1 · through your SSH tunnel");
   expect(routeLabel("https://vm.example")).toBe("vm.example · over https");
   expect(connectError(new Error("401 Unauthorized"), "http://127.0.0.1:8787")).toMatch(/didn't accept this link/);

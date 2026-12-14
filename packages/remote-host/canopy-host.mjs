@@ -29,6 +29,22 @@ export function hostPaths(home = os.homedir()) {
   return { dir, config: path.join(dir, 'host.json'), key: path.join(dir, 'host.key'), token: path.join(dir, 'access-token'), pairing: path.join(dir, 'pairing-codes.json'), state: path.join(dir, 'state') };
 }
 
+/** Pick a sensible default projects folder when `--projects` is not given:
+ *  prefer an existing `~/work`, `~/Documents/GitHub`, `~/code`, or `~/projects`
+ *  before creating `~/work`. */
+export function defaultProjectsDir(home = os.homedir(), exists = existsSync) {
+  const candidates = [
+    path.join(home, 'work'),
+    path.join(home, 'Documents', 'GitHub'),
+    path.join(home, 'code'),
+    path.join(home, 'projects'),
+  ];
+  for (const dir of candidates) {
+    if (exists(dir)) return dir;
+  }
+  return candidates[0];
+}
+
 /** One owner, one workspace rooted at `projects`. Never overwrites an existing setup. */
 export async function initHost({ home = os.homedir(), projects = path.join(home, 'work') } = {}) {
   const paths = hostPaths(home);
@@ -247,7 +263,7 @@ function printLink(token) {
 
 async function up(argv) {
   const flag = argv.indexOf('--projects');
-  const projects = path.resolve(flag >= 0 && argv[flag + 1] ? argv[flag + 1] : path.join(os.homedir(), 'work'));
+  const projects = path.resolve(flag >= 0 && argv[flag + 1] ? argv[flag + 1] : defaultProjectsDir(os.homedir()));
   console.log(`Canopy host · ${os.hostname()} (${process.platform} ${process.arch}, ${os.cpus().length} cores, ${Math.round(os.totalmem() / 2 ** 30)} GB)\n\nChecking this machine`);
   const results = checks();
   for (const c of results) console.log(`  ${c.ok ? '✓' : c.optional ? '·' : '✗'} ${c.label}${c.ok ? '' : ` (${c.fix})`}`);
@@ -280,7 +296,15 @@ async function up(argv) {
   }
   const ip = tailnetAddress();
   console.log(`✓ Running, starts on login · listening on 127.0.0.1${ip ? ` and your tailnet (${ip})` : ''}, never on public addresses`);
-  if (!darwin && run('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger', '--value']) !== 'yes') console.log(`· To keep it running after you log out: sudo loginctl enable-linger ${os.userInfo().username}`);
+  if (!darwin && run('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger', '--value']) !== 'yes') {
+    // Modern systemd allows users to enable linger on their own account without sudo.
+    run('loginctl', ['enable-linger', os.userInfo().username]);
+    if (run('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger', '--value']) !== 'yes') {
+      console.log(`· To keep it running after you log out: sudo loginctl enable-linger ${os.userInfo().username}`);
+    } else {
+      console.log('✓ Enabled systemd linger so canopy-host stays running after logout');
+    }
+  }
   printLink((await readFile(setup.token, 'utf8')).trim());
 }
 
