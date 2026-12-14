@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp,realpath,mkdir,writeFile,readFile,rm,symlink} from 'node:fs/promises';
 import os from 'node:os';import path from 'node:path';
-import {WorkspaceProfiles} from './profiles.mjs';import {prepareSession} from './session-transfer.mjs';
+import {WorkspaceProfiles} from './profiles.mjs';import {compareTranscripts,prepareSession} from './session-transfer.mjs';
 test('selected conversation transfers without credentials or overwriting divergent history',async()=>{
  const home=await realpath(await mkdtemp(path.join(os.tmpdir(),'canopy-transfer-')));
  try{
@@ -48,4 +48,21 @@ test('an exact known old conversation transfers even when it is outside the 512-
   const {sessionDigestReader}=await import('./session-digests.mjs');assert.ok(!(await sessionDigestReader(home)()).some(row=>row.session_id===id));
   await prepareSession(home,{agent:'claude',sessionId:id,sourceProfile:'default',targetProfile:'work'});assert.equal(await readFile(work.root+'/.claude/projects/app/'+id+'.jsonl','utf8'),content);
  }finally{await rm(home,{recursive:true,force:true});}
+});
+
+test('streaming transcript comparison handles multi-chunk equal, extends, and divergent files',async()=>{
+ const dir=await realpath(await mkdtemp(path.join(os.tmpdir(),'canopy-stream-cmp-')));
+ try{
+  const copied=path.join(dir,'copied.jsonl'),existing=path.join(dir,'existing.jsonl');
+  const chunk='x'.repeat(70*1024)+'\n';
+  await writeFile(existing,chunk);await writeFile(copied,chunk);
+  assert.equal(await compareTranscripts(copied,existing),'equal');
+  await writeFile(copied,chunk+'next turn\n');
+  assert.equal(await compareTranscripts(copied,existing),'extends');
+  const mutated=Buffer.from(chunk);mutated[68*1024]=0x79;
+  await writeFile(copied,mutated);
+  assert.equal(await compareTranscripts(copied,existing),'divergent');
+  await writeFile(existing,'no-newline');await writeFile(copied,'no-newline-more\n');
+  assert.equal(await compareTranscripts(copied,existing),'divergent');
+ }finally{await rm(dir,{recursive:true,force:true});}
 });
