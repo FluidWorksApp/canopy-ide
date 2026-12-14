@@ -306,7 +306,9 @@ pub async fn execution_remote_upload(
     if id.len() > 64 || id.is_empty() || !matches!(kind.as_str(), "files" | "folder") {
         return Err("Invalid upload selection".into());
     }
-    let c = execution_remote_get(app.clone(), state)?.ok_or("Select a remote workspace first")?;
+    let c = execution_remote_get(app.clone(), state)
+        .await?
+        .ok_or("Select a remote workspace first")?;
     if c.workspace_id != workspace_id
         || c.endpoint.trim_end_matches('/') != endpoint.trim_end_matches('/')
     {
@@ -577,7 +579,9 @@ pub async fn execution_remote_stage_images(
     if progress_id.len() > 64 {
         return Err("Invalid upload id".into());
     }
-    let c = execution_remote_get(app.clone(), state)?.ok_or("Select a remote workspace first")?;
+    let c = execution_remote_get(app.clone(), state)
+        .await?
+        .ok_or("Select a remote workspace first")?;
     if c.workspace_id != workspace_id
         || c.endpoint.trim_end_matches('/') != endpoint.trim_end_matches('/')
     {

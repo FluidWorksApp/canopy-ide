@@ -321,7 +321,9 @@ pub async fn execution_remote_download(
     if id.is_empty() || id.len() > 64 || !matches!(kind.as_str(), "file" | "folder") {
         return Err("Invalid download selection".into());
     }
-    let c = execution_remote_get(app.clone(), state)?.ok_or("Select a remote workspace first")?;
+    let c = execution_remote_get(app.clone(), state)
+        .await?
+        .ok_or("Select a remote workspace first")?;
     if c.workspace_id != workspace_id
         || c.endpoint.trim_end_matches('/') != endpoint.trim_end_matches('/')
     {

@@ -10,7 +10,7 @@ export type WorkspaceMenuRow={id:string;name:string;kind:'local'|'saved'|'manage
  * its own popup rather than in this menu. */
 /** `linkWorkspaceId`: the active account workspace, offered as one-click
  *  "Copy workspace link" (readableLinks.ts). */
-export function WorkspaceMenu({anchor,rows,busyId,error,onPick,allActive,onAllWorkspaces,onManage,onNew,onClose,linkWorkspaceId}:{anchor:HTMLElement|null;rows:WorkspaceMenuRow[];busyId:string|null;error:string;onPick:(row:WorkspaceMenuRow)=>void;allActive:boolean;onAllWorkspaces:()=>void;onManage:()=>void;onNew:()=>void;onClose:()=>void;linkWorkspaceId?:string}){
+export function WorkspaceMenu({anchor,rows,busyId,error,savedError,savedLoading,onRetrySaved,onPick,allActive,onAllWorkspaces,onManage,onNew,onClose,linkWorkspaceId}:{anchor:HTMLElement|null;rows:WorkspaceMenuRow[];busyId:string|null;error:string;savedError?:string;savedLoading?:boolean;onRetrySaved?:()=>void;onPick:(row:WorkspaceMenuRow)=>void;allActive:boolean;onAllWorkspaces:()=>void;onManage:()=>void;onNew:()=>void;onClose:()=>void;linkWorkspaceId?:string}){
  const [linkState,setLinkState]=useState<{text:string;error:boolean}|null>(null);
  const copyLink=()=>{if(!linkWorkspaceId)return;setLinkState({text:'Copying…',error:false});void copyReadableLink({kind:'workspace',workspaceId:linkWorkspaceId}).then(url=>setLinkState({text:`Copied ${url.replace(/^https:\/\//,'')}`,error:false})).catch((e:unknown)=>setLinkState({text:e instanceof Error?e.message:String(e),error:true}));};
  const menu=useRef<HTMLDivElement>(null);
@@ -43,6 +43,7 @@ export function WorkspaceMenu({anchor,rows,busyId,error,onPick,allActive,onAllWo
    <span className="workspace-menu-text"><span className="workspace-menu-name">{row.name}</span><span className={`workspace-menu-detail ${row.tone}`}>{busy?'Switching…':row.disabled??row.detail}</span></span>
    <span className="workspace-menu-check" aria-hidden="true">{row.active?'✓':''}</span>
   </button>;})}
+  {savedError&&<div className="workspace-menu-error workspace-menu-retry" role="alert"><span>{savedError}</span>{onRetrySaved&&<button type="button" className="workspace-menu-retry-btn" disabled={savedLoading} onClick={onRetrySaved}>{savedLoading?'Retrying…':'Retry'}</button>}</div>}
   {error&&<p className="workspace-menu-error" role="alert">{error}</p>}
   {linkWorkspaceId&&<button type="button" role="menuitem" className="workspace-menu-action" onClick={copyLink}><span aria-hidden="true">⧉</span>Copy workspace link</button>}
   {linkState&&<p className={linkState.error?'workspace-menu-error':'workspace-menu-note'} role={linkState.error?'alert':'status'}>{linkState.text}</p>}

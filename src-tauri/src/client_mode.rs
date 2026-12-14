@@ -30,33 +30,37 @@ const ACCOUNT_SERVICE: &str = "app.causeconnect.canopy.account";
 /// (a newer app talking to a server that hasn't been updated). The frontend
 /// matches this exact text (src/accountErrors.ts).
 pub(crate) const NOT_ON_SERVER_YET: &str = "not-on-server-yet";
+fn store_error(action: &str, prep: &str, what: &str, err: &str) -> String {
+    let store = crate::secure_store::store_name();
+    if err == crate::secure_store::TIMED_OUT {
+        #[cfg(target_os = "macos")]
+        return format!(
+            "macOS {store} did not respond in time while trying to {action} {what}. Check for a Keychain prompt, unlock Login Keychain, or restart securityd, then try again."
+        );
+        #[cfg(not(target_os = "macos"))]
+        return format!(
+            "{store} did not respond in time while trying to {action} {what}. Unlock it and try again."
+        );
+    }
+    format!("Cannot {action} {what} {prep} {store}")
+}
+
 fn account_token() -> Result<Option<String>, String> {
     match crate::secure_store::get(ACCOUNT_SERVICE, "device") {
         Ok(Some(bytes)) => String::from_utf8(bytes)
             .map(Some)
             .map_err(|_| "Account credential is invalid".into()),
         Ok(None) => Ok(None),
-        Err(_) => Err(format!(
-            "Cannot read account credential from {}",
-            crate::secure_store::store_name()
-        )),
+        Err(err) => Err(store_error("read", "from", "account credential", &err)),
     }
 }
 fn store_account_token(token: &str) -> Result<(), String> {
-    crate::secure_store::set(ACCOUNT_SERVICE, "device", token.as_bytes()).map_err(|_| {
-        format!(
-            "Cannot save account credential to {}",
-            crate::secure_store::store_name()
-        )
-    })
+    crate::secure_store::set(ACCOUNT_SERVICE, "device", token.as_bytes())
+        .map_err(|err| store_error("save", "to", "account credential", &err))
 }
 fn forget_account_token() -> Result<(), String> {
-    crate::secure_store::delete(ACCOUNT_SERVICE, "device").map_err(|_| {
-        format!(
-            "Cannot remove account credential from {}",
-            crate::secure_store::store_name()
-        )
-    })
+    crate::secure_store::delete(ACCOUNT_SERVICE, "device")
+        .map_err(|err| store_error("remove", "from", "account credential", &err))
 }
 
 /// The credential store can block: a D-Bus round trip, or a keyring unlock
@@ -70,11 +74,11 @@ pub(crate) async fn blocking_store<T: Send + 'static>(
 }
 
 // Display caches are namespaced by the local device credential without exposing it.
-// Off the main thread: reading the credential store can wait on a keyring.
-#[tauri::command(async)]
-pub fn canopy_account_cache_key() -> Result<Option<String>, String> {
+// Runs via blocking_store so credential-store I/O never pins the main thread or Tokio workers.
+#[tauri::command]
+pub async fn canopy_account_cache_key() -> Result<Option<String>, String> {
     use sha2::{Digest, Sha256};
-    Ok(account_token()?.map(|token| {
+    Ok(blocking_store(account_token).await?.map(|token| {
         format!(
             "{:x}",
             Sha256::digest(format!("canopy-display-cache:{token}").as_bytes())
@@ -202,23 +206,34 @@ pub async fn canopy_account_request(
     Ok(value)
 }
 
-#[tauri::command(async)]
-pub fn execution_remote_get(
+#[tauri::command]
+pub async fn execution_remote_get(
     app: tauri::AppHandle,
-    state: tauri::State<RemoteConnectionState>,
+    state: tauri::State<'_, RemoteConnectionState>,
 ) -> Result<Option<RemoteConnection>, String> {
+    if let Some(existing) = state
+        .0
+        .lock()
+        .map_err(|_| "Connection state unavailable")?
+        .clone()
+    {
+        return Ok(Some(existing));
+    }
+    let id = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .and_then(|d| std::fs::read_to_string(d.join("active-remote-workspace")).ok());
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    let found = blocking_store(saved_connections)
+        .await?
+        .into_iter()
+        .find(|c| connection_id(c) == id);
     let mut current = state.0.lock().map_err(|_| "Connection state unavailable")?;
     if current.is_none() {
-        let id = app
-            .path()
-            .app_config_dir()
-            .ok()
-            .and_then(|d| std::fs::read_to_string(d.join("active-remote-workspace")).ok());
-        if let Some(id) = id {
-            *current = saved_connections()?
-                .into_iter()
-                .find(|c| connection_id(c) == id);
-        }
+        *current = found;
     }
     Ok(current.clone())
 }
@@ -262,20 +277,25 @@ pub(crate) fn check_connection(connection: &RemoteConnection) -> Result<(), Stri
     Ok(())
 }
 
-#[tauri::command(async)]
-pub fn execution_remote_set(
+#[tauri::command]
+pub async fn execution_remote_set(
     app: tauri::AppHandle,
-    state: tauri::State<RemoteConnectionState>,
+    state: tauri::State<'_, RemoteConnectionState>,
     connection: RemoteConnection,
 ) -> Result<(), String> {
     check_connection(&connection)?;
-    let mut all = saved_connections()?;
-    all.retain(|c| connection_id(c) != connection_id(&connection));
-    if all.len() >= 64 {
-        return Err("Saved workspace limit reached".into());
-    }
-    all.push(connection.clone());
-    save_connections(&all)?;
+    let to_save = connection.clone();
+    blocking_store(move || {
+        let _guard = saved_write_lock()?;
+        let mut all = saved_connections()?;
+        all.retain(|c| connection_id(c) != connection_id(&to_save));
+        if all.len() >= 64 {
+            return Err("Saved workspace limit reached".into());
+        }
+        all.push(to_save);
+        save_connections(&all)
+    })
+    .await?;
     let directory = app
         .path()
         .app_config_dir()
@@ -336,28 +356,30 @@ fn connection_id(c: &RemoteConnection) -> String {
     format!("{}/{}", c.endpoint.trim_end_matches('/'), c.workspace_id)
 }
 const SAVED_SERVICE: &str = "app.causeconnect.canopy.remote-workspaces";
-// Every command that reaches the saved connections is `#[tauri::command(async)]`:
-// a sync command runs on the main thread, and the credential store can wait on
-// a keyring unlock prompt (test: credential_store_commands_stay_off_the_main_thread).
+// Serializes read-modify-write mutations to the saved workspace list.
+fn saved_write_lock() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    static LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+        .lock()
+        .map_err(|_| "Workspace storage unavailable".to_string())
+}
+// Every command that reaches the saved connections is `pub async fn` calling
+// `blocking_store(...)`: sync commands run on the main thread, and
+// `#[tauri::command(async)] fn` runs blocking I/O directly on Tokio async
+// workers, starving IPC if the keyring stalls
+// (test: credential_store_commands_stay_off_the_main_thread).
 fn saved_connections() -> Result<Vec<RemoteConnection>, String> {
     match crate::secure_store::get(SAVED_SERVICE, "saved") {
         Ok(Some(bytes)) => serde_json::from_slice(&bytes)
             .map_err(|_| "Saved workspace credentials are invalid".into()),
         Ok(None) => Ok(vec![]),
-        Err(_) => Err(format!(
-            "Cannot read workspace credentials from {}",
-            crate::secure_store::store_name()
-        )),
+        Err(err) => Err(store_error("read", "from", "workspace credentials", &err)),
     }
 }
 fn save_connections(all: &[RemoteConnection]) -> Result<(), String> {
     let bytes = serde_json::to_vec(all).map_err(|_| "Cannot encode workspace credentials")?;
-    crate::secure_store::set(SAVED_SERVICE, "saved", &bytes).map_err(|_| {
-        format!(
-            "Cannot save workspace credentials to {}",
-            crate::secure_store::store_name()
-        )
-    })
+    crate::secure_store::set(SAVED_SERVICE, "saved", &bytes)
+        .map_err(|err| store_error("save", "to", "workspace credentials", &err))
 }
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -372,9 +394,10 @@ pub struct SavedWorkspace {
 fn is_own_machine(c: &RemoteConnection) -> bool {
     c.credential_account_key.is_none() && c.expires_at.is_none()
 }
-#[tauri::command(async)]
-pub fn execution_remote_list() -> Result<Vec<SavedWorkspace>, String> {
-    Ok(saved_connections()?
+#[tauri::command]
+pub async fn execution_remote_list() -> Result<Vec<SavedWorkspace>, String> {
+    Ok(blocking_store(saved_connections)
+        .await?
         .into_iter()
         .map(|c| SavedWorkspace {
             id: connection_id(&c),
@@ -386,21 +409,29 @@ pub fn execution_remote_list() -> Result<Vec<SavedWorkspace>, String> {
         .collect())
 }
 /// One saved machine's connection, for a short-lived connection that leaves the window where it is.
-#[tauri::command(async)]
-pub fn execution_remote_saved_connection(id: String) -> Result<Option<RemoteConnection>, String> {
-    Ok(saved_connections()?
+#[tauri::command]
+pub async fn execution_remote_saved_connection(
+    id: String,
+) -> Result<Option<RemoteConnection>, String> {
+    Ok(blocking_store(saved_connections)
+        .await?
         .into_iter()
         .find(|c| connection_id(c) == id))
 }
-#[tauri::command(async)]
-pub fn execution_remote_forget(
+#[tauri::command]
+pub async fn execution_remote_forget(
     app: tauri::AppHandle,
-    state: tauri::State<RemoteConnectionState>,
+    state: tauri::State<'_, RemoteConnectionState>,
     id: String,
 ) -> Result<(), String> {
-    let mut all = saved_connections()?;
-    all.retain(|c| connection_id(c) != id);
-    save_connections(&all)?;
+    let remove_id = id.clone();
+    blocking_store(move || {
+        let _guard = saved_write_lock()?;
+        let mut all = saved_connections()?;
+        all.retain(|c| connection_id(c) != remove_id);
+        save_connections(&all)
+    })
+    .await?;
     let mut current = state.0.lock().map_err(|_| "Connection state unavailable")?;
     if current.as_ref().is_some_and(|c| connection_id(c) == id) {
         *current = None;
@@ -416,17 +447,18 @@ pub fn execution_remote_forget(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub fn execution_remote_activate(
+#[tauri::command]
+pub async fn execution_remote_activate(
     app: tauri::AppHandle,
-    state: tauri::State<RemoteConnectionState>,
+    state: tauri::State<'_, RemoteConnectionState>,
     id: String,
 ) -> Result<(), String> {
-    let connection = saved_connections()?
+    let connection = blocking_store(saved_connections)
+        .await?
         .into_iter()
         .find(|c| connection_id(c) == id)
         .ok_or("Saved workspace not found")?;
-    execution_remote_set(app, state, connection)
+    execution_remote_set(app, state, connection).await
 }
 
 fn login_callback(url: &str) -> Result<Option<(u16, String, String)>, String> {
@@ -536,29 +568,58 @@ fn keychain_login(
 ) -> Result<Option<serde_json::Value>, String> {
     #[cfg(target_os = "macos")]
     {
+        use std::io::Read;
+        use std::process::Stdio;
+        use std::time::{Duration, Instant};
+
         let mut command = std::process::Command::new("/usr/bin/security");
-        command.args(["find-generic-password", "-s", service]);
+        command
+            .args(["find-generic-password", "-s", service])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
         if let Some(account) = account {
             command.args(["-a", account]);
         }
-        let output = command
+        let mut child = command
             .arg("-w")
-            .output()
+            .spawn()
             .map_err(|_| "Cannot access account credential store")?;
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() >= deadline => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(
+                        "macOS Keychain did not respond in time. Check for a Keychain prompt, unlock Login Keychain, or restart securityd, then try again."
+                            .into(),
+                    );
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+                Err(_) => return Err("Cannot access account credential store".into()),
+            }
+        };
         // errSecItemNotFound is -25300, returned by security as exit code 44.
-        if output.status.code() == Some(44) {
+        if status.code() == Some(44) {
             return Ok(None);
         }
-        if !output.status.success() {
+        if !status.success() {
             return Err(
                 "Account credential store is locked or access was denied. Unlock it and retry."
                     .into(),
             );
         }
-        if output.stdout.len() > 65536 {
+        let mut stdout = Vec::new();
+        if let Some(pipe) = child.stdout.as_mut() {
+            pipe.take(65537)
+                .read_to_end(&mut stdout)
+                .map_err(|_| "Cannot access account credential store")?;
+        }
+        if stdout.len() > 65536 {
             return Err("Agent credentials too large".into());
         }
-        return serde_json::from_slice(&output.stdout)
+        return serde_json::from_slice(&stdout)
             .map(Some)
             .map_err(|_| "Invalid account credential data".into());
     }
@@ -806,7 +867,9 @@ pub async fn execution_remote_import_accounts(
     state: tauri::State<'_, RemoteConnectionState>,
     profiles: Option<Vec<String>>,
 ) -> Result<serde_json::Value, String> {
-    let connection = execution_remote_get(app, state)?.ok_or("Select a remote workspace first")?;
+    let connection = execution_remote_get(app, state)
+        .await?
+        .ok_or("Select a remote workspace first")?;
     // None copies every account; otherwise only the chosen ids ("default" included).
     let chosen = move |id: &str| {
         profiles
@@ -964,7 +1027,9 @@ pub async fn execution_remote_import_git(
             check_connection(&target)?;
             target
         }
-        None => execution_remote_get(app, state)?.ok_or("Select a remote workspace first")?,
+        None => execution_remote_get(app, state)
+            .await?
+            .ok_or("Select a remote workspace first")?,
     };
     let gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"]
         .into_iter()
@@ -1011,8 +1076,9 @@ pub async fn execution_remote_login_prepare(
     let Some((port, path, expected_state)) = login_callback(&url)? else {
         return Ok(false);
     };
-    let connection =
-        execution_remote_get(app, state)?.ok_or("Select a remote workspace before signing in")?;
+    let connection = execution_remote_get(app, state)
+        .await?
+        .ok_or("Select a remote workspace before signing in")?;
     let ports = LOGIN_PORTS.get_or_init(Default::default);
     {
         let mut all = ports.lock().map_err(|_| "Sign-in bridge unavailable")?;
@@ -1342,9 +1408,11 @@ mod credential_thread_tests {
         let source = include_str!("client_mode.rs");
         let lines: Vec<&str> = source.lines().collect();
         let callers = [
-            "saved_connections()",
+            "saved_connections",
             "save_connections(",
-            "account_token()",
+            "account_token",
+            "store_account_token(",
+            "forget_account_token",
         ];
         let mut checked = 0;
         for (i, line) in lines.iter().enumerate() {
@@ -1371,13 +1439,32 @@ mod credential_thread_tests {
             }
             checked += 1;
             assert!(
-                line.starts_with("pub async fn ") || attribute == "#[tauri::command(async)]",
-                "{line} touches the credential store on the main thread"
+                line.starts_with("pub async fn ") && body.contains("blocking_store("),
+                "{line} must be `pub async fn` and call `blocking_store(...)` so credential store I/O never blocks the main thread or Tokio async workers"
             );
         }
         assert!(
-            checked >= 6,
-            "expected the credential-store commands, found {checked}"
+            checked >= 8,
+            "expected all credential-store commands, found {checked}"
+        );
+    }
+
+    #[test]
+    fn store_timeout_produces_actionable_message() {
+        let msg = super::store_error(
+            "read",
+            "from",
+            "workspace credentials",
+            crate::secure_store::TIMED_OUT,
+        );
+        assert!(
+            msg.contains("did not respond in time") && msg.contains("workspace credentials"),
+            "unexpected timeout message: {msg}"
+        );
+        let generic = super::store_error("read", "from", "workspace credentials", "unreadable");
+        assert!(
+            generic.starts_with("Cannot read workspace credentials from "),
+            "unexpected fallback message: {generic}"
         );
     }
 }
