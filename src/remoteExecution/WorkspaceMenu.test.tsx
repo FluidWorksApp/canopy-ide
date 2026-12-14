@@ -32,3 +32,11 @@ it('All workspaces is a radio row that shows a check mark when on, like any work
  expect(all).toHaveAttribute('aria-checked','true');expect(all).toHaveTextContent('✓');
  expect(screen.getByRole('menuitemradio',{name:/Local workspace/})).toHaveAttribute('aria-checked','false');
 });
+
+it('surfaces saved workspace store errors with a retry button',()=>{
+ const retry=vi.fn();
+ render(<WorkspaceMenu anchor={anchor()} rows={[{id:'local',name:'Local workspace',kind:'local',detail:'This Mac',tone:'quiet',active:true}]} busyId={null} error="" savedError="macOS Keychain did not respond in time." onRetrySaved={retry} onPick={vi.fn()} allActive={false} onAllWorkspaces={vi.fn()} onManage={vi.fn()} onNew={vi.fn()} onClose={vi.fn()}/>);
+ expect(screen.getByRole('alert')).toHaveTextContent('macOS Keychain did not respond in time.');
+ fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+ expect(retry).toHaveBeenCalledOnce();
+});

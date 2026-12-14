@@ -199,7 +199,7 @@
   font-size: 12px;
 }
 
-/* Cards over the agent's terminal: top-right, out of the prompt's way. */
+/* Cards over the agent's terminal: top-right, wide enough to inspect the full command. */
 .gate-notices {
   position: absolute;
   top: 10px;
@@ -208,7 +208,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(380px, calc(100% - 28px));
+  width: min(560px, calc(100% - 28px));
   pointer-events: none;
 }
 .gate-notice {
@@ -218,10 +218,10 @@
   border-radius: 8px;
   background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-  padding: 9px 11px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .gate-notice-block {
   border-left-color: var(--warn);
@@ -233,12 +233,78 @@
   font-weight: 600;
   line-height: 1.35;
 }
-.gate-notice-action {
-  font-size: 11px;
+.gate-notice-command-box {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  overflow: hidden;
+}
+.gate-notice-command-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 10.5px;
   color: var(--text-dim);
-  white-space: nowrap;
+  background: color-mix(in srgb, var(--bg-raised) 70%, transparent);
+}
+.gate-notice-tool {
+  font-weight: 600;
+  color: var(--text);
+  flex: none;
+}
+.gate-notice-cwd {
+  font-family: var(--font-mono, monospace), var(--glyph-fallback);
+  color: var(--text-faint);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+.gate-notice-command-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex: none;
+}
+.gate-notice-mini-btn {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 10.5px;
+  line-height: 1.2;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.gate-notice-mini-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong, var(--border));
+}
+.gate-notice-action {
+  margin: 0;
+  padding: 8px 10px;
+  font-family: var(--font-mono, monospace), var(--glyph-fallback);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-height: 180px;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.gate-notice-action.is-expanded {
+  max-height: 60vh;
+}
+.gate-notice-action code {
+  font: inherit;
+  color: inherit;
 }
 .gate-notice-actions {
   display: flex;

@@ -60,7 +60,7 @@ import {InputLedger,SocketInput,TERMINAL_INPUT_PROTOCOL,BINARY_TERMINAL_INPUT_PR
  * client is still waiting for; `total` also counts work whose client has gone. */
 export const admissionLimits=cpus=>({perPrincipal:Math.max(8,cpus*4),total:Math.max(32,cpus*8)});
 
-export function createGateway({ config, workspaces, origins = [], cpus = os.availableParallelism(), elasticMemory, elasticCpu, machineMetrics = typeof workspaces?.inspectRuntime === 'function' ? new MachineMetrics({ inspect: runtime => workspaces.inspectRuntime(runtime) }) : null, authorizeMember, authorizeRuntime, supervisor, credentialVault, sharedAccounts, credentialTickets, sharingAttest, sharedCatalog, brokerOptions={}, renewMember, now=Date.now, hostStorage=createHostStorage(), harness, hostName, hostVersion, hostUpdateStatus }) {
+export function createGateway({ config, workspaces, origins = [], cpus = os.availableParallelism(), elasticMemory, elasticCpu, machineMetrics = typeof workspaces?.inspectRuntime === 'function' ? new MachineMetrics({ inspect: runtime => workspaces.inspectRuntime(runtime) }) : null, authorizeMember, authorizeRuntime, supervisor, credentialVault, sharedAccounts, credentialTickets, sharingAttest, sharedCatalog, brokerOptions={}, renewMember, now=Date.now, hostStorage=createHostStorage(), harness, hostName, hostVersion, hostUpdateStatus, hostId, routes = [], pairing = null }) {
   validateConfig(config);
   // Members' names as the control plane gives them (their Git identity), for
   // the per-person usage teammates in the same workspace see.
@@ -183,6 +183,34 @@ export function createGateway({ config, workspaces, origins = [], cpus = os.avai
     response.setHeader('access-control-allow-headers', 'authorization, content-type');
     response.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
     if (request.method === 'OPTIONS') { response.writeHead(204); return response.end(); }
+    const reqUrl = new URL(request.url, 'http://gateway');
+    // Unauthenticated host identity & route discovery (never exposes tokens or
+    // workspace secrets): lets Canopy verify hostId before sending credentials
+    // and prefer direct LAN/Tailscale over tunnel routes.
+    if (reqUrl.pathname === '/.well-known/canopy/host' && request.method === 'GET') {
+      return json(response, 200, {
+        hostId: hostId ?? config.workspaces[0]?.id ?? null,
+        hostName: hostName ?? os.hostname(),
+        hostVersion: hostVersion ?? null,
+        platform: process.platform,
+        routes,
+        pairingSupported: Boolean(pairing),
+      });
+    }
+    // Single-use pairing code redemption (T3 Connect-style device sessions).
+    if (reqUrl.pathname === '/v1/pair/redeem' && request.method === 'POST') {
+      if (!pairing) return json(response, 404, { error: 'Pairing is not enabled on this host' });
+      try {
+        const input = await body(request, 4096);
+        const result = await pairing.redeem(input?.code, {
+          label: input?.label,
+          peerIp: request.socket?.remoteAddress,
+        });
+        return json(response, 200, { ...result, routes });
+      } catch (error) {
+        return json(response, error.status ?? 400, { error: error.message });
+      }
+    }
     if(await harnessStream(request,response))return;
     let principal,projectAccess;
     try { principal = authenticate(config, request.headers.authorization); projectAccess=await checkMember(principal,request.headers.authorization);sessionViewLeases.observe(principal,request.headers.authorization); }
@@ -202,8 +230,45 @@ export function createGateway({ config, workspaces, origins = [], cpus = os.avai
       if (route === '/v1/workspaces' && request.method === 'GET') {
         // hostName, hostVersion and root come from canopy-host, so the app can name the machine and its folder,
         // and update the host when it is older than the app (canopy-host update).
-        return json(response, 200, { principal: principal.id, scope: principal.scope, ...(hostName ? { host: hostName } : {}), ...(hostVersion ? { hostVersion } : {}), ...(hostUpdateStatus ? { hostUpdate: await hostUpdateStatus().catch(() => null) } : {}),
+        return json(response, 200, { principal: principal.id, scope: principal.scope, ...(hostId ? { hostId } : {}), ...(hostName ? { host: hostName } : {}), ...(hostVersion ? { hostVersion } : {}), ...(routes.length ? { routes } : {}), platform: process.platform, ...(hostUpdateStatus ? { hostUpdate: await hostUpdateStatus().catch(() => null) } : {}),
           workspaces: config.workspaces.filter(w => principal.workspaces.includes(w.id)).map(w => ({ id: w.id, name: w.name ?? w.id, ...(w.root ? { root: w.root } : {}), accounts: w.accounts, memoryMiB: w.memoryMiB, memoryMaxMiB: memoryRange(w).max, cpus: w.cpus, cpusMax: cpuRange(w).max })) });
+      }
+      // Authenticated reverse-proxy to a loopback dev server on this host so
+      // remote web previews open without manual SSH port forwarding.
+      const previewTunnel = route.match(/^\/v1\/preview\/tunnel\/(\d+)(\/.*)?$/);
+      if (previewTunnel) {
+        const targetPort = Number(previewTunnel[1]);
+        if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
+          return json(response, 400, { error: 'Invalid preview port' });
+        }
+        const upstreamPath = (previewTunnel[2] || '/') + reqUrl.search;
+        await new Promise((resolve) => {
+          const headers = { ...request.headers, host: `127.0.0.1:${targetPort}` };
+          delete headers.authorization;
+          delete headers.origin;
+          const upstream = http.request(
+            { hostname: '127.0.0.1', port: targetPort, path: upstreamPath, method: request.method, headers, timeout: 15_000 },
+            (upRes) => {
+              const outHeaders = { ...upRes.headers };
+              if (origin) outHeaders['access-control-allow-origin'] = origin;
+              response.writeHead(upRes.statusCode ?? 502, outHeaders);
+              upRes.pipe(response);
+              upRes.on('end', resolve);
+              upRes.on('error', () => { response.end(); resolve(); });
+            },
+          );
+          upstream.on('error', () => {
+            if (!response.headersSent) json(response, 502, { error: `Nothing is listening on 127.0.0.1:${targetPort}` });
+            resolve();
+          });
+          upstream.on('timeout', () => {
+            upstream.destroy();
+            if (!response.headersSent) json(response, 504, { error: `Preview port ${targetPort} timed out` });
+            resolve();
+          });
+          request.pipe(upstream);
+        });
+        return;
       }
       const match = route.match(/^\/v1\/workspaces\/([a-z][a-z0-9-]{0,47})(\/.*)$/);
       if (!match) return json(response, 404, { error: 'Unknown operation' });

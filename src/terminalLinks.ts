@@ -254,13 +254,116 @@ export interface PathLink {
   isDir: boolean;
 }
 
-/** Answers which of `paths` exist, and whether each is a folder. Missing paths
- *  are left out. Throws when the file system cannot be asked at all. */
-export type PathProbe = (paths: string[]) => Promise<Map<string, { isDir: boolean }>>;
+/** Parse a terminal OSC 8 `file://` URI into an absolute filesystem path plus
+ *  an optional 1-based line number (`#L12`, `#L12-L34`, `#12`, or `:12`).
+ *  Rejects non-`file:` schemes and non-local hosts (e.g. `file://remote/share`). */
+export function parseFileUri(uri: string): { path: string; line?: number } | null {
+  if (!/^file:/i.test(uri)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "file:") return null;
+  const host = parsed.hostname.toLowerCase();
+  if (host && host !== "localhost" && host !== "127.0.0.1") return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(parsed.pathname);
+  } catch {
+    return null;
+  }
+  // Windows file URIs arrive as `/C:/Users/...` — drop the leading slash.
+  if (/^\/[A-Za-z]:[\\/]/.test(decoded)) decoded = decoded.slice(1);
+  if (!/^(?:\/|[A-Za-z]:[\\/])/.test(decoded)) return null;
 
-/** Where a path can start: a slash (not two: that is a URL's) or a drive
- *  letter, at the start of the text or after a space, bracket, quote or `=`. */
-const PATH_START = /(?:^|(?<=[\s([{<'"`=]))(?:\/(?!\/)|[A-Za-z]:[\\/])/g;
+  let line: number | undefined;
+  const hash = parsed.hash.replace(/^#/, "");
+  const hashLine = /^L?(\d+)(?:-L?\d+)?$/i.exec(hash);
+  if (hashLine) {
+    line = Number(hashLine[1]);
+  }
+  const at = withLine(decoded);
+  return {
+    path: at.path,
+    line: line ?? at.line,
+  };
+}
+
+function normalizePath(value: string): string {
+  const winDrive = /^([A-Za-z]:)[\\/]/.exec(value);
+  const slash = value.replace(/\\/g, "/");
+  const prefix = winDrive ? `${winDrive[1]}/` : slash.startsWith("/") ? "/" : "";
+  const rest = winDrive ? slash.slice(3) : slash.startsWith("/") ? slash.slice(1) : slash;
+  const parts: string[] = [];
+  for (const part of rest.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (parts.length > 0) parts.pop();
+      continue;
+    }
+    parts.push(part);
+  }
+  return prefix + parts.join("/");
+}
+
+/** Parse any terminal OSC 8 local file target — `file://` URI, absolute path,
+ *  home-relative `~/...`, or relative path (resolved against `cwd`, e.g. Codex
+ *  CLI links like `./design/mobile-preview/index.html`) — into a filesystem
+ *  path and optional 1-based line number. Rejects web URLs and unsafe schemes. */
+export function parseOsc8FileTarget(
+  uri: string,
+  cwd?: string,
+): { path: string; line?: number } | null {
+  const trimmed = uri.trim();
+  if (!trimmed) return null;
+  if (/^file:/i.test(trimmed)) return parseFileUri(trimmed);
+  // Reject any URI scheme (http:, https:, javascript:, data:, ssh:, etc.),
+  // except a single-letter Windows drive prefix like `C:\` or `C:/`.
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/i.test(trimmed) && !/^[A-Za-z]:[\\/]/.test(trimmed)) {
+    return null;
+  }
+  let rawPath = trimmed;
+  let line: number | undefined;
+  const hashIdx = rawPath.indexOf("#");
+  if (hashIdx >= 0) {
+    const hash = rawPath.slice(hashIdx + 1);
+    rawPath = rawPath.slice(0, hashIdx);
+    const hashLine = /^L?(\d+)(?:-L?\d+)?$/i.exec(hash);
+    if (hashLine) line = Number(hashLine[1]);
+  }
+  const at = withLine(rawPath);
+  const target = at.path;
+  const resolvedLine = line ?? at.line;
+  if (!target) return null;
+
+  if (target.startsWith("~/")) {
+    return { path: target, line: resolvedLine };
+  }
+  if (/^(?:\/|[A-Za-z]:[\\/])/.test(target)) {
+    return { path: normalizePath(target), line: resolvedLine };
+  }
+  // Relative path (e.g. `./design/mobile-preview/index.html`, `../a.ts`, `src/a.ts`).
+  if (!cwd || !/^(?:\/|[A-Za-z]:[\\/])/.test(cwd)) return null;
+  const base = cwd.replace(/[\\/]+$/, "");
+  return {
+    path: normalizePath(`${base}/${target}`),
+    line: resolvedLine,
+  };
+}
+
+/** Answers which of `paths` exist, and whether each is a folder. Missing paths
+ *  are left out. `resolved` carries the expanded absolute path for `~/` links.
+ *  Throws when the file system cannot be asked at all. */
+export type PathProbe = (
+  paths: string[],
+) => Promise<Map<string, { isDir: boolean; resolved?: string }>>;
+
+/** Where a path can start: a slash (not two: that is a URL's), a home-relative
+ *  `~/`, or a drive letter, at the start of the text or after a space, bracket,
+ *  quote or `=`. */
+const PATH_START = /(?:^|(?<=[\s([{<'"`=]))(?:\/(?!\/)|~\/|[A-Za-z]:[\\/])/g;
 /** Characters that end a sentence or a quote, not a path, when they end the
  *  words read. Each is tried both ways: a folder can be named "Notes (2026)". */
 const TRAILING = /[.,;:!?)\]}>'"`\u2026\u3002\uff0c\u3001\uff1b\uff1a\uff01\uff1f]$/;
@@ -370,7 +473,7 @@ export async function findPathLinks(text: string, probe: PathProbe, { before = t
       }
     }
   }
-  let found: Map<string, { isDir: boolean }> | null;
+  let found: Map<string, { isDir: boolean; resolved?: string }> | null;
   try {
     found = await probe([...asked]);
   } catch {
@@ -385,14 +488,14 @@ export async function findPathLinks(text: string, probe: PathProbe, { before = t
       // The file system could not be asked: the first word as written, less
       // closing punctuation, as links were found before the file system was.
       const plain = first[first.length - 1];
-      if (plain) best = { ...plain, isDir: false };
+      if (plain && !plain.path.startsWith("~/")) best = { ...plain, isDir: false };
     } else {
       for (const c of all) {
         const hit = found.get(c.path);
         if (!hit || (best && c.end <= best.end)) continue;
         // A folder never carries a line number.
         if (hit.isDir && c.line !== undefined) continue;
-        best = { ...c, isDir: hit.isDir };
+        best = { ...c, path: hit.resolved ?? c.path, isDir: hit.isDir };
       }
     }
     if (!best) continue;

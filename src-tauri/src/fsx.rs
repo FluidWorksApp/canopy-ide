@@ -476,9 +476,12 @@ pub(crate) fn touches_git_state(path: &str) -> bool {
 
 fn ignored_watch_path(path: &str) -> bool {
     let normalized = path.replace('\\', "/");
-    normalized
-        .split('/')
-        .any(|component| component == "node_modules" || component == ".git")
+    normalized.split('/').any(|component| {
+        matches!(
+            component,
+            "node_modules" | ".git" | "target" | ".next" | "dist" | "build" | ".venv"
+        )
+    })
 }
 
 /// Merge a native callback into the root's single bounded pending batch. Only
@@ -1827,20 +1830,45 @@ const LINK_PROBE_MAX_PATH_BYTES: usize = 4096;
 pub struct LinkProbe {
     pub path: String,
     pub is_dir: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolved: Option<String>,
+}
+
+fn resolve_probe_path(path: &str, home: Option<&Path>) -> Option<(PathBuf, Option<String>)> {
+    if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
+        let home = home?;
+        let expanded = home.join(rest);
+        if !expanded.is_absolute() {
+            return None;
+        }
+        let resolved = expanded.to_string_lossy().to_string();
+        return Some((expanded, Some(resolved)));
+    }
+    let candidate = Path::new(path);
+    if !candidate.is_absolute() {
+        return None;
+    }
+    Some((candidate.to_path_buf(), None))
 }
 
 pub(crate) fn probe_link_paths(paths: Vec<String>) -> Vec<LinkProbe> {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .filter(|h| h.is_absolute());
     let mut seen = HashSet::new();
     paths
         .into_iter()
         .take(LINK_PROBE_MAX_PATHS)
-        .filter(|path| path.len() <= LINK_PROBE_MAX_PATH_BYTES && Path::new(path).is_absolute())
+        .filter(|path| path.len() <= LINK_PROBE_MAX_PATH_BYTES)
         .filter(|path| seen.insert(path.clone()))
         .filter_map(|path| {
-            let meta = std::fs::metadata(&path).ok()?;
+            let (target, resolved) = resolve_probe_path(&path, home.as_deref())?;
+            let meta = std::fs::metadata(&target).ok()?;
             Some(LinkProbe {
                 is_dir: meta.is_dir(),
                 path,
+                resolved,
             })
         })
         .collect()
@@ -1955,15 +1983,37 @@ mod tests {
             vec![
                 super::LinkProbe {
                     path: file,
-                    is_dir: false
+                    is_dir: false,
+                    resolved: None,
                 },
                 super::LinkProbe {
                     path: dir,
-                    is_dir: true
+                    is_dir: true,
+                    resolved: None,
                 },
             ]
         );
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn resolve_probe_path_expands_tilde_paths_against_home() {
+        let home = std::env::temp_dir().join("canopy-tilde-home");
+        let (target, resolved) =
+            super::resolve_probe_path("~/.gemini/antigravity-cli/brain/a.md", Some(&home))
+                .expect("tilde path should resolve");
+        let expected = home.join(".gemini/antigravity-cli/brain/a.md");
+        assert_eq!(target, expected);
+        assert_eq!(resolved, Some(expected.to_string_lossy().to_string()));
+        assert_eq!(
+            super::resolve_probe_path("~/.gemini/a.md", None),
+            None,
+            "tilde path without home should not resolve"
+        );
+        assert_eq!(
+            super::resolve_probe_path("relative/path.md", Some(&home)),
+            None
+        );
     }
 
     /// Fake home containing `.canopy/sessions`.
@@ -2436,6 +2486,10 @@ mod tests {
         assert!(ignored_watch_path(r"C:\w\repo\node_modules"));
         assert!(ignored_watch_path(r"C:\w\repo\.git\objects\ab\cd"));
         assert!(ignored_watch_path(r"C:\w\repo\.git"));
+        assert!(ignored_watch_path("/w/repo/target/debug/deps/app.d"));
+        assert!(ignored_watch_path("/w/repo/.next/cache/webpack/a"));
+        assert!(ignored_watch_path("/w/repo/dist/index.js"));
+        assert!(ignored_watch_path("/w/repo/.venv/lib/python3.12"));
         assert!(!ignored_watch_path(r"C:\w\repo\src\main.rs"));
 
         for p in [

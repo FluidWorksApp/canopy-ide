@@ -468,4 +468,21 @@ describe("UTF-8 compaction bound", () => {
     expect(utf8BytesThroughLimit("aé界🙂", 20)).toEqual({ bytes: 10, exceeded: false });
     expect(utf8BytesThroughLimit("🙂🙂", 4)).toEqual({ bytes: 8, exceeded: true });
   });
+
+  it("trims oldest scrollback lines instead of abandoning compaction on large multi-line tabs", async () => {
+    const surface = new FakeSurface();
+    surface.state = "old-line-1\nold-line-2\nrecent-line\n";
+    const h = harness(surface, 16);
+    h.controller.hide();
+    h.fireTimer();
+    h.surface.pendingDrain?.();
+
+    expect(h.compacted).toHaveBeenCalledOnce();
+    expect(h.rejectedTooLarge).not.toHaveBeenCalled();
+    expect(surface.state).toBe("");
+    const shown = h.controller.show();
+    h.surface.pendingRestore?.();
+    await shown;
+    expect(surface.state).toBe("recent-line\n");
+  });
 });

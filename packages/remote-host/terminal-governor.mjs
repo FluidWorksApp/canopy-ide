@@ -23,6 +23,9 @@ const INCIDENT_CAP=256,STOP_TOMBSTONE_CAP=128,EVENT_CAP=256;
 const GRANT_STEP=512*MIB,GRANT_CHOICES=[GRANT_STEP,2*GRANT_STEP];
 const DEFAULTS_CAP=64,MIN_MAX=512*MIB,MAX_MAX=1024*GIB;
 export const FALLBACK_POLICY='notify_natively_and_refuse_automatic_grant_pause_or_stop';
+export const RUNAWAY_PAUSE_MULTIPLIER=2;
+export const exceedsRunawayPauseThreshold=(bytes,allowance)=>allowance>0&&bytes>=allowance*RUNAWAY_PAUSE_MULTIPLIER;
+const signalPids=(pids,sig)=>{const hit=[];for(const pid of pids??[]){if(!Number.isInteger(pid)||pid<=0)continue;try{process.kill(pid,sig);hit.push(pid);}catch{}}return hit;};
 
 // 30% of the machine this workspace runs on, on the grant grid. Above memory.high
 // the kernel throttles a terminal even while the machine sits idle, so a fixed
@@ -95,7 +98,7 @@ export class TerminalGovernor{
  allowance(s){const u=this.uncapped(s);return s.max==null?u:Math.min(u,s.max);}
  choices(s){return GRANT_CHOICES.filter(inc=>s.max==null||this.uncapped(s)+inc<=s.max);}
  status(s){
-  return {id:s.id,budget_generation:s.generation,state:s.state,base_allowance_bytes:s.base,granted_bytes:s.granted,remembered_default_bytes:s.remembered,allowance_bytes:this.allowance(s),max_allowance_bytes:s.max,current_bytes:s.current,peak_bytes:s.peak,ema_bytes:Math.max(0,Math.round(s.ema)),growth_bytes_per_second:s.growth,samples:s.samples,grant_request:s.pending?{...s.pending,increments:[...s.pending.increments]}:null,stop_request_id:`pty-${s.id}-stop-${s.generation}`,cli_key:s.cliKey};
+  return {id:s.id,budget_generation:s.generation,state:s.state,base_allowance_bytes:s.base,granted_bytes:s.granted,remembered_default_bytes:s.remembered,allowance_bytes:this.allowance(s),max_allowance_bytes:s.max,current_bytes:s.current,peak_bytes:s.peak,ema_bytes:Math.max(0,Math.round(s.ema)),growth_bytes_per_second:s.growth,samples:s.samples,grant_request:s.pending?{...s.pending,increments:[...s.pending.increments]}:null,stop_request_id:`pty-${s.id}-stop-${s.generation}`,cli_key:s.cliKey,paused_runaway:s.pausedRunaway===true};
  }
  headroom(){
   let unused=0;for(const s of this.sessions.values())unused+=Math.min(Math.max(0,this.allowance(s)-s.current),s.granted+s.remembered);
@@ -128,7 +131,7 @@ export class TerminalGovernor{
   for(const o of observations){
    const id=o.id,current=o.bytes;
    let s=this.sessions.get(id);
-   if(!s){s={id,generation:1,state:'normal',base:baseAllowance(hostTotal),granted:0,remembered:0,max:o.cliKey&&maxima[o.cliKey]!=null?maxima[o.cliKey]:null,current,peak:current,ema:current,growth:0,samples:0,warnStreak:0,breachSince:null,clearSince:null,lastSample:at,pending:null,lastGrant:null,lastStop:null,reliefSince:null,cliKey:o.cliKey??null,evaluatedCli:null};this.sessions.set(id,s);}
+   if(!s){s={id,generation:1,state:'normal',base:baseAllowance(hostTotal),granted:0,remembered:0,max:o.cliKey&&maxima[o.cliKey]!=null?maxima[o.cliKey]:null,current,peak:current,ema:current,growth:0,samples:0,warnStreak:0,breachSince:null,clearSince:null,lastSample:at,pending:null,lastGrant:null,lastStop:null,reliefSince:null,cliKey:o.cliKey??null,evaluatedCli:null,pausedRunaway:false,pausedPids:[]};this.sessions.set(id,s);}
    if(o.cliKey)s.cliKey=o.cliKey;
    if(s.cliKey){
     s.max=maxima[s.cliKey]??null;
@@ -189,6 +192,7 @@ export class TerminalGovernor{
    :s.pending.request_id!==requestId?'stale grant request'
    :s.pending.budget_generation!==generation?'stale budget generation':null;
   if(refusal){this.incident(at,s,'grant_refused',s.state,s.state,refusal);throw Error(refusal);}
+  if(s.pausedRunaway){signalPids(s.pausedPids,'SIGCONT');s.pausedRunaway=false;s.pausedPids=[];}
   s.granted+=increment;s.lastGrant={requestId,generation,increment};s.pending=null;
   const from=s.state;s.warnStreak=0;s.generation++;
   if(s.current>=this.allowance(s)){this.nextRequest++;s.pending={request_id:`pty-${id}-grant-${this.nextRequest}`,budget_generation:s.generation,increments:this.choices(s)};s.reliefSince=null;s.state='over_allowance';}
@@ -204,12 +208,30 @@ export class TerminalGovernor{
   if(s.lastStop&&s.lastStop.requestId===requestId&&s.lastStop.generation===generation){this.incident(at,s,'stop_idempotent_retry',s.state,s.state,'exact stop retry returned the in-flight outcome');return {requested:false,idempotent:true,status:this.status(s)};}
   const refusal=s.state==='stopping'?'terminal is already stopping':requestId!==`pty-${id}-stop-${s.generation}`?'stale stop request':generation!==s.generation?'stale budget generation':null;
   if(refusal){this.incident(at,s,'stop_refused',s.state,s.state,refusal);throw Error(refusal);}
+  if(s.pausedRunaway){signalPids(s.pausedPids,'SIGCONT');s.pausedRunaway=false;s.pausedPids=[];}
   try{await requestStop(id);}
   catch(error){this.incident(at,s,'stop_refused',s.state,s.state,'PTY graceful-stop request failed');throw Error(`could not request graceful terminal stop: ${error?.message??error}`);}
   const from=s.state;s.state='stopping';s.pending=null;s.reliefSince=null;s.lastStop={requestId,generation};s.generation++;
   this.incident(at,s,'stop_requested',from,'stopping','explicit graceful-stop request accepted');
   this.emit('stop_requested',s);
   return {requested:true,idempotent:false,status:this.status(s)};
+ }
+ markRunawayPaused(id,pids,at=this.now()){
+  const s=this.sessions.get(id);
+  if(!s||s.pausedRunaway||s.state==='stopping')return null;
+  s.pausedRunaway=true;s.pausedPids=[...pids];s.generation++;
+  if(!s.pending){this.nextRequest++;s.pending={request_id:`pty-${id}-grant-${this.nextRequest}`,budget_generation:s.generation,increments:this.choices(s)};}
+  this.incident(at,s,'runaway_paused',s.state,s.state,'paused runaway process tree after exceeding 200% of allowance');
+  this.emit('runaway_paused',s);
+  return this.status(s);
+ }
+ resumeRunaway(id,at=this.now()){
+  const s=this.sessions.get(id);if(!s)throw Error(`no monitored terminal ${id}`);
+  const pids=s.pausedPids??[];
+  const wasPaused=s.pausedRunaway===true;
+  s.pausedRunaway=false;s.pausedPids=[];
+  if(wasPaused){signalPids(pids,'SIGCONT');s.generation++;this.incident(at,s,'runaway_resumed',s.state,s.state,'resumed paused runaway process tree on user request');this.emit('runaway_resumed',s);}
+  return this.status(s);
  }
  async rememberDefault(id,grantRequestId,grantGeneration,increment,confirmed,at=this.now()){
   if(!confirmed)throw Error('remembering a CLI default requires separate confirmation');
@@ -276,6 +298,16 @@ export function governorSampler({governor,sample,memory=workspaceMemory,interval
    }else{
     await governor.observe(observations,host.total,host.available);
     if(cgroups)governor.capability=monitorCapability(state?.detail);
+   }
+   // 200% runaway safety brake: never pause at 100%, only pause expendable
+   // children if a terminal reaches >= 200% of its allotted allowance.
+   const byId=new Map(observations.map(o=>[o.id,o]));
+   for(const s of governor.snapshot().sessions){
+    if(s.paused_runaway||s.state==='stopping'||!exceedsRunawayPauseThreshold(s.current_bytes,s.allowance_bytes))continue;
+    const obs=byId.get(s.id);
+    const targets=obs?.expendable?.length?obs.expendable:(obs?.pids?.slice(1)??[]);
+    const paused=signalPids(targets,'SIGSTOP');
+    if(paused.length)governor.markRunawayPaused(s.id,paused);
    }
    observed?.(observations);
   }

@@ -3136,7 +3136,9 @@ fn gate_check(
         .iter()
         .find(|f| f.kind == gates::FindingKind::Rule)
         .or_else(|| findings.first());
-    let shown_action = truncate(&identity, 400);
+    // Keep enough of the command/action for the person to inspect the full
+    // destructive command before clicking Approve once or Deny.
+    let shown_action = truncate(&identity, 4000);
     let stamp = serde_json::json!({
         "id": event_id,
         "status": status,

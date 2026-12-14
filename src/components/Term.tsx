@@ -26,7 +26,12 @@ const pathLinkCache = new Map<string, { at: number; links: Promise<PathLink[]> }
 /** On another machine the paths are that machine's: ask it, not this Mac. */
 const probePaths = (env?: string): PathProbe => async (paths) => {
   const found = env ? await remoteLinkProbe(env, paths) : await ipc.fsLinkProbe(paths);
-  return new Map(found.map((entry) => [entry.path, { isDir: entry.is_dir }]));
+  return new Map(
+    found.map((entry) => [
+      entry.path,
+      { isDir: entry.is_dir, ...(entry.resolved ? { resolved: entry.resolved } : {}) },
+    ]),
+  );
 };
 
 function cachedPathLinks(text: string, before: number, env?: string) {
@@ -52,6 +57,7 @@ import {
   createLinkHint,
   findPathLinks,
   opensLink,
+  parseOsc8FileTarget,
   logicalLine,
   logicalRange,
   pathWindow,
@@ -435,22 +441,65 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
       term.options.cursorBlink = next.terminalCursorBlink;
       if (metricsChanged) syncNowRef.current?.();
     };
+    const openTerminalFile = (filePath: string, line?: number, isDir = false) => {
+      if (isDir) {
+        if (!machine && !isRemoteHost()) {
+          void ipc
+            .fsOpenLinkFolder(filePath)
+            .catch((error) =>
+              console.warn(`[terminal-link] could not open ${filePath}: ${String(error)}`),
+            );
+        }
+        return;
+      }
+      if (machine) {
+        // The file is on that machine: a read-only view through its own file commands.
+        openRemoteFile({
+          env: machine,
+          machine: liveEnvironments.get(machine)?.name ?? "the workspace",
+          path: filePath,
+          line,
+        });
+        return;
+      }
+      const open = () => openFileLink(filePath, line, cwd);
+      // A file outside every project folder opens only when Settings →
+      // Privacy allows it, and then only that file (native code decides).
+      if (getSettings().allowOutsideFileLinks) {
+        void ipc.fsGrantLinkFile(filePath).catch(() => {}).then(open);
+      } else {
+        open();
+      }
+    };
     // The addon only covers URLs typed out in the text. OSC 8 hyperlinks — the
-    // explicit kind agent TUIs emit, where the visible text is a label and the
-    // URL travels in the escape sequence — are claimed by xterm's own OSC link
-    // provider before the addon's matcher runs, and activate via this option
-    // instead. Unset, xterm falls back to confirm() + window.open(), both
-    // no-ops in WKWebView, so those links underline on hover but swallow every
-    // click. Same rule and same route as the addon handler above. Non-http(s)
-    // URIs never reach activate: allowNonHttpProtocols stays off, so xterm
-    // drops them at the provider.
+    // explicit kind agent TUIs (like Antigravity CLI) emit, where the visible
+    // text is a label and the URL or file:// URI travels in the escape sequence
+    // — are claimed by the engine's OSC link handler before the addon runs.
+    // allowNonHttpProtocols lets `file://` and local/relative file links (e.g.
+    // Antigravity CLI and Codex CLI) reach activate, where we explicitly allow
+    // only `http(s):` and local file targets and drop all else.
     term.options.linkHandler = {
+      allowNonHttpProtocols: true,
       activate: (event, uri) => {
         if (!opensLink(event, term.hasSelection())) return;
         linkHint.hide();
-        openLink(uri, matchesModifierClick(event, "open-external"));
+        if (/^https?:/i.test(uri)) {
+          openLink(uri, matchesModifierClick(event, "open-external"));
+          return;
+        }
+        const parsed = parseOsc8FileTarget(uri, cwd);
+        if (!parsed) return;
+        void probePaths(machine)([parsed.path])
+          .then((found) => {
+            const hit = found.get(parsed.path);
+            openTerminalFile(hit?.resolved ?? parsed.path, parsed.line, Boolean(hit?.isDir));
+          })
+          .catch(() => openTerminalFile(parsed.path, parsed.line, false));
       },
-      hover: (event) => linkHint.show(event),
+      hover: (event, uri) => {
+        if (/^https?:\/\//i.test(uri)) linkHint.show(event, "url");
+        else if (parseOsc8FileTarget(uri, cwd)) linkHint.show(event, "file");
+      },
       leave: () => linkHint.hide(),
     };
     const fileLinkProvider = term.registerLinkProvider({
@@ -504,23 +553,7 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
             activate: (event: MouseEvent) => {
               if (!opensLink(event, term.hasSelection())) return;
               linkHint.hide();
-              if (file.isDir) {
-                void ipc.fsOpenLinkFolder(file.path).catch((error) => console.warn(`[terminal-link] could not open ${file.path}: ${String(error)}`));
-                return;
-              }
-              if (machine) {
-                // The file is on that machine: a read-only view through its own file commands.
-                openRemoteFile({ env: machine, machine: liveEnvironments.get(machine)?.name ?? "the workspace", path: file.path, line: file.line });
-                return;
-              }
-              const open = () => openFileLink(file.path, file.line, cwd);
-              // A file outside every project folder opens only when Settings →
-              // Privacy allows it, and then only that file (native code decides).
-              if (getSettings().allowOutsideFileLinks) {
-                void ipc.fsGrantLinkFile(file.path).catch(() => {}).then(open);
-              } else {
-                open();
-              }
+              openTerminalFile(file.path, file.line, file.isDir);
             },
             hover: (event: MouseEvent) => linkHint.show(event, file.isDir ? "folder" : "file"),
             leave: () => linkHint.hide(),
@@ -1081,12 +1114,16 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
       updateRetention();
       if (visible) {
         if (deferredTheme) onThemeChange();
+        term.refresh(0, Math.max(0, term.rows - 1));
         void (async () => {
           await compaction.show();
           if (!disposed && streamingRef.current) await attachViewer();
         })();
       } else {
         linkHint.hide();
+        if ("releaseCanvas" in term && typeof term.releaseCanvas === "function") {
+          term.releaseCanvas();
+        }
         // Hiding a remote terminal used to detach its stream and empty its buffer,
         // and showing it again meant a new ticket, a new socket and a snapshot of
         // up to 683 KiB over the network: a blank pane and "Reconnecting…" every

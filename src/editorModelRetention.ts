@@ -173,25 +173,42 @@ function drainOne(): void {
     const text = candidate.model.getValue();
     const bytes = retainedTextBytes(text);
     const previous = retained.get(path);
-    const nextBytes = retainedBytes - (previous?.bytes ?? 0) + bytes;
-    if (
-      bytes > MAX_MODEL_BYTES ||
-      (!previous && retained.size >= MAX_RETAINED_MODELS) ||
-      nextBytes > MAX_RETAINED_BYTES
-    ) {
+    if (bytes > MAX_MODEL_BYTES) {
       metrics.admissionRejected += 1;
     } else {
-      retained.set(path, { text, bytes });
-      retainedBytes = nextBytes;
-      try {
-        candidate.model.dispose();
-        metrics.compacted += 1;
-      } catch (error) {
-        if (previous) retained.set(path, previous);
-        else retained.delete(path);
-        retainedBytes = retainedBytes - bytes + (previous?.bytes ?? 0);
-        metrics.failures += 1;
-        console.warn("editor model compaction failed", error);
+      // LRU-evict oldest retained entries so compaction stays active once the
+      // retained cache fills instead of permanently rejecting new candidates.
+      if (!previous) {
+        while (retained.size >= MAX_RETAINED_MODELS) {
+          const oldest = retained.entries().next().value;
+          if (!oldest) break;
+          retained.delete(oldest[0]);
+          retainedBytes -= oldest[1].bytes;
+        }
+      }
+      while (retainedBytes - (previous?.bytes ?? 0) + bytes > MAX_RETAINED_BYTES) {
+        const oldest = retained.entries().next().value;
+        if (!oldest || oldest[0] === path) break;
+        retained.delete(oldest[0]);
+        retainedBytes -= oldest[1].bytes;
+      }
+      const nextBytes = retainedBytes - (previous?.bytes ?? 0) + bytes;
+      if (nextBytes > MAX_RETAINED_BYTES) {
+        metrics.admissionRejected += 1;
+      } else {
+        if (previous) retained.delete(path);
+        retained.set(path, { text, bytes });
+        retainedBytes = nextBytes;
+        try {
+          candidate.model.dispose();
+          metrics.compacted += 1;
+        } catch (error) {
+          if (previous) retained.set(path, previous);
+          else retained.delete(path);
+          retainedBytes = retainedBytes - bytes + (previous?.bytes ?? 0);
+          metrics.failures += 1;
+          console.warn("editor model compaction failed", error);
+        }
       }
     }
   } catch (error) {

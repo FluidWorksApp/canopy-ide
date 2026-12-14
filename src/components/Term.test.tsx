@@ -602,7 +602,7 @@ describe("Term clipboard", () => {
 
 describe("Term path links", () => {
   /** A mounted terminal showing `lines`, whose file system holds `disk`. */
-  const mount = (lines: string[], disk: { path: string; is_dir: boolean }[]) => {
+  const mount = (lines: string[], disk: { path: string; is_dir: boolean; resolved?: string }[]) => {
     const calls: { cmd: string; args: Record<string, unknown> }[] = [];
     const record = (cmd: string, answer?: (args: Record<string, unknown>) => unknown) => (args: Record<string, unknown>) => {
       calls.push({ cmd, args });
@@ -623,7 +623,7 @@ describe("Term path links", () => {
     term.lines = lines;
     const linksFor = (row: number) =>
       new Promise<TestLink[] | undefined>((resolve) => term.providers[0].provideLinks(row, resolve));
-    return { calls, view, linksFor };
+    return { calls, view, term, linksFor };
   };
   const click = () => new MouseEvent("mouseup", { button: 0 });
 
@@ -660,6 +660,74 @@ describe("Term path links", () => {
       view.unmount();
     } finally {
       hostMode.remote = false;
+    }
+  });
+
+  it("resolves and opens plain-text ~/ paths via fs_link_probe", async () => {
+    const raw = "~/.gemini/antigravity-cli/brain/abc/audit.md";
+    const resolved = "/Users/me/.gemini/antigravity-cli/brain/abc/audit.md";
+    const { view, linksFor } = mount(
+      [`wrote ${raw} just now`],
+      [{ path: raw, is_dir: false, resolved }],
+    );
+    const opened = vi.fn();
+    window.addEventListener("canopy:open-file", (e) => opened((e as CustomEvent).detail), { once: true });
+    const [link] = (await linksFor(1))!;
+    expect(link.text).toBe(resolved);
+    link.activate(click(), link.text);
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(expect.objectContaining({ path: resolved })));
+    view.unmount();
+  });
+
+  it("opens OSC 8 file:// hyperlinks in Canopy and ignores unsafe schemes", async () => {
+    const file = "/Users/me/.gemini/antigravity-cli/brain/abc/audit.md";
+    const { view, term } = mount([], [{ path: file, is_dir: false }]);
+    const handler = term.options.linkHandler as {
+      allowNonHttpProtocols?: boolean;
+      activate: (ev: MouseEvent, uri: string) => void;
+    };
+    expect(handler.allowNonHttpProtocols).toBe(true);
+    const opened = vi.fn();
+    window.addEventListener("canopy:open-file", (e) => opened((e as CustomEvent).detail));
+    try {
+      handler.activate(click(), "javascript:alert(1)");
+      handler.activate(click(), "file://remote-host/share/secret.txt");
+      handler.activate(click(), `file://${file}#L18-L24`);
+      await waitFor(() =>
+        expect(opened).toHaveBeenCalledWith(expect.objectContaining({ path: file, line: 18 })),
+      );
+      expect(opened).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("canopy:open-file", opened);
+      view.unmount();
+    }
+  });
+
+  it("opens Codex-style relative and tilde OSC 8 file hyperlinks resolved against cwd", async () => {
+    const htmlFile = "/w/design/mobile-preview/index.html";
+    const tildeRaw = "~/notes/design.md";
+    const tildeResolved = "/Users/me/notes/design.md";
+    const { view, term } = mount([], [
+      { path: htmlFile, is_dir: false },
+      { path: tildeRaw, is_dir: false, resolved: tildeResolved },
+    ]);
+    const handler = term.options.linkHandler as {
+      activate: (ev: MouseEvent, uri: string) => void;
+    };
+    const opened = vi.fn();
+    window.addEventListener("canopy:open-file", (e) => opened((e as CustomEvent).detail));
+    try {
+      handler.activate(click(), "./design/mobile-preview/index.html");
+      await waitFor(() =>
+        expect(opened).toHaveBeenCalledWith(expect.objectContaining({ path: htmlFile })),
+      );
+      handler.activate(click(), `${tildeRaw}:9`);
+      await waitFor(() =>
+        expect(opened).toHaveBeenCalledWith(expect.objectContaining({ path: tildeResolved, line: 9 })),
+      );
+    } finally {
+      window.removeEventListener("canopy:open-file", opened);
+      view.unmount();
     }
   });
 });

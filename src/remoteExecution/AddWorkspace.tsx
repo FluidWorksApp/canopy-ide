@@ -51,6 +51,7 @@ function ConnectMachine({
   const [copyAccounts, setCopyAccounts] = useState(false);
   const [copyGit, setCopyGit] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'connecting' | 'saving' | null>(null);
   const [error, setError] = useState('');
   const [choices, setChoices] = useState<{
     host: Host;
@@ -90,6 +91,7 @@ function ConnectMachine({
       : workspace;
 
   async function open(workspace: RemoteWorkspace, host: Host) {
+    setPhase('saving');
     await onOpen(workspace, host, copyAccounts, copyGit);
   }
 
@@ -103,6 +105,7 @@ function ConnectMachine({
       return;
     }
     setBusy(true);
+    setPhase('connecting');
     try {
       const listed = await new RemoteExecutionClient(host.endpoint, host.token).list();
       const workspaces = listed.workspaces;
@@ -120,6 +123,7 @@ function ConnectMachine({
       setError(connectError(e, host.endpoint));
     } finally {
       setBusy(false);
+      setPhase(null);
     }
   }
 
@@ -128,6 +132,7 @@ function ConnectMachine({
     const workspace = choices.workspaces.find((w) => w.id === picked);
     if (!workspace) return;
     setBusy(true);
+    setPhase('saving');
     setError('');
     try {
       await open(
@@ -138,6 +143,7 @@ function ConnectMachine({
       setError(connectError(e, choices.host.endpoint));
     } finally {
       setBusy(false);
+      setPhase(null);
     }
   }
 
@@ -281,7 +287,9 @@ function ConnectMachine({
           {parsed && !error && <p className="add-workspace-ok">✓ {routeLabel(parsed.endpoint)}</p>}
           {busy && parsed && (
             <p className="add-workspace-busy" role="status">
-              Connecting to {new URL(parsed.endpoint).hostname}…
+              {phase === 'saving'
+                ? `Saving and opening ${new URL(parsed.endpoint).hostname}…`
+                : `Connecting to ${new URL(parsed.endpoint).hostname}…`}
             </p>
           )}
           {error && (
@@ -312,7 +320,7 @@ function ConnectMachine({
             disabled={busy || !link.trim()}
             onClick={() => void connect()}
           >
-            {busy ? 'Connecting…' : error ? 'Try again' : 'Connect'}
+            {busy ? (phase === 'saving' ? 'Saving…' : 'Connecting…') : error ? 'Try again' : 'Connect'}
           </Button>
         </div>
       </footer>

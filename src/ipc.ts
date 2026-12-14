@@ -1603,7 +1603,9 @@ export interface FsStatEntry {
 /** Which of these absolute paths exist, and which are folders: the terminal's
  *  link finder asks about every reading of a path at once. Nothing is read. */
 export const fsLinkProbe = (paths: string[]) =>
-  paths.length ? invoke<{ path: string; is_dir: boolean }[]>("fs_link_probe", { paths }) : Promise.resolve([]);
+  paths.length
+    ? invoke<{ path: string; is_dir: boolean; resolved?: string }[]>("fs_link_probe", { paths })
+    : Promise.resolve([]);
 /** Open a folder a terminal link names in Finder. */
 export const fsOpenLinkFolder = (path: string) => invoke<void>("fs_open_link_folder", { path });
 
@@ -3120,6 +3122,8 @@ export interface TerminalBudgetStatus {
   stop_request_id: string;
   /** Content-free package/bin identity; never an executable path. */
   cli_key: string | null;
+  /** True when the runaway safety brake paused processes at ≥200% allowance. */
+  paused_runaway?: boolean;
 }
 
 export interface TerminalGovernorSnapshot {
@@ -3150,7 +3154,9 @@ export interface TerminalGovernorEvent {
     | "grant_applied"
     | "stop_requested"
     | "maximum_changed"
-    | "remembered_default_applied";
+    | "remembered_default_applied"
+    | "runaway_paused"
+    | "runaway_resumed";
   status: TerminalBudgetStatus;
 }
 
@@ -3207,6 +3213,12 @@ export const terminalGovernorStop = (
     budgetGeneration,
     requestId,
   });
+
+/** Resume a terminal's process tree paused by the 200% runaway safety brake. */
+export const terminalGovernorResume = (
+  id: number,
+): Promise<TerminalBudgetStatus> =>
+  invoke<TerminalBudgetStatus>("terminal_governor_resume", { id });
 
 /** Persist only after a separate confirmation UI. Native code verifies this
  * exact increment was already granted to the currently identified CLI. */
