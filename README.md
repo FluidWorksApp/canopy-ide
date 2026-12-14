@@ -65,11 +65,17 @@ process teardown; React owns the project workspace and presentation.
 
 ## Highlights
 
-- **Real agent terminals.** Full PTY and TUI support for shells, `vim`, `htop`,
-  `tmux`, Claude Code, Codex CLI, Amp, Aider, Antigravity, OpenCode, oh-my-pi, Kiro CLI,
-  and custom CLIs, including any agent that speaks the Agent Client Protocol
-  (see [docs/acp.md](docs/acp.md)). Canopy reports the integration and resume capabilities each
-  CLI actually supports instead of assuming parity.
+- **Native terminal engine that survives restarts.** Powered by `canopy-pty-host`
+  and `libghostty-vt` (with xterm.js fallback), supporting full PTY and TUI
+  apps (`vim`, `htop`, `tmux`), clickable OSC 8 `file://` and `~/` paths, and
+  Claude Code, Codex CLI, Amp, Aider, Antigravity, OpenCode, oh-my-pi, Kiro CLI,
+  and custom ACP agents (see [docs/acp.md](docs/acp.md)).
+- **Background sub-agents under Lineage.** Agents can spawn sub-agents targeting
+  any installed CLI and model by name (`canopy_spawn_agent` — e.g., Claude,
+  Codex, Antigravity, OpenCode). Spawned sub-agents start cleanly under the
+  right-panel **Lineage** list so you can click to switch threads without
+  cluttering your tab bar. Agents refer to terminals by human tab titles and
+  can look up sibling terminals by descriptive name.
 - **Remote desktop for teammates.** Ask a connected teammate for their screen
   from the Team panel. They accept view-only or control per session, see an
   always-on banner with a Stop button, and everything rides the encrypted relay.
@@ -100,12 +106,16 @@ process teardown; React owns the project workspace and presentation.
   standards before an agent implements it — Google's
   [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model)
   as a built-in workflow. See [the design](./docs/egm-spec-stage.md).
-- **Run agents on the machine you choose.** Every primary launch offers
-  Automatic load balancing, This Mac, and each connected machine by name.
-  Project and agent overrides can inherit with Use default, while Git worktree
-  placement stays separate. The All workspaces dashboard shows machine status
-  and visible work in one responsive table. See
-  [placement](./docs/placement-and-unified-workspace.md).
+- **Bring Your Own Machines (`canopy-host`).** Turn any Mac (Mac Mini, Mac Studio)
+  or Linux machine (workstation, EC2, VPS) into a remote Canopy workspace with
+  one command — no Docker, no root, no cloud billing. Connects over LAN,
+  Tailscale, or SSH tunnel with one-time pairing codes (`canopy-host pair`),
+  multi-route failover, macOS keep-awake, remote Android device bridging,
+  auto-setup remote Desktop & Agent Browser, and automatic host updates that
+  track your Canopy app version. Every primary launch offers Automatic load
+  balancing, This Mac, and each connected machine by name; the All workspaces
+  dashboard shows machine status and visible work in one responsive table
+  (see [placement](./docs/placement-and-unified-workspace.md)).
 - **Preview what agents build.** Open detected dev servers, inspect console and
   network activity, annotate elements, and capture viewport, full-page, or
   region screenshots. Agents can drive previews through scoped browser tools.
@@ -139,9 +149,12 @@ process teardown; React owns the project workspace and presentation.
   Models and transcription stay on the machine. Intel macOS builds do not
   include dictation.
 - **Resource-aware by design.** See CPU, memory, ports, working time, and usage
-  where a CLI exposes it. Token accounting currently supports Claude Code,
-  Codex, and oh-my-pi. Hibernation preserves resumability; manual cleanup scans
-  dependency installs, build output, and caches without deleting automatically.
+  where a CLI exposes it. Safe runtime defaults (`NODE_OPTIONS`, `GOMEMLIMIT`,
+  `CARGO_BUILD_JOBS`) are injected on spawn, and a 200% runaway safety brake
+  pauses runaway child trees with one-click Resume, Grant, or Stop. Token
+  accounting currently supports Claude Code, Codex, and oh-my-pi; manual cleanup
+  scans dependency installs, build output, and caches without deleting
+  automatically.
 
 ## A closer look
 
@@ -226,6 +239,31 @@ Direct links always point to the newest release:
 See [GitHub Releases](https://github.com/FluidWorksApp/canopy-ide/releases)
 for the canonical release notes and version history.
 
+## Connect any machine (`canopy-host`)
+
+Run agents, builds, and simulators on any macOS or Linux machine you own —
+a Mac Mini on your desk, a Linux workstation, or an EC2/VPS box — without
+Docker or root:
+
+```sh
+npx -y canopy-host@latest up
+```
+
+No Node.js 22 on the machine yet? Use the one-line installer:
+
+```sh
+curl -fsSL https://canopyide.dev/host.sh | sh
+```
+
+- **Zero-trust pairing:** Run `npx -y canopy-host@latest pair` to mint a
+  10-minute single-use pairing code (`canopy-host sessions` / `revoke <id>`).
+- **Multi-route failover:** Automatically prefers direct LAN or Tailscale and
+  falls back cleanly to SSH/HTTPS tunnels.
+- **macOS keep-awake:** Keeps your Mac awake while `canopy-host` runs without
+  blocking display sleep.
+- **Auto-updates:** Connected `canopy-host` machines update automatically when
+  you update Canopy.
+
 ## Quick start
 
 1. Open Canopy and create a project.
@@ -244,7 +282,8 @@ Canopy itself runs after installation, but its Git and agent workflows rely on
 tools installed on your machine:
 
 - **Git** for branches, worktrees, diffs, and pull-request workflows.
-- **Node.js 18+ with npm** for agent CLIs distributed through npm.
+- **Node.js 22+ with npm** for `canopy-host`, the persistent preview browser,
+  and agent CLIs distributed through npm (Node.js 20+ for local development).
 - Provider-specific tools where applicable, such as Python/pip for Aider or the
   Antigravity installer. The launcher shows the exact install command for a
   missing built-in CLI.
