@@ -704,7 +704,7 @@ describe("Term path links", () => {
   });
 
   it("opens Codex-style relative and tilde OSC 8 file hyperlinks resolved against cwd", async () => {
-    const htmlFile = "/w/site/design/mobile-preview/index.html";
+    const htmlFile = "/w/design/mobile-preview/index.html";
     const tildeRaw = "~/notes/design.md";
     const tildeResolved = "/Users/me/notes/design.md";
     const { view, term } = mount([], [
