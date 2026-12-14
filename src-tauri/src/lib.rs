@@ -877,6 +877,7 @@ pub fn run() {
             receipt::receipt_release,
             session_doc::session_transcript_tail,
             session_activity::session_activity,
+            session_activity::subagent_conversation,
             gates_commands::gates_policy_write,
             gates_commands::gates_set_global,
             gates_commands::gates_policy_read,

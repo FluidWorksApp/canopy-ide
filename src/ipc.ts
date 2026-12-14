@@ -4768,6 +4768,8 @@ export interface SubagentRun {
   agent_id: string | null;
   description: string;
   kind: string | null;
+  model?: string | null;
+  prompt?: string | null;
   status: "running" | "done" | "failed" | "stopped";
   background: boolean;
   started_ms: number | null;
@@ -4776,6 +4778,24 @@ export interface SubagentRun {
   tokens: number | null;
   tool_uses: number | null;
   result: string | null;
+}
+
+export interface SubagentToolCall {
+  name: string;
+  summary: string;
+}
+
+export interface SubagentMessage {
+  role: "user" | "assistant" | "tool_error";
+  text: string;
+  tools: SubagentToolCall[];
+  at_ms: number | null;
+}
+
+export interface SubagentConversation {
+  model: string | null;
+  messages: SubagentMessage[];
+  truncated: boolean;
 }
 
 export interface SessionActivity {
@@ -4791,6 +4811,22 @@ export const sessionActivity = (args: { sessionId: string; agent: string; roots:
   invoke<SessionActivity | null>("session_activity", {
     sessionId: args.sessionId,
     agent: args.agent,
+    roots: args.roots,
+    profile: args.profile ?? null,
+  });
+
+/** Read one subagent's own conversation transcript (`subagents/agent-<id>.jsonl`). */
+export const subagentConversation = (args: {
+  sessionId: string;
+  agent: string;
+  agentId: string;
+  roots: string[];
+  profile?: string | null;
+}) =>
+  invoke<SubagentConversation | null>("subagent_conversation", {
+    sessionId: args.sessionId,
+    agent: args.agent,
+    agentId: args.agentId,
     roots: args.roots,
     profile: args.profile ?? null,
   });

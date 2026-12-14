@@ -20,7 +20,7 @@ import {AgentIntegrations,HOOKED_CLIS} from './agent-integrations.mjs';
 import {readAgentEvents} from './agent-events.mjs';
 import {sessionDigestReader} from './session-digests.mjs';
 import {sessionTranscriptTail} from './session-transcript.mjs';
-import {sessionActivity} from './session-activity.mjs';
+import {sessionActivity,subagentConversation} from './session-activity.mjs';
 import {sessionCompactCommand} from './session-compact.mjs';
 import {storeDigestReader,withStoreDigests} from './session-store-digests.mjs';
 import {prepareSession} from './session-transfer.mjs';
@@ -406,6 +406,7 @@ export async function nativeInvoke(command,args={}){
   if(command==='session_digests')return withStoreDigests(await sessionDigests(),await storeDigests(args.roots).catch(()=>[]));
   if(command==='session_transcript_tail')return sessionTranscriptTail(HOME,args,{scoped});
   if(command==='session_activity')return sessionActivity(HOME,args);
+  if(command==='subagent_conversation')return subagentConversation(HOME,args);
   if(command==='session_compact')return sessionCompact(args);
   if(command==='mcp_servers')return mcpRegistry.servers(args.projectDirs??[]);
   if(command==='mcp_update_sources')return mcpRegistry.update(args.projectDirs??[],args.changes);
