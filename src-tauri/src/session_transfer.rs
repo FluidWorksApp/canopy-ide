@@ -170,7 +170,8 @@ pub(crate) fn prepare(
                         return Err("Target conversation differs; it was preserved".into());
                     }
                     TranscriptRelation::Extends => {
-                        let latest = fs::symlink_metadata(&destination).map_err(|e| e.to_string())?;
+                        let latest =
+                            fs::symlink_metadata(&destination).map_err(|e| e.to_string())?;
                         if !latest.is_file()
                             || latest.len() != info.len()
                             || latest.modified().ok() != info.modified().ok()
@@ -486,18 +487,30 @@ mod tests {
         let chunk = format!("{}\n", "x".repeat(70 * 1024));
         fs::write(&b, &chunk).unwrap();
         fs::write(&a, &chunk).unwrap();
-        assert_eq!(compare_transcripts(&a, &b).unwrap(), TranscriptRelation::Equal);
+        assert_eq!(
+            compare_transcripts(&a, &b).unwrap(),
+            TranscriptRelation::Equal
+        );
         fs::write(&a, format!("{chunk}next turn\n")).unwrap();
-        assert_eq!(compare_transcripts(&a, &b).unwrap(), TranscriptRelation::Extends);
+        assert_eq!(
+            compare_transcripts(&a, &b).unwrap(),
+            TranscriptRelation::Extends
+        );
         // Divergence past the first 64 KiB boundary must be caught.
         let mut mutated = chunk.clone().into_bytes();
         mutated[68 * 1024] = b'y';
         fs::write(&a, &mutated).unwrap();
-        assert_eq!(compare_transcripts(&a, &b).unwrap(), TranscriptRelation::Divergent);
+        assert_eq!(
+            compare_transcripts(&a, &b).unwrap(),
+            TranscriptRelation::Divergent
+        );
         // Existing file without trailing newline cannot be extended.
         fs::write(&b, "no-newline").unwrap();
         fs::write(&a, "no-newline-more\n").unwrap();
-        assert_eq!(compare_transcripts(&a, &b).unwrap(), TranscriptRelation::Divergent);
+        assert_eq!(
+            compare_transcripts(&a, &b).unwrap(),
+            TranscriptRelation::Divergent
+        );
         fs::remove_dir_all(base).unwrap();
     }
 }
