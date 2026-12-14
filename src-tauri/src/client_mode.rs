@@ -32,6 +32,11 @@ const ACCOUNT_SERVICE: &str = "app.causeconnect.canopy.account";
 pub(crate) const NOT_ON_SERVER_YET: &str = "not-on-server-yet";
 fn store_error(action: &str, prep: &str, what: &str, err: &str) -> String {
     let store = crate::secure_store::store_name();
+    if err == crate::secure_store::LOCKED {
+        return format!(
+            "macOS Login {store} is locked. Unlock it in Keychain Access or run `security unlock-keychain`, then try again."
+        );
+    }
     if err == crate::secure_store::TIMED_OUT {
         #[cfg(target_os = "macos")]
         return format!(
@@ -585,6 +590,21 @@ fn keychain_login(
                 "macOS Keychain did not respond in time. Check for a Keychain prompt, unlock Login Keychain, or restart securityd, then try again."
                     .into(),
             );
+        }
+        // Check lock status non-interactively before spawning `/usr/bin/security`
+        // so background account probes never trigger a modal macOS password-prompt storm.
+        match crate::secure_store::is_unlocked() {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err("macOS Login Keychain is locked. Unlock it and retry.".into());
+            }
+            Err(_) => {
+                *last_timeout = Some(Instant::now());
+                return Err(
+                    "macOS Keychain did not respond in time. Check for a Keychain prompt, unlock Login Keychain, or restart securityd, then try again."
+                        .into(),
+                );
+            }
         }
 
         let mut command = std::process::Command::new("/usr/bin/security");
@@ -1468,6 +1488,16 @@ mod credential_thread_tests {
 
     #[test]
     fn store_timeout_produces_actionable_message() {
+        let locked = super::store_error(
+            "read",
+            "from",
+            "workspace credentials",
+            crate::secure_store::LOCKED,
+        );
+        assert!(
+            locked.contains("locked") && locked.contains("security unlock-keychain"),
+            "unexpected locked message: {locked}"
+        );
         let msg = super::store_error(
             "read",
             "from",

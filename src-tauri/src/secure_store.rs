@@ -21,6 +21,9 @@
 /// `STORE_TIMEOUT` (e.g. macOS `securityd` wedged or waiting on an unanswered
 /// Keychain unlock prompt).
 pub const TIMED_OUT: &str = "timed-out";
+/// Error string returned when the OS credential store is locked (so Canopy
+/// refuses to trigger a modal password-prompt storm on background reads).
+pub const LOCKED: &str = "locked";
 
 const STORE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
@@ -44,7 +47,30 @@ pub fn store_name() -> &'static str {
 
 #[cfg(target_os = "macos")]
 mod platform {
+    use super::LOCKED;
+    use std::ffi::c_void;
+
+    const K_SEC_UNLOCK_STATE_STATUS: u32 = 1;
+
+    #[link(name = "Security", kind = "framework")]
+    extern "C" {
+        fn SecKeychainGetStatus(keychain: *mut c_void, status: *mut u32) -> i32;
+    }
+
+    /// Non-interactive check of whether the macOS default (login) Keychain is
+    /// unlocked. Never triggers a modal password prompt.
+    pub fn is_unlocked() -> bool {
+        let mut status: u32 = 0;
+        // SAFETY: Passing NULL queries the default keychain's status bitmask
+        // without prompting or allocating.
+        let rc = unsafe { SecKeychainGetStatus(std::ptr::null_mut(), &mut status) };
+        rc != 0 || (status & K_SEC_UNLOCK_STATE_STATUS) != 0
+    }
+
     pub fn get(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
+        if !is_unlocked() {
+            return Err(LOCKED.into());
+        }
         match security_framework::passwords::get_generic_password(service, account) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.code() == -25300 => Ok(None),
@@ -52,10 +78,16 @@ mod platform {
         }
     }
     pub fn set(service: &str, account: &str, secret: &[u8]) -> Result<(), String> {
+        if !is_unlocked() {
+            return Err(LOCKED.into());
+        }
         security_framework::passwords::set_generic_password(service, account, secret)
             .map_err(|_| "unwritable".into())
     }
     pub fn delete(service: &str, account: &str) -> Result<(), String> {
+        if !is_unlocked() {
+            return Err(LOCKED.into());
+        }
         match security_framework::passwords::delete_generic_password(service, account) {
             Ok(()) => Ok(()),
             Err(error) if error.code() == -25300 => Ok(()),
@@ -66,10 +98,16 @@ mod platform {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod platform {
+    pub fn is_unlocked() -> bool {
+        true
+    }
     pub use super::linux::{delete, get, set};
 }
 #[cfg(windows)]
 mod platform {
+    pub fn is_unlocked() -> bool {
+        true
+    }
     pub use super::windows_store::{delete, get, set};
 }
 
@@ -96,11 +134,13 @@ mod runner {
     type CacheMap = HashMap<CacheKey, Option<Vec<u8>>>;
 
     enum Op {
+        IsUnlocked,
         Get(String, String),
         Set(String, String, Vec<u8>),
         Delete(String, String),
     }
     enum Reply {
+        Bool(bool),
         Get(Result<Option<Vec<u8>>, String>),
         Unit(Result<(), String>),
     }
@@ -117,13 +157,15 @@ mod runner {
     }
 
     impl StoreRunner {
-        pub(super) fn new<G, S, D>(
+        pub(super) fn new<U, G, S, D>(
             timeout: Duration,
+            backend_unlocked: U,
             backend_get: G,
             backend_set: S,
             backend_delete: D,
         ) -> Self
         where
+            U: Fn() -> bool + Send + 'static,
             G: Fn(&str, &str) -> Result<Option<Vec<u8>>, String> + Send + 'static,
             S: Fn(&str, &str, &[u8]) -> Result<(), String> + Send + 'static,
             D: Fn(&str, &str) -> Result<(), String> + Send + 'static,
@@ -144,6 +186,7 @@ mod runner {
                 .spawn(move || {
                     while let Ok((op, reply_tx)) = rx.recv() {
                         let reply = match op {
+                            Op::IsUnlocked => Reply::Bool(backend_unlocked()),
                             Op::Get(service, account) => {
                                 let res = backend_get(&service, &account);
                                 if let Ok(ref value) = res {
@@ -246,6 +289,15 @@ mod runner {
             }
         }
 
+        pub(super) fn is_unlocked(&self) -> Result<bool, String> {
+            let started = Instant::now();
+            self.acquire(started)?;
+            match self.dispatch(Op::IsUnlocked, started, "unreadable")? {
+                Reply::Bool(unlocked) => Ok(unlocked),
+                Reply::Get(_) | Reply::Unit(_) => Err("unreadable".into()),
+            }
+        }
+
         pub(super) fn get(&self, service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
             if let Some(hit) = self.cached(service, account) {
                 return Ok(hit);
@@ -263,7 +315,7 @@ mod runner {
                 "unreadable",
             )? {
                 Reply::Get(res) => res,
-                Reply::Unit(_) => Err("unreadable".into()),
+                Reply::Bool(_) | Reply::Unit(_) => Err("unreadable".into()),
             }
         }
 
@@ -281,7 +333,7 @@ mod runner {
                 "unwritable",
             )? {
                 Reply::Unit(res) => res,
-                Reply::Get(_) => Err("unwritable".into()),
+                Reply::Bool(_) | Reply::Get(_) => Err("unwritable".into()),
             }
         }
 
@@ -294,7 +346,7 @@ mod runner {
                 "undeletable",
             )? {
                 Reply::Unit(res) => res,
-                Reply::Get(_) => Err("undeletable".into()),
+                Reply::Bool(_) | Reply::Get(_) => Err("undeletable".into()),
             }
         }
     }
@@ -316,6 +368,7 @@ mod runner {
             let gate_get = Arc::clone(&gate);
             let runner = Arc::new(StoreRunner::new(
                 Duration::from_secs(2),
+                || true,
                 move |_svc, _acct| {
                     calls_get.fetch_add(1, Ordering::SeqCst);
                     let mut open = gate_get.0.lock().unwrap();
@@ -365,6 +418,7 @@ mod runner {
             let fail_flag = Arc::clone(&fail_next_set);
             let runner = StoreRunner::new(
                 Duration::from_secs(2),
+                || true,
                 move |s, a| Ok(b_get.lock().unwrap().get(&(s.into(), a.into())).cloned()),
                 move |s, a, v| {
                     if *fail_flag.lock().unwrap() {
@@ -403,6 +457,7 @@ mod runner {
             let c_get = Arc::clone(&calls);
             let runner = StoreRunner::new(
                 Duration::from_millis(120),
+                || true,
                 move |_s, _a| {
                     let n = c_get.fetch_add(1, Ordering::SeqCst);
                     if n == 0 {
@@ -441,6 +496,22 @@ mod runner {
                 Some(&b"recovered"[..])
             );
         }
+
+        #[test]
+        fn reports_locked_status_without_caching_lock_state() {
+            let unlocked = Arc::new(Mutex::new(false));
+            let u_flag = Arc::clone(&unlocked);
+            let runner = StoreRunner::new(
+                Duration::from_secs(2),
+                move || *u_flag.lock().unwrap(),
+                |_, _| Ok(None),
+                |_, _, _| Ok(()),
+                |_, _| Ok(()),
+            );
+            assert!(!runner.is_unlocked().unwrap());
+            *unlocked.lock().unwrap() = true;
+            assert!(runner.is_unlocked().unwrap());
+        }
     }
 }
 
@@ -449,6 +520,7 @@ fn global_runner() -> &'static runner::StoreRunner {
     RUNNER.get_or_init(|| {
         runner::StoreRunner::new(
             STORE_TIMEOUT,
+            platform::is_unlocked,
             platform::get,
             platform::set,
             platform::delete,
@@ -456,6 +528,10 @@ fn global_runner() -> &'static runner::StoreRunner {
     })
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn is_unlocked() -> Result<bool, String> {
+    global_runner().is_unlocked()
+}
 pub fn get(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
     global_runner().get(service, account)
 }
