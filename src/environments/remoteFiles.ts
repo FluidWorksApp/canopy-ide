@@ -88,11 +88,14 @@ export async function remoteFileExists(env: string, path: string): Promise<boole
  *  answers them in one round trip; one from before fs_link_probe is asked path
  *  by path, the nearest readings first, up to a limit. */
 const OLD_HOST_PROBES = 48;
-export async function remoteLinkProbe(env: string, paths: string[]): Promise<{ path: string; is_dir: boolean }[]> {
+export async function remoteLinkProbe(
+  env: string,
+  paths: string[],
+): Promise<{ path: string; is_dir: boolean; resolved?: string }[]> {
   if (!paths.length) return [];
   const host = hostFor(env);
   try {
-    return await host.invoke<{ path: string; is_dir: boolean }[]>("fs_link_probe", { paths });
+    return await host.invoke<{ path: string; is_dir: boolean; resolved?: string }[]>("fs_link_probe", { paths });
   } catch {
     // A host from before fs_link_probe: ask path by path below.
   }

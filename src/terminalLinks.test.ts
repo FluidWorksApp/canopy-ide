@@ -15,6 +15,8 @@ import {
   opensLink,
   LINK_CHORD,
   terminalFileLinks,
+  parseFileUri,
+  parseOsc8FileTarget,
 } from "./terminalLinks";
 import { IS_MAC } from "./platform";
 
@@ -313,6 +315,99 @@ describe("paths, as far as the file system says they reach", () => {
     expect(await linksAt(["open https://example.com/image.png"], 0, async () => {
       throw new Error("not asked");
     })).toEqual([]);
+  });
+
+  it("resolves home-relative ~/ paths using the probe's expanded path", async () => {
+    const raw = "~/.gemini/antigravity-cli/brain/abc/audit.md";
+    const resolved = "/Users/me/.gemini/antigravity-cli/brain/abc/audit.md";
+    const probe: PathProbe = async (paths) => {
+      const found = new Map<string, { isDir: boolean; resolved?: string }>();
+      if (paths.includes(raw)) found.set(raw, { isDir: false, resolved });
+      return found;
+    };
+    const [link] = await linksAt([`See ${raw} for details.`], 0, probe);
+    expect(link).toMatchObject({ path: resolved, isDir: false });
+    expect(link.range).toEqual({ start: { x: 5, y: 1 }, end: { x: 4 + raw.length, y: 1 } });
+  });
+
+  it("does not emit unexpanded ~/ paths when the file system cannot be probed", async () => {
+    const broken: PathProbe = async () => {
+      throw new Error("no file system");
+    };
+    expect(await linksAt(["See ~/.gemini/audit.md now"], 0, broken)).toEqual([]);
+  });
+});
+
+describe("parseFileUri", () => {
+  it("parses local file:// URIs with percent-encoding and line hashes", () => {
+    expect(parseFileUri("file:///Users/me/My%20Notes/plan.md#L12-L34")).toEqual({
+      path: "/Users/me/My Notes/plan.md",
+      line: 12,
+    });
+    expect(parseFileUri("file://localhost/Users/me/audit.md#42")).toEqual({
+      path: "/Users/me/audit.md",
+      line: 42,
+    });
+    expect(parseFileUri("file:///Users/me/main.ts:19:4")).toEqual({
+      path: "/Users/me/main.ts",
+      line: 19,
+    });
+  });
+
+  it("normalizes Windows drive file URIs", () => {
+    expect(parseFileUri("file:///C:/Users/me/notes.md#L7")).toEqual({
+      path: "C:/Users/me/notes.md",
+      line: 7,
+    });
+  });
+
+  it("rejects non-file schemes and non-local hosts", () => {
+    expect(parseFileUri("https://example.com/a.md")).toBeNull();
+    expect(parseFileUri("javascript:alert(1)")).toBeNull();
+    expect(parseFileUri("file://remote-host/share/secret.txt")).toBeNull();
+  });
+});
+
+describe("parseOsc8FileTarget", () => {
+  it("resolves Codex-style relative OSC 8 targets against POSIX and Windows cwds", () => {
+    expect(
+      parseOsc8FileTarget("./design/mobile-preview/index.html", "/Users/me/everyapp"),
+    ).toEqual({
+      path: "/Users/me/everyapp/design/mobile-preview/index.html",
+      line: undefined,
+    });
+    expect(
+      parseOsc8FileTarget("../shared/notes.md:14", "/Users/me/everyapp/app"),
+    ).toEqual({
+      path: "/Users/me/everyapp/shared/notes.md",
+      line: 14,
+    });
+    expect(
+      parseOsc8FileTarget(".\\design\\index.html#L7", "C:\\Users\\me\\everyapp"),
+    ).toEqual({
+      path: "C:/Users/me/everyapp/design/index.html",
+      line: 7,
+    });
+  });
+
+  it("handles file://, bare absolute, Windows drive, and ~/ targets while rejecting unsafe schemes", () => {
+    expect(parseOsc8FileTarget("file:///Users/me/a.ts#L5")).toEqual({
+      path: "/Users/me/a.ts",
+      line: 5,
+    });
+    expect(parseOsc8FileTarget("~/notes/todo.md:3")).toEqual({
+      path: "~/notes/todo.md",
+      line: 3,
+    });
+    expect(parseOsc8FileTarget("C:\\repo\\src\\main.ts:12")).toEqual({
+      path: "C:/repo/src/main.ts",
+      line: 12,
+    });
+    expect(parseOsc8FileTarget("https://example.com/a")).toBeNull();
+    expect(parseOsc8FileTarget("javascript:alert(1)")).toBeNull();
+    expect(parseOsc8FileTarget("ssh://host/repo")).toBeNull();
+    expect(parseOsc8FileTarget("file://remote-host/share/secret.txt")).toBeNull();
+    expect(parseOsc8FileTarget("./relative.html")).toBeNull();
   });
 });
 
