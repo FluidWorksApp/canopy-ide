@@ -30,9 +30,15 @@ export function remoteEndpoint(value: string): string {
   const url = new URL(value);
   if (url.username || url.password || url.search || url.hash || url.pathname !== "/") throw new Error("Enter a host URL without credentials or a path");
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  // Tailscale already encrypts tailnet traffic; the CSP allows http to *.ts.net for this.
-  const tailnet = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$/i.test(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && (loopback || tailnet))) throw new Error("Remote hosts require HTTPS, except over SSH (127.0.0.1) or Tailscale (*.ts.net)");
+  // Tailscale already encrypts tailnet traffic; private RFC1918 LAN routes are
+  // accepted for local-network canopy-host machines.
+  const tailnet =
+    /^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$/i.test(url.hostname) ||
+    /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(url.hostname);
+  const privateLan = /^(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$/.test(url.hostname);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && (loopback || tailnet || privateLan))) {
+    throw new Error("Remote hosts require HTTPS, except over SSH (127.0.0.1), LAN, or Tailscale (*.ts.net)");
+  }
   return url.origin;
 }
 
