@@ -519,9 +519,14 @@ pub async fn profiles_ensure_integration() -> Result<(), String> {
 }
 
 /// Which account each CLI holds inside one profile.
+/// Runs on the blocking pool: `account_status` probes macOS Keychain via
+/// `/usr/bin/security`, which must never pin Tokio async workers.
 #[tauri::command]
 pub async fn profile_accounts(id: String) -> Result<Vec<AccountStatus>, String> {
-    Ok(account_status(&home()?, &id))
+    let home_dir = home()?;
+    tauri::async_runtime::spawn_blocking(move || account_status(&home_dir, &id))
+        .await
+        .map_err(|_| "Account status check failed".to_string())
 }
 
 /// Record the choice for the parts of the app with no webview (the portal).

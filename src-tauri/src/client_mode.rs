@@ -572,6 +572,21 @@ fn keychain_login(
         use std::process::Stdio;
         use std::time::{Duration, Instant};
 
+        // Serialize `/usr/bin/security` probes and short-circuit for a brief
+        // cooldown after a timeout so a wedged `securityd` never spawns dozens
+        // of hung subprocesses across profiles on startup/focus.
+        static CLI_LOCK: std::sync::OnceLock<Mutex<Option<Instant>>> = std::sync::OnceLock::new();
+        let mut last_timeout = CLI_LOCK
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .map_err(|_| "Cannot access account credential store".to_string())?;
+        if last_timeout.is_some_and(|at| at.elapsed() < Duration::from_secs(15)) {
+            return Err(
+                "macOS Keychain did not respond in time. Check for a Keychain prompt, unlock Login Keychain, or restart securityd, then try again."
+                    .into(),
+            );
+        }
+
         let mut command = std::process::Command::new("/usr/bin/security");
         command
             .args(["find-generic-password", "-s", service])
@@ -584,13 +599,14 @@ fn keychain_login(
             .arg("-w")
             .spawn()
             .map_err(|_| "Cannot access account credential store")?;
-        let deadline = Instant::now() + Duration::from_secs(8);
+        let deadline = Instant::now() + Duration::from_secs(4);
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) if Instant::now() >= deadline => {
                     let _ = child.kill();
                     let _ = child.wait();
+                    *last_timeout = Some(Instant::now());
                     return Err(
                         "macOS Keychain did not respond in time. Check for a Keychain prompt, unlock Login Keychain, or restart securityd, then try again."
                             .into(),
@@ -600,6 +616,7 @@ fn keychain_login(
                 Err(_) => return Err("Cannot access account credential store".into()),
             }
         };
+        *last_timeout = None;
         // errSecItemNotFound is -25300, returned by security as exit code 44.
         if status.code() == Some(44) {
             return Ok(None);
