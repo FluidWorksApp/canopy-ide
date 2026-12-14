@@ -794,7 +794,9 @@ pub async fn execution_mirror_send(
             crate::client_mode::check_connection(&target)?;
             target
         }
-        None => execution_remote_get(app, state)?.ok_or("Select a remote workspace first")?,
+        None => execution_remote_get(app, state)
+            .await?
+            .ok_or("Select a remote workspace first")?,
     };
     if connection.scope.as_deref() == Some("view") {
         return Err("This workspace connection is view-only".into());

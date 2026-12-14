@@ -36,6 +36,7 @@ function ConnectMachine({ onCancel, onOpen }: { onCancel: () => void; onOpen: Op
   const [link, setLink] = useState('');
   const [copyAccounts, setCopyAccounts] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'connecting' | 'saving' | null>(null);
   const [error, setError] = useState('');
   const [choices, setChoices] = useState<{ host: Host; hostName?: string; workspaces: RemoteWorkspace[] } | null>(null);
   const [picked, setPicked] = useState('');
@@ -49,6 +50,7 @@ function ConnectMachine({ onCancel, onOpen }: { onCancel: () => void; onOpen: Op
     hostName ? { ...workspace, name: count === 1 ? hostName : `${hostName} · ${workspace.name}` } : workspace;
 
   async function open(workspace: RemoteWorkspace, host: Host) {
+    setPhase('saving');
     await onOpen(workspace, host, copyAccounts);
   }
 
@@ -57,6 +59,7 @@ function ConnectMachine({ onCancel, onOpen }: { onCancel: () => void; onOpen: Op
     let host: Host;
     try { host = parseConnectLink(link); } catch (e) { setError(e instanceof Error ? e.message : String(e)); return; }
     setBusy(true);
+    setPhase('connecting');
     try {
       const listed = await new RemoteExecutionClient(host.endpoint, host.token).list();
       const workspaces = listed.workspaces;
@@ -65,17 +68,17 @@ function ConnectMachine({ onCancel, onOpen }: { onCancel: () => void; onOpen: Op
       setChoices({ host, hostName: listed.host, workspaces });
       setPicked(workspaces[0].id);
     } catch (e) { setError(connectError(e, host.endpoint)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setPhase(null); }
   }
 
   async function openPicked() {
     if (!choices) return;
     const workspace = choices.workspaces.find(w => w.id === picked);
     if (!workspace) return;
-    setBusy(true); setError('');
+    setBusy(true); setPhase('saving'); setError('');
     try { await open(named(workspace, choices.hostName, choices.workspaces.length), choices.host); }
     catch (e) { setError(connectError(e, choices.host.endpoint)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setPhase(null); }
   }
 
   if (choices) {
@@ -114,14 +117,14 @@ function ConnectMachine({ onCancel, onOpen }: { onCancel: () => void; onOpen: Op
           onChange={e => { const value = e.target.value; setError(''); setLink(shown !== link && value.includes('•') ? '' : value); }}
           onKeyDown={e => { if (e.key === 'Enter' && parsed && !busy) void connect(); }}/>
         {parsed && !error && <p className="add-workspace-ok">✓ {routeLabel(parsed.endpoint)}</p>}
-        {busy && parsed && <p className="add-workspace-busy" role="status">Connecting to {new URL(parsed.endpoint).hostname}…</p>}
+        {busy && parsed && <p className="add-workspace-busy" role="status">{phase === 'saving' ? `Saving and opening ${new URL(parsed.endpoint).hostname}…` : `Connecting to ${new URL(parsed.endpoint).hostname}…`}</p>}
         {error && <p className="workspace-feedback error" role="alert">{error}</p>}
       </li>
     </ol>
     <Checkbox checked={copyAccounts} onChange={setCopyAccounts} label="Copy my Claude and Codex sign-ins to it"/>
     <footer className="add-workspace-footer"><span/><div className="workspace-inline-actions">
       <Button disabled={busy} onClick={onCancel}>Cancel</Button>
-      <Button variant="accent" disabled={busy || !link.trim()} onClick={() => void connect()}>{busy ? 'Connecting…' : error ? 'Try again' : 'Connect'}</Button>
+      <Button variant="accent" disabled={busy || !link.trim()} onClick={() => void connect()}>{busy ? (phase === 'saving' ? 'Saving…' : 'Connecting…') : error ? 'Try again' : 'Connect'}</Button>
     </div></footer>
   </div>;
 }

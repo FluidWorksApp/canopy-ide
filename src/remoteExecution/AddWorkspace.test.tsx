@@ -59,3 +59,18 @@ it('starts over when a link with a hidden token is edited', () => {
   fireEvent.change(field, { target: { value: 'http://box.tail1234.ts.net:8787/connect#token=•••••••••••' } });
   expect(field.value).toBe('');
 });
+
+it('shows saving phase and preserves Keychain timeout errors instead of blaming the network', async () => {
+  mocks.list.mockResolvedValue({ host: 'box', workspaces: [ws('work', '/home/me/work')] });
+  let rejectOpen!: (err: Error) => void;
+  const onOpen = vi.fn().mockImplementation(() => new Promise<void>((_, reject) => { rejectOpen = reject; }));
+  const { field } = machineTab(onOpen);
+  fireEvent.change(field, { target: { value: LINK } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect' })); });
+  expect(screen.getByRole('status')).toHaveTextContent('Saving and opening box.tail1234.ts.net…');
+  expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+  const msg = 'macOS Keychain did not respond in time while trying to save workspace credentials.';
+  await act(async () => { rejectOpen(new Error(msg)); });
+  expect(screen.getByRole('alert')).toHaveTextContent(msg);
+  expect(screen.getByRole('alert').textContent).not.toMatch(/Can't reach/);
+});
