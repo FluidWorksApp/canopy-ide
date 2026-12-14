@@ -702,4 +702,32 @@ describe("Term path links", () => {
       view.unmount();
     }
   });
+
+  it("opens Codex-style relative and tilde OSC 8 file hyperlinks resolved against cwd", async () => {
+    const htmlFile = "/w/site/design/mobile-preview/index.html";
+    const tildeRaw = "~/notes/design.md";
+    const tildeResolved = "/Users/me/notes/design.md";
+    const { view, term } = mount([], [
+      { path: htmlFile, is_dir: false },
+      { path: tildeRaw, is_dir: false, resolved: tildeResolved },
+    ]);
+    const handler = term.options.linkHandler as {
+      activate: (ev: MouseEvent, uri: string) => void;
+    };
+    const opened = vi.fn();
+    window.addEventListener("canopy:open-file", (e) => opened((e as CustomEvent).detail));
+    try {
+      handler.activate(click(), "./design/mobile-preview/index.html");
+      await waitFor(() =>
+        expect(opened).toHaveBeenCalledWith(expect.objectContaining({ path: htmlFile })),
+      );
+      handler.activate(click(), `${tildeRaw}:9`);
+      await waitFor(() =>
+        expect(opened).toHaveBeenCalledWith(expect.objectContaining({ path: tildeResolved, line: 9 })),
+      );
+    } finally {
+      window.removeEventListener("canopy:open-file", opened);
+      view.unmount();
+    }
+  });
 });

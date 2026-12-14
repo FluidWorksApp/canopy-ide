@@ -16,6 +16,7 @@ import {
   LINK_CHORD,
   terminalFileLinks,
   parseFileUri,
+  parseOsc8FileTarget,
 } from "./terminalLinks";
 import { IS_MAC } from "./platform";
 
@@ -364,6 +365,49 @@ describe("parseFileUri", () => {
     expect(parseFileUri("https://example.com/a.md")).toBeNull();
     expect(parseFileUri("javascript:alert(1)")).toBeNull();
     expect(parseFileUri("file://remote-host/share/secret.txt")).toBeNull();
+  });
+});
+
+describe("parseOsc8FileTarget", () => {
+  it("resolves Codex-style relative OSC 8 targets against POSIX and Windows cwds", () => {
+    expect(
+      parseOsc8FileTarget("./design/mobile-preview/index.html", "/Users/me/everyapp"),
+    ).toEqual({
+      path: "/Users/me/everyapp/design/mobile-preview/index.html",
+      line: undefined,
+    });
+    expect(
+      parseOsc8FileTarget("../shared/notes.md:14", "/Users/me/everyapp/app"),
+    ).toEqual({
+      path: "/Users/me/everyapp/shared/notes.md",
+      line: 14,
+    });
+    expect(
+      parseOsc8FileTarget(".\\design\\index.html#L7", "C:\\Users\\me\\everyapp"),
+    ).toEqual({
+      path: "C:/Users/me/everyapp/design/index.html",
+      line: 7,
+    });
+  });
+
+  it("handles file://, bare absolute, Windows drive, and ~/ targets while rejecting unsafe schemes", () => {
+    expect(parseOsc8FileTarget("file:///Users/me/a.ts#L5")).toEqual({
+      path: "/Users/me/a.ts",
+      line: 5,
+    });
+    expect(parseOsc8FileTarget("~/notes/todo.md:3")).toEqual({
+      path: "~/notes/todo.md",
+      line: 3,
+    });
+    expect(parseOsc8FileTarget("C:\\repo\\src\\main.ts:12")).toEqual({
+      path: "C:/repo/src/main.ts",
+      line: 12,
+    });
+    expect(parseOsc8FileTarget("https://example.com/a")).toBeNull();
+    expect(parseOsc8FileTarget("javascript:alert(1)")).toBeNull();
+    expect(parseOsc8FileTarget("ssh://host/repo")).toBeNull();
+    expect(parseOsc8FileTarget("file://remote-host/share/secret.txt")).toBeNull();
+    expect(parseOsc8FileTarget("./relative.html")).toBeNull();
   });
 });
 

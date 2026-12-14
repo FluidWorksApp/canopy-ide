@@ -491,6 +491,26 @@ describe("GhosttyTerminal", () => {
     term.dispose();
   });
 
+  it("activates Codex-style relative OSC 8 links in mouse-tracking TUIs without prior hover or exact cell match", async () => {
+    const { term, host } = opened({ cols: 40, rows: 4 });
+    const root = host.firstElementChild as HTMLElement;
+    const activated: string[] = [];
+    term.options.linkHandler = {
+      activate: (_ev, uri) => activated.push(uri),
+    };
+    // Enable SGR mouse tracking (as Codex/Claude TUIs do) and emit a relative OSC 8 link.
+    await parsed(
+      term,
+      `\x1b[?1000h\x1b[?1006h\x1b]8;;./design/mobile-preview/index.html\x1b\\Open interactive HTML mock\x1b]8;;\x1b\\`,
+    );
+    const cellWidth = (term as unknown as { renderer: { metrics: { cellWidth: number } } }).renderer.metrics.cellWidth;
+    // Click directly without any prior mousemove, with slight horizontal movement inside the link.
+    root.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: cellWidth * 2, clientY: 2 }));
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientX: cellWidth * 4, clientY: 2 }));
+    expect(activated).toEqual(["./design/mobile-preview/index.html"]);
+    term.dispose();
+  });
+
   it("stops quietly after dispose", async () => {
     const term = new GhosttyTerminal();
     term.dispose();

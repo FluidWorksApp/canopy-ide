@@ -267,7 +267,7 @@ export function parseFileUri(uri: string): { path: string; line?: number } | nul
   }
   if (parsed.protocol !== "file:") return null;
   const host = parsed.hostname.toLowerCase();
-  if (host && host !== "localhost") return null;
+  if (host && host !== "localhost" && host !== "127.0.0.1") return null;
   let decoded: string;
   try {
     decoded = decodeURIComponent(parsed.pathname);
@@ -288,6 +288,68 @@ export function parseFileUri(uri: string): { path: string; line?: number } | nul
   return {
     path: at.path,
     line: line ?? at.line,
+  };
+}
+
+function normalizePath(value: string): string {
+  const winDrive = /^([A-Za-z]:)[\\/]/.exec(value);
+  const slash = value.replace(/\\/g, "/");
+  const prefix = winDrive ? `${winDrive[1]}/` : slash.startsWith("/") ? "/" : "";
+  const rest = winDrive ? slash.slice(3) : slash.startsWith("/") ? slash.slice(1) : slash;
+  const parts: string[] = [];
+  for (const part of rest.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (parts.length > 0) parts.pop();
+      continue;
+    }
+    parts.push(part);
+  }
+  return prefix + parts.join("/");
+}
+
+/** Parse any terminal OSC 8 local file target — `file://` URI, absolute path,
+ *  home-relative `~/...`, or relative path (resolved against `cwd`, e.g. Codex
+ *  CLI links like `./design/mobile-preview/index.html`) — into a filesystem
+ *  path and optional 1-based line number. Rejects web URLs and unsafe schemes. */
+export function parseOsc8FileTarget(
+  uri: string,
+  cwd?: string,
+): { path: string; line?: number } | null {
+  const trimmed = uri.trim();
+  if (!trimmed) return null;
+  if (/^file:/i.test(trimmed)) return parseFileUri(trimmed);
+  // Reject any URI scheme (http:, https:, javascript:, data:, ssh:, etc.),
+  // except a single-letter Windows drive prefix like `C:\` or `C:/`.
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/i.test(trimmed) && !/^[A-Za-z]:[\\/]/.test(trimmed)) {
+    return null;
+  }
+  let rawPath = trimmed;
+  let line: number | undefined;
+  const hashIdx = rawPath.indexOf("#");
+  if (hashIdx >= 0) {
+    const hash = rawPath.slice(hashIdx + 1);
+    rawPath = rawPath.slice(0, hashIdx);
+    const hashLine = /^L?(\d+)(?:-L?\d+)?$/i.exec(hash);
+    if (hashLine) line = Number(hashLine[1]);
+  }
+  const at = withLine(rawPath);
+  const target = at.path;
+  const resolvedLine = line ?? at.line;
+  if (!target) return null;
+
+  if (target.startsWith("~/")) {
+    return { path: target, line: resolvedLine };
+  }
+  if (/^(?:\/|[A-Za-z]:[\\/])/.test(target)) {
+    return { path: normalizePath(target), line: resolvedLine };
+  }
+  // Relative path (e.g. `./design/mobile-preview/index.html`, `../a.ts`, `src/a.ts`).
+  if (!cwd || !/^(?:\/|[A-Za-z]:[\\/])/.test(cwd)) return null;
+  const base = cwd.replace(/[\\/]+$/, "");
+  return {
+    path: normalizePath(`${base}/${target}`),
+    line: resolvedLine,
   };
 }
 

@@ -152,6 +152,24 @@ const macrotask: (fn: () => void) => void = (() => {
   return (fn) => void setTimeout(fn, 0);
 })();
 
+function isAllowedOsc8Target(uri: string): boolean {
+  if (/^(?:https?|file):/i.test(uri)) return true;
+  // Windows drive path (e.g. C:\repo\file.ts or C:/repo/file.ts).
+  if (/^[A-Za-z]:[\\/]/.test(uri)) return true;
+  // POSIX absolute, home-relative, or dot-relative path.
+  if (/^(?:\/|~\/|\.\.?[\\/])/.test(uri)) return true;
+  // Bare relative path with a separator (e.g. "design/mobile-preview/index.html")
+  // and no URI scheme before the first separator.
+  return /^[^:\s/?#]+(?:[\\/][^:\s?#]*)+(?:(?::\d+(?::\d+)?)?|#L?\d+(?:-L?\d+)?)?$/i.test(uri);
+}
+
+function linkContains(link: ActiveLink, pos: Pos): boolean {
+  if (pos.line < link.line || pos.line > link.endLine) return false;
+  if (pos.line === link.line && pos.col < link.from) return false;
+  if (pos.line === link.endLine && pos.col >= link.to) return false;
+  return true;
+}
+
 export class GhosttyTerminal {
   readonly engine = "ghostty" as const;
   readonly stats: TerminalStats = newStats("ghostty");
@@ -1043,10 +1061,22 @@ export class GhosttyTerminal {
       this.reportedPress = null;
       this.lastReportedCell = -1;
       this.report(1, button, ev);
-      // Mouse-tracking programs still get the click, and links still open.
-      const at = this.cellAt(ev);
-      if (button === 0 && press && press.col === at.col && press.row === at.row && this.hoverLink) {
-        this.hoverLink.activate(ev);
+      // Mouse-tracking programs (like Codex/Claude TUIs) still get the click,
+      // and links still open — even if the user clicked without hovering first
+      // or shifted slightly within the same link between press and release.
+      if (button === 0 && press) {
+        const at = this.cellAt(ev);
+        const vp = this.viewportY();
+        const releasePos = { line: vp + at.row, col: at.col };
+        const pressPos = { line: vp + press.row, col: press.col };
+        const link = this.linkAt(ev, releasePos) ?? this.hoverLink;
+        if (
+          link &&
+          ((press.col === at.col && press.row === at.row) ||
+            (linkContains(link, pressPos) && linkContains(link, releasePos)))
+        ) {
+          link.activate(ev);
+        }
       }
       return;
     }
@@ -1057,7 +1087,11 @@ export class GhosttyTerminal {
       this.selection = null;
       this.selectionChanged();
     }
-    if (!this.dragMoved && ev.button === 0 && this.hoverLink) this.hoverLink.activate(ev);
+    if (!this.dragMoved && ev.button === 0) {
+      const at = this.cellAt(ev);
+      const link = this.hoverLink ?? this.linkAt(ev, { line: this.viewportY() + at.row, col: at.col });
+      link?.activate(ev);
+    }
   }
 
   private onMouseMove(ev: MouseEvent): void {
@@ -1223,7 +1257,7 @@ export class GhosttyTerminal {
     if (handler && at.line >= base) {
       const row = at.line - base;
       const uri = this.call((wasm) => wasm.hyperlink_at(row, at.col), undefined);
-      if (uri && /^(?:https?|file):/i.test(uri)) {
+      if (uri && isAllowedOsc8Target(uri)) {
         const sameAt = (r: number, c: number) =>
           this.call((wasm) => wasm.hyperlink_at(r, c), undefined) === uri;
         let startRow = row;

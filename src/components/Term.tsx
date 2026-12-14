@@ -57,7 +57,7 @@ import {
   createLinkHint,
   findPathLinks,
   opensLink,
-  parseFileUri,
+  parseOsc8FileTarget,
   logicalLine,
   logicalRange,
   pathWindow,
@@ -475,29 +475,30 @@ export const Term = forwardRef<TermHandle, TermProps>(function Term(
     // explicit kind agent TUIs (like Antigravity CLI) emit, where the visible
     // text is a label and the URL or file:// URI travels in the escape sequence
     // — are claimed by the engine's OSC link handler before the addon runs.
-    // allowNonHttpProtocols lets `file://` links reach activate, where we
-    // explicitly allow only `http(s):` and local `file:` URIs and drop all else.
+    // allowNonHttpProtocols lets `file://` and local/relative file links (e.g.
+    // Antigravity CLI and Codex CLI) reach activate, where we explicitly allow
+    // only `http(s):` and local file targets and drop all else.
     term.options.linkHandler = {
       allowNonHttpProtocols: true,
       activate: (event, uri) => {
         if (!opensLink(event, term.hasSelection())) return;
         linkHint.hide();
-        if (/^file:/i.test(uri)) {
-          const parsed = parseFileUri(uri);
-          if (!parsed) return;
-          void probePaths(machine)([parsed.path])
-            .then((found) => {
-              const hit = found.get(parsed.path);
-              openTerminalFile(parsed.path, parsed.line, Boolean(hit?.isDir));
-            })
-            .catch(() => openTerminalFile(parsed.path, parsed.line, false));
+        if (/^https?:/i.test(uri)) {
+          openLink(uri, matchesModifierClick(event, "open-external"));
           return;
         }
-        openLink(uri, matchesModifierClick(event, "open-external"));
+        const parsed = parseOsc8FileTarget(uri, cwd);
+        if (!parsed) return;
+        void probePaths(machine)([parsed.path])
+          .then((found) => {
+            const hit = found.get(parsed.path);
+            openTerminalFile(hit?.resolved ?? parsed.path, parsed.line, Boolean(hit?.isDir));
+          })
+          .catch(() => openTerminalFile(parsed.path, parsed.line, false));
       },
       hover: (event, uri) => {
         if (/^https?:\/\//i.test(uri)) linkHint.show(event, "url");
-        else if (parseFileUri(uri)) linkHint.show(event, "file");
+        else if (parseOsc8FileTarget(uri, cwd)) linkHint.show(event, "file");
       },
       leave: () => linkHint.hide(),
     };
