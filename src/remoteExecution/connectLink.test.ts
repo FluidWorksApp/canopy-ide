@@ -27,7 +27,8 @@ it("hides the token, says how the machine is reached, and explains failures", ()
   expect(connectError(new TypeError("Failed to fetch"), "http://127.0.0.1:8787")).toMatch(/SSH tunnel is open/);
   const keychainTimeout = "macOS Keychain did not respond in time while trying to save workspace credentials. Check for a Keychain prompt, unlock Login Keychain, or restart securityd, then try again.";
   expect(connectError(new Error(keychainTimeout), "http://box.tail1234.ts.net:8787")).toBe(keychainTimeout);
-  expect(connectError(new Error("Keychain timed out"), "http://box.tail1234.ts.net:8787")).toBe("Keychain timed out");
+  expect(connectError(new Error("Credential Manager timed out"), "http://box.tail1234.ts.net:8787")).toBe("Credential Manager timed out");
+  expect(connectError(new Error("Your credential store (the system keyring) is locked. Unlock it and try again."), "http://box.tail1234.ts.net:8787")).toMatch(/system keyring.*locked/);
 });
 
 it("keeps the remote root absolute and checks paths against it", () => {

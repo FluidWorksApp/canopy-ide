@@ -33,18 +33,29 @@ pub(crate) const NOT_ON_SERVER_YET: &str = "not-on-server-yet";
 fn store_error(action: &str, prep: &str, what: &str, err: &str) -> String {
     let store = crate::secure_store::store_name();
     if err == crate::secure_store::LOCKED {
+        #[cfg(target_os = "macos")]
         return format!(
             "macOS Login {store} is locked. Unlock it in Keychain Access or run `security unlock-keychain`, then try again."
         );
+        #[cfg(windows)]
+        return format!(
+            "{store} is locked or unavailable. Unlock your Windows session and try again."
+        );
+        #[cfg(all(unix, not(target_os = "macos")))]
+        return format!("Your credential store ({store}) is locked. Unlock it and try again.");
     }
     if err == crate::secure_store::TIMED_OUT {
         #[cfg(target_os = "macos")]
         return format!(
             "macOS {store} did not respond in time while trying to {action} {what}. Check for a Keychain prompt, unlock Login Keychain, or restart securityd, then try again."
         );
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
         return format!(
-            "{store} did not respond in time while trying to {action} {what}. Unlock it and try again."
+            "{store} did not respond in time while trying to {action} {what}. Try again."
+        );
+        #[cfg(all(unix, not(target_os = "macos")))]
+        return format!(
+            "Your credential store ({store}) did not respond in time while trying to {action} {what}. If an unlock prompt is open, finish unlocking it and try again."
         );
     }
     format!("Cannot {action} {what} {prep} {store}")
@@ -1495,8 +1506,13 @@ mod credential_thread_tests {
             crate::secure_store::LOCKED,
         );
         assert!(
-            locked.contains("locked") && locked.contains("security unlock-keychain"),
+            locked.contains("locked") && locked.contains("try again"),
             "unexpected locked message: {locked}"
+        );
+        #[cfg(not(target_os = "macos"))]
+        assert!(
+            !locked.contains("macOS"),
+            "non-macOS locked message must not mention macOS: {locked}"
         );
         let msg = super::store_error(
             "read",

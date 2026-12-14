@@ -743,7 +743,7 @@ mod linux {
     }
     fn ss_err(error: SsError) -> String {
         match error {
-            SsError::Locked | SsError::Prompt => "keyring locked".into(),
+            SsError::Locked | SsError::Prompt => super::LOCKED.into(),
             _ => "keyring error".into(),
         }
     }
