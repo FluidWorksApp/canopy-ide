@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { digest, validateConfig } from './policy.mjs';
 import { cgroupEnv, delegateHostCgroup } from './host-cgroup.mjs';
 import { LAUNCHD_LABEL, parseLaunchctlRunning, readUpdateStatus, selfUpdate } from './host-self-update.mjs';
+import { ensureHookHelper } from './hook-helper.mjs';
 import { PairingManager, advertisedRoutes, isPrivateIp, lanAddresses } from './pairing.mjs';
 
 export { LAUNCHD_LABEL };
@@ -296,6 +297,12 @@ async function up(argv) {
   }
   const ip = tailnetAddress();
   console.log(`✓ Running, starts on login · listening on 127.0.0.1${ip ? ` and your tailnet (${ip})` : ''}, never on public addresses`);
+  try {
+    const hook = await ensureHookHelper({ home: os.homedir(), version: own.version ?? null, refresh: true });
+    console.log(`✓ Agent hook helper ready (${hook})`);
+  } catch (error) {
+    console.log(`· Agent hook helper not installed yet (${error?.message ?? error})`);
+  }
   if (!darwin && run('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger', '--value']) !== 'yes') {
     // Modern systemd allows users to enable linger on their own account without sudo.
     run('loginctl', ['enable-linger', os.userInfo().username]);
@@ -439,7 +446,15 @@ async function update(argv) {
   const from = flag >= 0 ? argv[flag + 1] : null;
   const version = await ownVersion();
   if (!from || !version) { console.error('Usage: canopy-host update --from <package.tgz> (run from the unpacked package)'); process.exit(2); }
-  const result = await selfUpdate({ from: path.resolve(from), version, serviceUnit, servicePlist, listening, defaultPort: DEFAULT_PORT });
+  const result = await selfUpdate({
+    from: path.resolve(from),
+    version,
+    serviceUnit,
+    servicePlist,
+    listening,
+    defaultPort: DEFAULT_PORT,
+    ensureHook: () => ensureHookHelper({ home: os.homedir(), version, refresh: true }),
+  });
   // The app unpacks the package to a temporary folder named for this; nothing else is removed.
   const unpacked = path.dirname(CODE_DIR);
   if (/^canopy-host-update\.[A-Za-z0-9]+$/.test(path.basename(unpacked))) await rm(unpacked, { recursive: true, force: true });
