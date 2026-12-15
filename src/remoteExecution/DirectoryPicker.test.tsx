@@ -1,6 +1,7 @@
 import {fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {describe,it,expect,vi} from 'vitest';
 import {DirectoryPicker} from './DirectoryPicker';
+import {setRemoteRoot} from './remoteRoot';
 const mocks=vi.hoisted(()=>({invoke:vi.fn()}));vi.mock('../host',()=>({invoke:mocks.invoke}));
 describe('remote directory selection',()=>{
  it('selects multiple components using VM paths',async()=>{
@@ -29,4 +30,22 @@ it('validates a typed upload destination before allowing selection',async()=>{
  await screen.findByRole('alert');expect(screen.getByRole('button',{name:'Choose files…'})).toBeDisabled();
  fireEvent.change(screen.getByLabelText('Destination'),{target:{value:'/workspace/other'}});fireEvent.click(screen.getByRole('button',{name:'Go'}));
  await waitFor(()=>expect(screen.getByRole('button',{name:'Choose files…'})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'Choose files…'}));expect(select).toHaveBeenCalledWith(['/workspace/other']);
+});
+
+it('anchors breadcrumbs at the BYOM remote root instead of exposing /home or /Users',async()=>{
+ setRemoteRoot('/home/alice/work');
+ try{
+  mocks.invoke.mockResolvedValue([]);
+  render(<DirectoryPicker initialPath="/home/alice/work/coraa/api" onSelect={()=>{}} onCancel={()=>{}}/>);
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Use this folder'})).toBeEnabled());
+  const nav=screen.getByRole('navigation',{name:'Remote directory path'});
+  expect(nav.textContent).not.toContain('alice');
+  expect(nav.textContent).toContain('Workspace');
+  expect(nav.textContent).toContain('coraa');
+  expect(nav.textContent).toContain('api');
+  fireEvent.click(screen.getByRole('button',{name:/Workspace/}));
+  await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('fs_read_dir',{path:'/home/alice/work'}));
+ }finally{
+  setRemoteRoot('/workspace');
+ }
 });
