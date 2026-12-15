@@ -53,7 +53,7 @@ const laptop: MachineRead = {
   ],
 };
 
-const ids = (list: { session: { id: number } }[] | undefined) => (list ?? []).map((s) => s.session.id).sort();
+const ids = (list: { session: { id: number } }[] | undefined) => (list ?? []).map((s) => s.session.id).sort((a, b) => a - b);
 
 describe("planAllWorkspaces", () => {
   it("puts a terminal in its own machine's project, then that project's copy", async () => {
