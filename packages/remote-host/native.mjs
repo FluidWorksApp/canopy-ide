@@ -75,7 +75,7 @@ const profiles=new WorkspaceProfiles(HOME);
 const teleport=teleportTranscript(HOME);
 const teleportGitOps=teleportGit();
 const sessionCompact=sessionCompactCommand({home:HOME,scoped:value=>scoped(value),profileEnv:(agent,id)=>profiles.env(agent,id)});
-const integrations=new AgentIntegrations(HOME);
+const integrations=new AgentIntegrations(HOME,null,process.env.PATH??'',{userHome:HOME});
 const sessionDigests=sessionDigestReader(HOME);
 // Every other CLI's own store (omp, gemini, agy, opencode, aider), as the desktop's stores.rs digests.
 const storeDigests=storeDigestReader(HOME,{scoped:value=>scoped(value)});
@@ -134,7 +134,7 @@ const familyContext={run,scoped,execute,home:HOME,root:ROOT,mcpRegistry,
  pulse:(store,scope,id)=>{changeCursor++;changes.push({sequence:changeCursor,change:{store,scope:scope??ROOT,id:id??''}});if(changes.length>1024)changes.shift();}};
 familyContext.changed=familyContext.pulse;
 // Hooks and MCP for one CLI inside one profile root (profiles.rs root_for).
-familyContext.setupAgent=async(agent,id)=>{const profile=(await profiles.list()).find(p=>p.id===String(id??''));if(!profile)throw Error('Unknown profile');return profile.id==='default'?integrations.setup(agent):new AgentIntegrations(profile.root).setup(agent);};
+familyContext.setupAgent=async(agent,id)=>{const profile=(await profiles.list()).find(p=>p.id===String(id??''));if(!profile)throw Error('Unknown profile');return profile.id==='default'?integrations.setup(agent):new AgentIntegrations(profile.root,null,process.env.PATH??'',{userHome:HOME}).setup(agent);};
 // Per-terminal memory budgets (terminal-governor.mjs): the runner's live
 // sessions, each measured as its process tree's resident set by a reader of
 // its own (session_process_stats keeps its CPU deltas apart).

@@ -73,6 +73,7 @@ export async function selfUpdate({
   from, version, home = os.homedir(), node = process.execPath, platform = process.platform,
   uid = process.getuid?.(), serviceUnit, servicePlist, listening, defaultPort,
   run = (command, args, options) => execFileP(command, args, { maxBuffer: 16 * 1024 * 1024, ...options }),
+  ensureHook = null,
   log = console.log, settleMs = 5000, now = Date.now,
 }) {
   const darwin = platform === 'darwin';
@@ -155,6 +156,10 @@ export async function selfUpdate({
   try { ok = await up(); } catch (e) { error = e; }
   if (ok) {
     await rm(p.previous, { recursive: true, force: true });
+    if (ensureHook) {
+      try { await ensureHook(); }
+      catch (e) { log(`· Agent hook helper refresh skipped: ${e?.message ?? e}`); }
+    }
     log(`✓ canopy-host ${version} is running`);
     return status({ version, ok: true, from: installed });
   }

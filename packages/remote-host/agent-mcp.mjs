@@ -1,8 +1,10 @@
 import {readFile,writeFile,rename,unlink} from 'node:fs/promises';
 import {execFile} from 'node:child_process';import {promisify} from 'node:util';
 import {randomUUID} from 'node:crypto';
+import path from 'node:path';
 const exec=promisify(execFile);
 const ours=(entry,helper)=>entry?.command===helper&&Array.isArray(entry.args)&&entry.args.length===1&&entry.args[0]==='--mcp';
+const anyCanopyHook=entry=>typeof entry?.command==='string'&&path.basename(entry.command)==='canopy-hook'&&Array.isArray(entry.args)&&entry.args.length===1&&entry.args[0]==='--mcp';
 async function config(root,agent){
  const file=root+(agent==='claude'?'/.claude/.claude.json':'/.codex/config.toml');
  let raw;try{raw=await readFile(file,'utf8');}catch(e){if(e.code!=='ENOENT')throw e;raw='';}
@@ -17,7 +19,10 @@ export async function installMcp(root,agent,helper){
  const {file,raw,value}=await config(root,agent);
  const registry=agent==='claude'?'mcpServers':'mcp_servers';
  const entry=value[registry]?.canopy;
- if(entry){if(ours(entry,helper))return;throw Error('A different MCP server named canopy already exists; it was preserved');}
+ if(entry){
+  if(ours(entry,helper))return;
+  if(!(agent==='claude'&&anyCanopyHook(entry)))throw Error('A different MCP server named canopy already exists; it was preserved');
+ }
  let output;
  if(agent==='claude'){
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid Claude configuration');
