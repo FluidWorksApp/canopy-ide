@@ -70,12 +70,25 @@ const workspaceMetrics=metricsReader();
 // started it: workspace_metrics attributes usage to people from it.
 let lastSessionPass=null;
 const execute=promisify(execFile);
-const ROOT=WORKSPACE_ROOT, HOME=AGENT_HOME, STORE=HOME+'/.canopy/ide-projects.json';
+const ROOT=WORKSPACE_ROOT, HOME=AGENT_HOME, STORE=HOME+'/.canopy/ide-projects.json', IS_BYOM=HOME!=='/home/agent';
+const HOST_PATH=[...new Set([
+ path.dirname(process.execPath),
+ path.join(HOME,'.local/bin'),
+ path.join(HOME,'.cargo/bin'),
+ path.join(HOME,'.bun/bin'),
+ path.join(HOME,'.volta/bin'),
+ path.join(HOME,'.opencode/bin'),
+ path.join(HOME,'.antigravity/antigravity/bin'),
+ path.join(HOME,'.npm-global/bin'),
+ ...(process.platform==='darwin'?['/opt/homebrew/bin','/opt/homebrew/sbin']:[]),
+ '/usr/local/bin','/usr/bin','/bin',
+ ...(process.env.PATH??'').split(path.delimiter).filter(p=>path.isAbsolute(p)),
+].filter(Boolean))].join(path.delimiter);
 const profiles=new WorkspaceProfiles(HOME);
 const teleport=teleportTranscript(HOME);
 const teleportGitOps=teleportGit();
 const sessionCompact=sessionCompactCommand({home:HOME,scoped:value=>scoped(value),profileEnv:(agent,id)=>profiles.env(agent,id)});
-const integrations=new AgentIntegrations(HOME);
+const integrations=new AgentIntegrations(HOME,null,HOST_PATH,{userHome:HOME});
 const sessionDigests=sessionDigestReader(HOME);
 // Every other CLI's own store (omp, gemini, agy, opencode, aider), as the desktop's stores.rs digests.
 const storeDigests=storeDigestReader(HOME,{scoped:value=>scoped(value)});
@@ -120,7 +133,7 @@ let changeCursor=0;const changes=[];
 async function run(bin,argv,cwd=ROOT,timeout=15000,environment={}){
   if(children>=4)throw Error('Workspace process limit reached');
   children++;
-  try{const options={allowedRoot:ROOT,cwd:await scoped(cwd),timeout,maxBuffer:1024*1024,env:{...process.env,HOME,CODEX_HOME:HOME+'/.codex',CLAUDE_CONFIG_DIR:HOME+'/.claude',GIT_TERMINAL_PROMPT:'0',GIT_OPTIONAL_LOCKS:'0',...environment}};return (await (bin==='git'&&GIT_READ_COMMANDS.has(argv[0])?safeGitRead(execute,argv,options):execute(bin,argv,options))).stdout;}
+  try{const options={allowedRoot:ROOT,cwd:await scoped(cwd),timeout,maxBuffer:1024*1024,env:{...process.env,HOME,PATH:HOST_PATH,...(!IS_BYOM?{CODEX_HOME:HOME+'/.codex',CLAUDE_CONFIG_DIR:HOME+'/.claude'}:{}),GIT_TERMINAL_PROMPT:'0',GIT_OPTIONAL_LOCKS:'0',...environment}};return (await (bin==='git'&&GIT_READ_COMMANDS.has(argv[0])?safeGitRead(execute,argv,options):execute(bin,argv,options))).stdout;}
   catch(error){throw Error(String(error.stderr||'Workspace command failed').slice(0,4096));}
   finally{children--;}
 }
@@ -134,7 +147,7 @@ const familyContext={run,scoped,execute,home:HOME,root:ROOT,mcpRegistry,
  pulse:(store,scope,id)=>{changeCursor++;changes.push({sequence:changeCursor,change:{store,scope:scope??ROOT,id:id??''}});if(changes.length>1024)changes.shift();}};
 familyContext.changed=familyContext.pulse;
 // Hooks and MCP for one CLI inside one profile root (profiles.rs root_for).
-familyContext.setupAgent=async(agent,id)=>{const profile=(await profiles.list()).find(p=>p.id===String(id??''));if(!profile)throw Error('Unknown profile');return profile.id==='default'?integrations.setup(agent):new AgentIntegrations(profile.root).setup(agent);};
+familyContext.setupAgent=async(agent,id)=>{const profile=(await profiles.list()).find(p=>p.id===String(id??''));if(!profile)throw Error('Unknown profile');return profile.id==='default'?integrations.setup(agent):new AgentIntegrations(profile.root,null,HOST_PATH,{userHome:HOME}).setup(agent);};
 // Per-terminal memory budgets (terminal-governor.mjs): the runner's live
 // sessions, each measured as its process tree's resident set by a reader of
 // its own (session_process_stats keeps its CPU deltas apart).
@@ -177,7 +190,9 @@ const MAX_DESKTOP_CLIPBOARD=1024*1024;
 const desktopEnv=()=>({...process.env,HOME,DISPLAY:':99',XDG_RUNTIME_DIR:HOME+'/.cache/runtime'});
 function desktopClipboardWrite(selection,text){
  return new Promise((resolve,reject)=>{
-  const child=spawn('xclip',['-selection',selection,'-in'],{env:desktopEnv(),stdio:['pipe','ignore','ignore'],timeout:3000});
+  const child=process.platform==='darwin'
+   ?spawn('pbcopy',[],{env:{...process.env,HOME},stdio:['pipe','ignore','ignore'],timeout:3000})
+   :spawn('xclip',['-selection',selection,'-in'],{env:desktopEnv(),stdio:['pipe','ignore','ignore'],timeout:3000});
   child.once('error',()=>reject(Error('Desktop clipboard unavailable')));
   child.once('close',code=>code===0?resolve():reject(Error('Desktop clipboard unavailable')));
   child.stdin.on('error',()=>{});child.stdin.end(text);
@@ -185,7 +200,9 @@ function desktopClipboardWrite(selection,text){
 }
 function desktopClipboardRead(selection){
  return new Promise(resolve=>{
-  const child=spawn('xclip',['-selection',selection,'-out'],{env:desktopEnv(),stdio:['ignore','pipe','ignore'],timeout:3000});
+  const child=process.platform==='darwin'
+   ?spawn('pbpaste',[],{env:{...process.env,HOME},stdio:['ignore','pipe','ignore'],timeout:3000})
+   :spawn('xclip',['-selection',selection,'-out'],{env:desktopEnv(),stdio:['ignore','pipe','ignore'],timeout:3000});
   const parts=[];let size=0;
   child.stdout.on('data',chunk=>{size+=chunk.length;if(size<=MAX_DESKTOP_CLIPBOARD)parts.push(chunk);});
   child.once('error',()=>resolve(''));
@@ -303,7 +320,21 @@ export async function nativeInvoke(command,args={}){
   if(command==='store_load'){
     try{return (await boundedRead(STORE)).toString('utf8');}catch(error){if(error.code!=='ENOENT')throw error;const id='remote-'+(process.env.CANOPY_WORKSPACE_ID??'workspace');return JSON.stringify({projects:[{id,name:'Workspace',components:[{id:id+'-root',label:'Workspace',path:ROOT}]}],openIds:[id],activeId:id});}
   }
-  if(command==='store_save'){const parsed=JSON.parse(args.data);if(!Array.isArray(parsed.projects))throw Error('Invalid projects');for(const project of parsed.projects)for(const component of project.components??[])await scoped(component.path);await saveMetadata('ide-projects.json',parsed);return;}
+  if(command==='store_save'){
+    const parsed=JSON.parse(args.data);if(!Array.isArray(parsed.projects))throw Error('Invalid projects');
+    // On a BYOM host where Canopy desktop was also used locally, ~/.canopy/ide-projects.json
+    // may already contain local projects outside canopy-host's root. Preserve those
+    // pre-existing component paths instead of rejecting every save/mirror operation.
+    const existingPaths=new Set();
+    if(IS_BYOM){
+      try{
+        const existing=JSON.parse((await boundedRead(STORE)).toString('utf8'));
+        for(const p of existing?.projects??[])for(const c of p?.components??[])if(typeof c?.path==='string')existingPaths.add(c.path);
+      }catch{/* missing or unreadable store: validate everything */}
+    }
+    for(const project of parsed.projects)for(const component of project.components??[])if(!existingPaths.has(component.path))await scoped(component.path);
+    await saveMetadata('ide-projects.json',parsed);return;
+  }
   if(command==='fs_read_dir'){const directory=await scoped(target);const entries=await readdir(directory,{withFileTypes:true});if(entries.length>4096)throw Error('Directory too large');return entries.map(e=>({name:e.name,path:path.join(directory,e.name),is_dir:e.isDirectory(),is_symlink:e.isSymbolicLink()}));}
   if(command==='fs_read_file'){const bytes=await boundedRead(await readableFile(target,args.workspaceOnly===true),Math.min(args.maxBytes??1048576,1048576));return {b64:bytes.toString('base64')};}
   // A bounded slice of a file, for reads larger than one answer (a note image).
@@ -334,11 +365,15 @@ export async function nativeInvoke(command,args={}){
     const roots=[...new Set(await Promise.all(args.roots.map(root=>scoped(root))))];
     return command==='fs_list_files'?listWorkspaceFiles(roots,args.limit??20000):searchWorkspaceFiles(roots,args.query,args.limit??300);
   }
-  if(command==='cli_versions'){const result={};for(const query of (args.queries??[]).slice(0,32)){if(!CLIS.includes(query.bin))continue;let installed=null;try{installed=(await run(query.bin,['--version'])).trim().slice(0,256);}catch{}result[query.bin]={installed,latest:null,managedBy:'docker',update:null};}return result;}
+  if(command==='cli_versions'){const result={};for(const query of (args.queries??[]).slice(0,32)){if(!CLIS.includes(query.bin))continue;let installed=null;try{installed=(await run(query.bin,['--version'])).trim().slice(0,256);}catch{}result[query.bin]={installed,latest:null,managedBy:IS_BYOM?'host':'docker',update:null};}return result;}
   if(command==='which_check'){
     const commands=(args.commands??[]).slice(0,64);
-    for(const bin of commands)if(typeof bin!=='string'||!/^[-a-zA-Z0-9_.]+$/.test(bin))throw Error('Invalid executable');
-    // Probe in one process. Admission failure means unavailable, not uninstalled.
+    for(const bin of commands){
+      const bare=typeof bin==='string'&&/^[-a-zA-Z0-9_.]+$/.test(bin);
+      const abs=typeof bin==='string'&&/^\/[-a-zA-Z0-9_./+]+$/.test(bin)&&!bin.split('/').includes('..');
+      if(!bare&&!abs)throw Error('Invalid executable');
+    }
+    // Probe in one process with the enriched host PATH. Admission failure means unavailable, not uninstalled.
     const present=(await run('/bin/sh',['-c','for bin do if command -v "$bin" >/dev/null 2>&1; then printf "%s\\n" "$bin"; fi; done','check',...commands])).trim().split('\n');
     return Object.fromEntries(commands.map(bin=>[bin,present.includes(bin)]));
   }

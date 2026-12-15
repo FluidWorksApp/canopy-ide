@@ -264,9 +264,15 @@ fn wrap(client: &HostClient, id: u32, attached: Attached, redraw: bool) -> io::R
         gap,
         cols,
         rows,
+        mode_preamble,
     } = attached;
     let reader = stream.try_clone()?;
     let writer = stream.try_clone()?;
+    let preamble_bytes = mode_preamble.map(String::into_bytes).unwrap_or_default();
+    let replay_bytes = end
+        .saturating_sub(start)
+        .saturating_add(preamble_bytes.len() as u64);
+    let reader = std::io::Read::chain(io::Cursor::new(preamble_bytes), reader);
     // History that left the ring (`gap`) cannot rebuild the screen, so the
     // program is asked to repaint, like for any session that was running.
     let wants_nudge = redraw || gap;
@@ -286,7 +292,7 @@ fn wrap(client: &HostClient, id: u32, attached: Attached, redraw: bool) -> io::R
     let link = StreamLink::new(
         reader,
         writer,
-        end.saturating_sub(start),
+        replay_bytes,
         Limits::default(),
         on_resize,
         on_close,

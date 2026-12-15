@@ -74,8 +74,12 @@ export class RemoteExecutionClient {
       return this.performRequest<T>(route,args,patienceMs,waitedMs+delay);
     }
     const result = await response.json();
-    const unavailable=response.status>=500 || /^(fetch failed|Workspace.*(?:unavailable|unreachable)|connect E(?:CONNREFUSED|TIMEDOUT))/i.test(String(result.error??''));
-    if(key)reportConnection(key,response.status===401||response.status===403?'authentication-error':unavailable?'reconnecting':'connected');
+    // BYOM canopy-host runs without the optional canopy-service harness and
+    // answers 503 { reason: 'not-installed' } on /harness/*. That is an
+    // uninstalled optional feature, not a dropped host connection.
+    const featureUnavailable = response.status === 503 && result?.reason === 'not-installed';
+    const unavailable = !featureUnavailable && (response.status >= 500 || /^(fetch failed|Workspace.*(?:unavailable|unreachable)|connect E(?:CONNREFUSED|TIMEDOUT))/i.test(String(result.error ?? '')));
+    if (key) reportConnection(key, response.status === 401 || response.status === 403 ? 'authentication-error' : unavailable ? 'reconnecting' : 'connected');
     if (!response.ok) throw new Error(result.error ?? `Host request failed (${response.status})`);
     return result as T;
   }

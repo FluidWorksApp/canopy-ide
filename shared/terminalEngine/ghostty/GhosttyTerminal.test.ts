@@ -511,6 +511,40 @@ describe("GhosttyTerminal", () => {
     term.dispose();
   });
 
+  it("activates OSC 8 links even when minor pointer jitter occurs within the same cell", async () => {
+    const { term, host } = opened({ cols: 40, rows: 4 });
+    const root = host.firstElementChild as HTMLElement;
+    const activated: string[] = [];
+    term.options.linkHandler = {
+      activate: (_ev, uri) => activated.push(uri),
+    };
+    await parsed(
+      term,
+      `\x1b]8;;./.validate/ping-report/review.png\x1b\\View screenshot\x1b]8;;\x1b\\`,
+    );
+    const cellWidth = (term as unknown as { renderer: { metrics: { cellWidth: number } } }).renderer.metrics.cellWidth;
+    root.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: cellWidth * 2, clientY: 2 }));
+    // Sub-cell mousemove jitter (anchor and head remain identical) must not swallow the click.
+    document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, button: 0, clientX: cellWidth * 2 + 0.5, clientY: 2.5 }));
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientX: cellWidth * 2 + 0.5, clientY: 2.5 }));
+    expect(activated).toEqual(["./.validate/ping-report/review.png"]);
+    term.dispose();
+  });
+
+  it("forwards SGR wheel and clicks to Codex-style alt-screen TUI after restored mode preamble", async () => {
+    const { term, host } = opened({ cols: 40, rows: 4 });
+    const root = host.firstElementChild as HTMLElement;
+    const sent: string[] = [];
+    term.onData((data) => sent.push(data));
+    const preamble = "\x1b[>7u\x1b[?1049h\x1b[>7u\x1b[?1007l\x1b[?1003h\x1b[?1006h\x1b[?2004h\x1b[?1004h";
+    await parsed(term, `${preamble}\x1b[1;1HCodex TUI`);
+    expect(term.modes.mouseTrackingMode).toBe("any");
+    const cellHeight = (term as unknown as { renderer: { metrics: { cellHeight: number } } }).renderer.metrics.cellHeight;
+    root.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -cellHeight * 2, clientX: 2, clientY: 2 }));
+    expect(sent.join("")).toContain("\x1b[<64;1;1M");
+    term.dispose();
+  });
+
   it("stops quietly after dispose", async () => {
     const term = new GhosttyTerminal();
     term.dispose();

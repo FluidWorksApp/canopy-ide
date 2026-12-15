@@ -70,3 +70,29 @@ test('the statusLine command matches the desktop format',()=>{
  assert.equal(claudeStatusLine({},'/usr/local/bin/canopy-hook','default').command,"'/usr/local/bin/canopy-hook' --statusline");
  assert.equal(claudeStatusLine({statusLine:{command:"'/x/canopy-hook' --statusline --passthrough 'ccline'"}},'/usr/local/bin/canopy-hook','vj').command,"'/usr/local/bin/canopy-hook' --statusline --profile 'vj' --passthrough 'ccline'");
 });
+test('BYOM hosts resolve and provision ~/.canopy/bin/canopy-hook without /usr/local/bin/canopy-hook',async()=>{
+ const home=await realpath(await mkdtemp(path.join(os.tmpdir(),'canopy-byom-hook-')));
+ try{
+  const dest=path.join(home,'.canopy','bin','canopy-hook');
+  let provisioned=0;
+  const integrations=new AgentIntegrations(home,null,'',{
+   userHome:home,
+   resolveHelper:async()=>provisioned?dest:null,
+   ensureHelper:async()=>{
+    provisioned++;
+    await mkdir(path.dirname(dest),{recursive:true});
+    await writeFile(dest,'#!/bin/sh\nexit 0\n',{mode:0o755});
+    return dest;
+   },
+  });
+  assert.equal((await integrations.health('claude')).hooks,'missing');
+  assert.equal(provisioned,0,'health checks must stay local and never trigger downloads');
+  const claudeResult=await integrations.setup('claude');
+  assert.equal(claudeResult.ok,true);
+  assert.equal(provisioned,1);
+  assert.equal(await integrations.installed('claude'),true);
+  const agyResult=await integrations.setup('agy');
+  assert.equal(agyResult.ok,true);
+  assert.equal(await integrations.installed('agy'),true);
+ }finally{await rm(home,{recursive:true,force:true});}
+});

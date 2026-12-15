@@ -57,12 +57,22 @@ export async function resolveProjectMachineLaunch({
     const reason = `Could not read connected machines: ${String((error as { message?: string })?.message ?? error)}`;
     return headedForThisMac ? startHere(reason) : { kind: "refusal", reason };
   }
+  let discoveryWarning: string | undefined;
   if (gathered.discoveryFailures.length) {
     const reason = gathered.discoveryFailures.join(" ");
-    return headedForThisMac ? startHere(reason) : { kind: "refusal", reason };
+    const targetIsOwn =
+      wanted.mode === "target" &&
+      wanted.target.kind === "remote" &&
+      gathered.targets.some((t) => t.kind === "own" && sameTarget(t.target, wanted.target));
+    const hasOnlineOwn = wanted.mode === "automatic" && gathered.targets.some((t) => t.kind === "own" && t.online);
+    if (targetIsOwn || hasOnlineOwn) {
+      discoveryWarning = reason;
+    } else {
+      return headedForThisMac ? startHere(reason) : { kind: "refusal", reason };
+    }
   }
   const { projectAvailability } = await import("../../placement/gather");
-  const decision = decideLaunch({
+  const rawDecision = decideLaunch({
     projectId: project.id,
     agentKind,
     resources: gathered.resources,
@@ -70,6 +80,9 @@ export async function resolveProjectMachineLaunch({
     availability: projectAvailability(gathered.rows, project),
     targets: gathered.targets,
   });
+  const decision = discoveryWarning && !rawDecision.warning
+    ? { ...rawDecision, warning: discoveryWarning }
+    : rawDecision;
   if (!decision.target) return { kind: "refusal", reason: decision.reason };
   const name = decision.targetName ?? (decision.target.kind === "local" ? "This Mac" : "the selected machine");
   if (!canLaunch(decision.target)) return { kind: "transition", target: decision.target, name };

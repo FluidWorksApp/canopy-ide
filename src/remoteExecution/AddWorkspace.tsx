@@ -9,9 +9,13 @@ import {
   CANOPY_HOST_INSTALL_COMMAND,
   connectError,
   maskedLink,
-  parseConnectLink,
   routeLabel,
 } from './connectLink';
+import {
+  parseConnectInput,
+  redeemPairingLink,
+  type ConnectInput,
+} from './multiRoute';
 
 type Host = { endpoint: string; token: string };
 export type OpenMachine = (
@@ -76,9 +80,9 @@ function ConnectMachine({
     };
   }, []);
 
-  let parsed: Host | null = null;
+  let parsed: ConnectInput | null = null;
   try {
-    parsed = link.trim() ? parseConnectLink(link) : null;
+    parsed = link.trim() ? parseConnectInput(link) : null;
   } catch {
     parsed = null;
   }
@@ -97,9 +101,9 @@ function ConnectMachine({
 
   async function connect() {
     setError('');
-    let host: Host;
+    let input: ConnectInput;
     try {
-      host = parseConnectLink(link);
+      input = parseConnectInput(link);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       return;
@@ -107,20 +111,37 @@ function ConnectMachine({
     setBusy(true);
     setPhase('connecting');
     try {
-      const listed = await new RemoteExecutionClient(host.endpoint, host.token).list();
-      const workspaces = listed.workspaces;
+      let host: Host;
+      let hostName: string | undefined;
+      let workspaces: RemoteWorkspace[];
+      if (input.kind === 'pair') {
+        const redeemed = await redeemPairingLink(input.endpoint, input.code);
+        host = { endpoint: redeemed.endpoint, token: redeemed.token };
+        hostName = redeemed.hostName ?? undefined;
+        workspaces = redeemed.workspaces;
+        if (!workspaces.length) {
+          const listed = await new RemoteExecutionClient(host.endpoint, host.token).list();
+          hostName = hostName ?? listed.host;
+          workspaces = listed.workspaces;
+        }
+      } else {
+        host = { endpoint: input.endpoint, token: input.token };
+        const listed = await new RemoteExecutionClient(host.endpoint, host.token).list();
+        hostName = listed.host;
+        workspaces = listed.workspaces;
+      }
       if (!workspaces.length) {
         setError('This machine has no workspaces you can open.');
         return;
       }
       if (workspaces.length === 1) {
-        await open(named(workspaces[0], listed.host, 1), host);
+        await open(named(workspaces[0], hostName, 1), host);
         return;
       }
-      setChoices({ host, hostName: listed.host, workspaces });
+      setChoices({ host, hostName, workspaces });
       setPicked(workspaces[0].id);
     } catch (e) {
-      setError(connectError(e, host.endpoint));
+      setError(connectError(e, input.endpoint));
     } finally {
       setBusy(false);
       setPhase(null);

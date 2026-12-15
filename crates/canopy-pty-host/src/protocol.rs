@@ -204,6 +204,13 @@ pub struct AttachReply {
     pub rows: u16,
     /// `read_ring` only: how many raw bytes follow the reply line.
     pub len: u64,
+    /// Escape sequences restoring terminal modes (alternate screen, mouse
+    /// tracking/encoding, alternate scroll, bracketed paste, focus reporting,
+    /// application cursor/keypad, kitty keyboard flags) that were set before
+    /// `start` and evicted from the replay ring. Present only when `gap` is
+    /// true and at least one mode is non-default. Older hosts omit it (`None`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode_preamble: Option<String>,
 }
 
 #[cfg(test)]

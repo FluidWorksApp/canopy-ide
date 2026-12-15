@@ -1244,6 +1244,7 @@ mod adoption {
         pub master: Box<dyn MasterPty + Send>,
         pub history: Vec<u8>,
         pub history_start: u64,
+        pub mode_preamble: Option<String>,
         pub cols: u16,
         pub rows: u16,
     }
@@ -1301,6 +1302,7 @@ mod adoption {
             master: Box::new(master),
             history,
             history_start: attached.start,
+            mode_preamble: attached.mode_preamble,
             cols: attached.cols,
             rows: attached.rows,
         })

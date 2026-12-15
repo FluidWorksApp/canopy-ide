@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { digest, validateConfig } from './policy.mjs';
 import { cgroupEnv, delegateHostCgroup } from './host-cgroup.mjs';
 import { LAUNCHD_LABEL, parseLaunchctlRunning, readUpdateStatus, selfUpdate } from './host-self-update.mjs';
+import { ensureHookHelper } from './hook-helper.mjs';
 import { PairingManager, advertisedRoutes, isPrivateIp, lanAddresses } from './pairing.mjs';
 
 export { LAUNCHD_LABEL };
@@ -83,13 +84,41 @@ export function serviceMemory(total = os.totalmem()) {
   return { max, high: Math.round(max * 0.9) };
 }
 
+/** Standard user + system PATH carried by systemd (Linux) and launchd (macOS)
+ *  so `which_check`, agent hooks, and terminals find CLIs installed under
+ *  ~/.local/bin, nvm/fnm/volta, Homebrew, cargo, bun, etc. */
+export function servicePathEnv({ node = process.execPath, home = os.homedir(), platform = process.platform, currentPath = process.env.PATH ?? '' } = {}) {
+  const safeCurrent = String(currentPath ?? '')
+    .split(':')
+    .map(p => p.trim())
+    .filter(p => p.startsWith('/') && !/[\r\n\0"']/.test(p));
+  return [...new Set([
+    path.dirname(node),
+    path.join(home, '.local/bin'),
+    path.join(home, '.cargo/bin'),
+    path.join(home, '.bun/bin'),
+    path.join(home, '.volta/bin'),
+    path.join(home, '.opencode/bin'),
+    path.join(home, '.antigravity/antigravity/bin'),
+    path.join(home, '.npm-global/bin'),
+    ...(platform === 'darwin' ? ['/opt/homebrew/bin', '/opt/homebrew/sbin'] : []),
+    '/usr/local/bin',
+    '/usr/bin',
+    '/bin',
+    '/usr/sbin',
+    '/sbin',
+    ...safeCurrent,
+  ].filter(Boolean))].join(':');
+}
+
 // OOMPolicy=continue: when the kernel kills one process for memory (a dev
 // server), the rest of the service — the host, its runners, every agent —
 // keeps running; systemd's default stops the whole unit. Delegate=yes gives the
 // service its own cgroup to divide (host-cgroup.mjs): per-terminal memory
 // groups the governor throttles, without root.
-export function serviceUnit({ node = process.execPath, script = path.join(CODE_DIR, 'canopy-host.mjs'), port = DEFAULT_PORT, totalMemory = os.totalmem() } = {}) {
+export function serviceUnit({ node = process.execPath, script = path.join(CODE_DIR, 'canopy-host.mjs'), port = DEFAULT_PORT, home = os.homedir(), totalMemory = os.totalmem() } = {}) {
   const memory = serviceMemory(totalMemory);
+  const servicePath = servicePathEnv({ node, home, platform: 'linux' });
   return `[Unit]
 Description=Canopy host
 After=network-online.target
@@ -97,6 +126,7 @@ After=network-online.target
 [Service]
 ExecStart=${node} ${script} serve
 Environment=PORT=${port} CANOPY_SERVICE_ADMIN_SOCKET=off CANOPY_CGROUP_DELEGATE=1
+Environment="PATH=${servicePath}"
 Restart=always
 RestartSec=3
 OOMPolicy=continue
@@ -113,20 +143,10 @@ WantedBy=default.target
 const xmlEscape = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** macOS LaunchAgent plist (`~/Library/LaunchAgents/dev.canopyide.canopy-host.plist`).
- *  Carries a standard Homebrew + local PATH because launchd starts with only /usr/bin:/bin. */
+ *  Carries Homebrew + user CLI dirs because launchd starts with only /usr/bin:/bin. */
 export function servicePlist({ node = process.execPath, script = path.join(CODE_DIR, 'canopy-host.mjs'), port = DEFAULT_PORT, home = os.homedir() } = {}) {
   const logFile = path.join(hostPaths(home).dir, 'host.log');
-  const servicePath = [...new Set([
-    path.dirname(node),
-    path.join(home, '.local/bin'),
-    '/opt/homebrew/bin',
-    '/opt/homebrew/sbin',
-    '/usr/local/bin',
-    '/usr/bin',
-    '/bin',
-    '/usr/sbin',
-    '/sbin',
-  ].filter(Boolean))].join(':');
+  const servicePath = servicePathEnv({ node, home, platform: 'darwin' });
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -296,6 +316,12 @@ async function up(argv) {
   }
   const ip = tailnetAddress();
   console.log(`✓ Running, starts on login · listening on 127.0.0.1${ip ? ` and your tailnet (${ip})` : ''}, never on public addresses`);
+  try {
+    const hook = await ensureHookHelper({ home: os.homedir(), version: own.version ?? null, refresh: true });
+    console.log(`✓ Agent hook helper ready (${hook})`);
+  } catch (error) {
+    console.log(`· Agent hook helper not installed yet (${error?.message ?? error})`);
+  }
   if (!darwin && run('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger', '--value']) !== 'yes') {
     // Modern systemd allows users to enable linger on their own account without sudo.
     run('loginctl', ['enable-linger', os.userInfo().username]);
@@ -439,7 +465,15 @@ async function update(argv) {
   const from = flag >= 0 ? argv[flag + 1] : null;
   const version = await ownVersion();
   if (!from || !version) { console.error('Usage: canopy-host update --from <package.tgz> (run from the unpacked package)'); process.exit(2); }
-  const result = await selfUpdate({ from: path.resolve(from), version, serviceUnit, servicePlist, listening, defaultPort: DEFAULT_PORT });
+  const result = await selfUpdate({
+    from: path.resolve(from),
+    version,
+    serviceUnit,
+    servicePlist,
+    listening,
+    defaultPort: DEFAULT_PORT,
+    ensureHook: () => ensureHookHelper({ home: os.homedir(), version, refresh: true }),
+  });
   // The app unpacks the package to a temporary folder named for this; nothing else is removed.
   const unpacked = path.dirname(CODE_DIR);
   if (/^canopy-host-update\.[A-Za-z0-9]+$/.test(path.basename(unpacked))) await rm(unpacked, { recursive: true, force: true });

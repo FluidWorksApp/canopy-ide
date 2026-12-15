@@ -59,6 +59,14 @@ it('stops quietly against a gateway without the route and forgets state on stop'
  stream.stop();expect(remoteItems('notes')).toEqual([]);
 });
 
+it('stops quietly against a BYOM canopy-host reporting 503 not-installed',async()=>{
+ const {t,routes}=transport([()=>new Response(JSON.stringify({error:'unavailable',reason:'not-installed'}),{status:503})]);
+ const stream=new HarnessStream(t,WS,{sleep:async()=>{}}).start();
+ await until(()=>routes.length===1);await new Promise(r=>setTimeout(r,20));
+ expect(routes).toHaveLength(1);
+ stream.stop();
+});
+
 it('sends user actions and queries through the gateway routes',async()=>{
  const {t}=transport([]);const stream=new HarnessStream(t,WS);
  await stream.action('answer',{id:'q1',answer:'yes'});await stream.query('research','list');

@@ -1,11 +1,26 @@
 import {CANOPY_CODE} from './paths.mjs';
+import {execFile} from 'node:child_process';
 import {readdir,readFile} from 'node:fs/promises';
 import path from 'node:path';
+import {promisify} from 'node:util';
 import {processAgentHint,parseProcessStat} from './session-processes.mjs';
+const exec=promisify(execFile);
 // Unknown processes prevent automatic shutdown. No command lines or user paths
 // leave the workspace; an idle CPU sample alone is never proof a job is done.
 export async function workspaceActivity(){
  let activeAgents=0,activeJobs=0,unknownActivity=false;
+ if(process.platform==='darwin'){
+  try{
+   const {stdout}=await exec('ps',['-axo','pid=,comm=,args='],{maxBuffer:4*1024*1024,timeout:5000});
+   for(const line of stdout.split('\n')){
+    const m=/^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);if(!m)continue;
+    const pid=Number(m[1]),comm=path.basename(m[2]),argv=m[3].trim().split(/\s+/).filter(Boolean);
+    if(pid===process.pid||!argv.length)continue;
+    if(processAgentHint(argv,argv[0],comm))activeAgents++;
+   }
+  }catch{unknownActivity=true;}
+  return {activeAgents,activeJobs,unknownActivity,sampledAt:Date.now()};
+ }
  const ids=(await readdir('/proc')).filter(id=>/^\d+$/.test(id));
  if(ids.length>4096)return {activeAgents:0,activeJobs:0,unknownActivity:true,sampledAt:Date.now()};
  for(const id of ids){

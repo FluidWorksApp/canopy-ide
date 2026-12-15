@@ -31,11 +31,17 @@ function activeMachine() {
  *  machine a window is on is always in the list: it is connected, so it is a
  *  place to launch even when no source names it. A failed account read keeps
  *  whatever could be read and is reported beside it. */
+const isCloudAuthError = (error: unknown) =>
+  /unauthorized|not signed in|sign in required|\b40[13]\b/i.test(String(error));
+
 async function discoverWorkspaces() {
   const { machines, failure } = await refreshMachines(activeMachine());
+  // Canopy is BYOM-first: not being signed into a cloud account must not
+  // poison placement or block launches onto local or bring-your-own machines.
+  const reportableFailure = failure && !isCloudAuthError(failure) ? failure : null;
   return {
     remoteWorkspaces: machines,
-    failure: failure ? failureMessage("connected workspaces", failure) : null,
+    failure: reportableFailure ? failureMessage("connected workspaces", reportableFailure) : null,
   };
 }
 
@@ -50,7 +56,7 @@ async function workspaces() {
 
 const agentStats = async () => (await ipc.ptyStats()).filter((s) => s.agent_hint);
 
-export function realSources(): ResourceSources {
+export function realSources(ownWorkspaceIds: ReadonlySet<string> = new Set()): ResourceSources {
   return {
     now: () => Date.now(),
     localActiveAgents: async () => isRemoteHost() ? "unknown" : (await agentStats()).length,
@@ -65,11 +71,13 @@ export function realSources(): ResourceSources {
     // is read through the account (workspaceProbe.ts).
     remoteActiveAgents: async (id) => {
       if (isRemoteHost() && activeWorkspace()?.connection.workspaceId === id) return (await agentStats()).length;
-      // Any other ready workspace is asked directly. Failure is "unknown", never
-      // "idle": an unreachable workspace must not look free to the balancer.
+      // Any other ready workspace is asked directly. For BYOM (`own`) machines,
+      // inventory always lists state="ready" without a cloud broker, so a failed
+      // direct probe means the machine is unreachable/offline rather than free.
       try {
         return { sessions: runningSessions(await probeSessions(id)) };
-      } catch {
+      } catch (error) {
+        if (ownWorkspaceIds.has(id)) throw error;
         return "unknown";
       }
     },
@@ -96,16 +104,16 @@ export interface TargetInventory {
 
 export function displayTargets(
   resources: ResourceSnapshot[],
-  remoteWorkspaces: { id: string; name: string }[],
+  remoteWorkspaces: { id: string; name: string; kind?: "own" | "cloud" }[],
 ): DisplayTarget[] {
   const online = (target: Target) =>
     resources.find((resource) => sameTarget(resource.target, target))?.online ?? false;
   const local: Target = { kind: "local" };
   return [
     { target: local, name: "This Mac", online: online(local) },
-    ...remoteWorkspaces.map(({ id, name }) => {
+    ...remoteWorkspaces.map(({ id, name, kind }) => {
       const target: Target = { kind: "remote", workspaceId: id };
-      return { target, name, online: online(target) };
+      return { target, name, online: online(target), ...(kind ? { kind } : {}) };
     }),
   ];
 }
@@ -119,6 +127,7 @@ export async function gatherTargetInventory(): Promise<TargetInventory> {
         target: { kind: "remote" as const, workspaceId: workspace.id },
         name: workspace.name,
         online: workspace.state === "ready",
+        ...(workspace.kind ? { kind: workspace.kind } : {}),
       })),
     ],
     discoveryFailures: failures,
@@ -142,7 +151,8 @@ export async function gatherUnified(): Promise<Gathered> {
   const inventory = await discoverInventory();
   const notes: string[] = [...inventory.failures];
   const list = inventory.remoteWorkspaces;
-  const sources = realSources();
+  const ownIds = new Set(list.filter((w) => w.kind === "own").map((w) => w.id));
+  const sources = realSources(ownIds);
   sources.remoteWorkspaces = async () => list;
   const [resources, ws, stats] = await Promise.all([
     collectResources(sources),

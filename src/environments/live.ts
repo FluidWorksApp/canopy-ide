@@ -14,11 +14,14 @@ import { stopListeningToMachine } from "../ipc";
 import { targetKey } from "../placement/types";
 import { nativeHost } from "../host/native";
 import { THIS_MAC_ENV } from "./allWorkspaceTabs";
+import { connectionKey, connectionStateOf, subscribeConnectionStates } from "../remoteExecution/connectionState";
 
 /** Every machine connected for work besides the window's own. */
 export const liveEnvironments = new EnvironmentRegistry();
 
 const open = new Map<string, Promise<TemporaryWorkspace>>();
+const connKeys = new Map<string, string>();
+const unsubs = new Map<string, () => void>();
 
 export interface ConnectedMachine {
   /** "remote:<workspaceId>" */
@@ -50,6 +53,21 @@ export async function connectMachine(
   }
   const ws = await pending;
   if (!ws.host) throw new Error("This connection cannot run terminals.");
+  const target = ws.connection?.();
+  if (target) {
+    const key = connectionKey(target.endpoint, target.workspaceId);
+    connKeys.set(env, key);
+    unsubs.get(env)?.();
+    unsubs.set(
+      env,
+      subscribeConnectionStates(() => {
+        const phase = connectionStateOf(key).phase;
+        if (phase === "connected") registry.setStatus(env, "connected");
+        else if (phase === "reconnecting") registry.setStatus(env, "reconnecting");
+        else if (phase === "authentication-error") registry.setStatus(env, "auth-error");
+      }),
+    );
+  }
   if (!registry.get(env)) {
     // Your own machine follows this app's version (remoteExecution/ownHostUpdate.ts).
     void (ws.host as { followApp?: () => Promise<void> }).followApp?.();
@@ -57,6 +75,8 @@ export async function connectMachine(
       { id: env, name: ws.workspaceName, host: ws.host, status: "connected", readOnly: ws.readOnly },
       { secondary: true },
     );
+  } else {
+    registry.setStatus(env, "connected");
   }
   return { env, name: ws.workspaceName, host: ws.host, readOnly: ws.readOnly, invoke: ws.invoke, ...(ws.root ? { root: ws.root } : {}), ...(ws.connection ? { target: ws.connection } : {}) };
 }
@@ -66,6 +86,9 @@ export async function disconnectMachine(workspaceId: string, registry: Environme
   const env = targetKey({ kind: "remote", workspaceId });
   const pending = open.get(env);
   open.delete(env);
+  connKeys.delete(env);
+  unsubs.get(env)?.();
+  unsubs.delete(env);
   registry.unregister(env);
   stopListeningToMachine(env);
   forgetEnvironment(env);
@@ -119,8 +142,15 @@ export function installByomWakeReconnect(
       ids.map(async (id) => {
         const env = targetKey({ kind: "remote", workspaceId: id });
         const entry = registry.get(env);
-        if (entry && entry.status === "connected") return;
+        const key = connKeys.get(env);
+        const phase = key ? connectionStateOf(key).phase : undefined;
+        if (entry && entry.status === "connected" && phase !== "reconnecting" && phase !== "authentication-error") return;
+        const stale = open.get(env);
         open.delete(env);
+        unsubs.get(env)?.();
+        unsubs.delete(env);
+        registry.unregister(env);
+        (await stale?.catch(() => undefined))?.dispose();
         await connectMachine(id, undefined, registry);
       }),
     ).finally(() => {
