@@ -531,6 +531,21 @@ describe("AgentDetailsCard", () => {
     }
   });
 
+  it("keeps agent status colors consistent across tab strip, Lineage, Agents panel, and SubagentTree", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const indexCss = readFileSync(join(process.cwd(), "src/index.css"), "utf8");
+    const subagentsCss = readFileSync(join(process.cwd(), "src/components/subagents.css"), "utf8");
+
+    expect(indexCss).toMatch(/\.tab-status-working\s*\{[^}]*--status-working/s);
+    expect(indexCss).toMatch(/\.tab-status-waiting\s*\{[^}]*--status-waiting/s);
+    expect(indexCss).toMatch(/\.ap2-dot-working\s*\{[^}]*--status-working/s);
+    expect(indexCss).toMatch(/\.ap2-dot-waiting\s*\{[^}]*--status-waiting/s);
+    expect(indexCss).toMatch(/\.agent-card-sub-running\s+\.agent-card-sub-dot\s*\{[^}]*--status-working/s);
+    expect(indexCss).toMatch(/\.agent-card-sub-waiting\s+\.agent-card-sub-dot\s*\{[^}]*--status-waiting/s);
+    expect(subagentsCss).toMatch(/\.sa-status\.is-running\s*\{[^}]*--status-working/s);
+  });
+
   it("lists the assets the agent made, shows a preview on hover, and opens one in a tab on click", async () => {
     const onOpenAsset = vi.fn();
     setup({ onOpenAsset });

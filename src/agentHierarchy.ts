@@ -4,6 +4,7 @@
 import { agentIdForCommand } from "./agentIdentity";
 import { tabName } from "./tabName";
 import type { SubTab, TermSubTab } from "./components/ProjectView/helpers";
+import type { LifeState } from "../shared/agentLife";
 
 export interface AgentNode {
   tabId: string;
@@ -141,7 +142,84 @@ export function hiddenLineageDescendants(
   return out;
 }
 
+/** Single source of truth for every live terminal represented by a visual
+ *  strip tab: the tab itself, any split `paneGroup` siblings (optionally
+ *  restricted by `agentOnly`), and every non-exited hidden Lineage descendant
+ *  owned by any of them. Used uniformly by tab dot state, WORKING/WAITING/IDLE
+ *  strip bucketing, unread rings, and memory warnings so surfaces never drift. */
+export function stripTabMembers(
+  tabs: readonly SubTab[],
+  stripTab: TermSubTab,
+  opts: { agentOnly?: (tab: TermSubTab) => boolean } = {},
+): TermSubTab[] {
+  const grouped = stripTab.paneGroup
+    ? tabs.filter(
+        (member): member is TermSubTab =>
+          member.type === "terminal" &&
+          member.paneGroup === stripTab.paneGroup &&
+          (!opts.agentOnly || opts.agentOnly(member)),
+      )
+    : [];
+  const base = grouped.length ? grouped : [stripTab];
+  const descendants = hiddenLineageDescendants(
+    tabs,
+    new Set(base.map((member) => member.id)),
+  );
+  if (descendants.length === 0) return base;
+  const seen = new Set(base.map((member) => member.id));
+  const out = [...base];
+  for (const child of descendants) {
+    if (seen.has(child.id)) continue;
+    seen.add(child.id);
+    out.push(child);
+  }
+  return out;
+}
+
+/** Single source of truth mapping any tab id (a normal tab, a split paneGroup
+ *  member, or a hidden Lineage child) to the visual strip tab that owns it.
+ *  Used by both active-tab highlight and tab flash animation. */
+export function visualTabIdFor(
+  tabs: readonly SubTab[],
+  stripTabs: readonly SubTab[],
+  tabId: string | null,
+): string | null {
+  if (!tabId) return null;
+  const found = tabs.find((tab) => tab.id === tabId);
+  if (!found || found.type !== "terminal") return tabId;
+  const resolved = isHiddenLineageTab(tabs, found)
+    ? (() => {
+        const rootId = hiddenChildRootTabId(tabs, found.id);
+        return rootId
+          ? (tabs.find((tab) => tab.id === rootId && tab.type === "terminal") as
+              | TermSubTab
+              | undefined) ?? found
+          : found;
+      })()
+    : found;
+  if (!resolved.paneGroup) return resolved.id;
+  return (
+    stripTabs.find(
+      (tab) => tab.type === "terminal" && tab.paneGroup === resolved.paneGroup,
+    )?.id ?? resolved.id
+  );
+}
+
 export type LineageThreadStatus = "running" | "waiting" | "idle" | "done" | "failed";
+
+/** Canonical mapping from an agent's LifeState + exit status to its Lineage
+ *  row status, shared across all Lineage surfaces. */
+export function lineageStatusForLife(
+  state: LifeState,
+  exited?: boolean,
+  exitCode?: number | null,
+): LineageThreadStatus {
+  const failed = exitCode != null && exitCode !== 0;
+  if (exited || state === "ended") return failed ? "failed" : "done";
+  if (state === "waiting") return "waiting";
+  if (state === "working" || state === "starting") return "running";
+  return "idle";
+}
 
 export interface LineageThread {
   readonly tabId: string;

@@ -5,10 +5,11 @@
 //
 // Shown in the agent's tab (full) and on the Agents page and side panel
 // (compact: a one-line count that opens into the same list).
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type * as ipc from "../ipc";
 import { fmtTokens } from "../format";
 import { subagentCounts, subagentSpan, fmtSpan, useSessionActivity, type ActivityKey } from "../sessionActivity";
+import { useLiveNow } from "../elapsedTime";
 import "./subagents.css";
 
 const STATUS_LABEL: Record<ipc.SubagentRun["status"], string> = {
@@ -18,19 +19,9 @@ const STATUS_LABEL: Record<ipc.SubagentRun["status"], string> = {
   stopped: "stopped",
 };
 
-function useNow(live: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!live) return;
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
-  }, [live]);
-  return now;
-}
-
 export function SubagentList({ subagents }: { subagents: readonly ipc.SubagentRun[] }) {
   const running = subagents.some((s) => s.status === "running");
-  const now = useNow(running);
+  const now = useLiveNow(running);
   const [open, setOpen] = useState<string | null>(null);
   return (
     <ol className="sa-list" aria-label="Subagents">

@@ -8,6 +8,13 @@
 :root {
   /* No dialog is taller than this share of the window. */
   --dialog-max-h: 70dvh;
+  /* Single source of truth for agent status colors across tab strip, Lineage,
+     Agents panel, and subagent views. */
+  --status-working: var(--ok, #3fb950);
+  --status-waiting: var(--warn, #f2a93b);
+  --status-idle: var(--text-dim);
+  --status-done: var(--ok, #3fb950);
+  --status-failed: var(--danger, #e5534b);
 }
 
 /* ---------- theme ----------
@@ -1264,12 +1271,12 @@ body,
 }
 
 .tab-status-working {
-  background: var(--ok);
+  background: var(--status-working);
   animation: tab-status-soft 1.5s ease-in-out infinite;
 }
 
 .tab-status-waiting {
-  background: var(--warn);
+  background: var(--status-waiting);
   animation: tab-status-sharp 0.85s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
@@ -7170,16 +7177,16 @@ body.dragging-tab * {
   background: var(--text-dim);
 }
 .agent-card-sub-running .agent-card-sub-dot {
-  background: var(--ok, #3fb950);
+  background: var(--status-working);
 }
 .agent-card-sub-waiting .agent-card-sub-dot {
-  background: var(--warn, #f2a93b);
+  background: var(--status-waiting);
 }
 .agent-card-sub-idle .agent-card-sub-dot {
-  background: var(--text-dim);
+  background: var(--status-idle);
 }
 .agent-card-sub-failed .agent-card-sub-dot {
-  background: var(--danger, #e5534b);
+  background: var(--status-failed);
 }
 
 /* ---------- Lineage sub-agent conversation viewer ---------- */
@@ -7249,7 +7256,7 @@ body.dragging-tab * {
   font-family: var(--font-mono, monospace), var(--glyph-fallback);
 }
 .subagent-conv-status.is-running {
-  color: var(--accent);
+  color: var(--status-working);
 }
 .subagent-conv-status.is-done {
   color: var(--ok, #3fb950);
@@ -7342,10 +7349,10 @@ body.dragging-tab * {
   padding: 4px 2px;
 }
 .subagent-conv-live .agent-card-sub-dot {
-  background: var(--ok, #3fb950);
+  background: var(--status-working);
 }
 .agent-card-sub-done .agent-card-sub-dot {
-  background: var(--ok, #3fb950);
+  background: var(--status-done);
 }
 .agent-card-sub-name {
   flex: 1 1 auto;
@@ -29567,13 +29574,13 @@ a.btn-sm {
   background: var(--text-faint, #6b7480);
 }
 .ap2-dot-working {
-  background: var(--ok, #3fb950);
+  background: var(--status-working);
 }
 .ap2-dot-waiting {
-  background: var(--warn, #d29922);
+  background: var(--status-waiting);
 }
 .ap2-dot-idle {
-  background: var(--text-dim);
+  background: var(--status-idle);
 }
 .ap2-dot-ended,
 .ap2-dot-none {
@@ -30031,14 +30038,13 @@ a.btn-sm {
   background: var(--ac-run);
   animation: agent-card-pulse 1.4s ease-in-out infinite;
 }
-/* Lineage status dots mirror the tab strip: calm green while working,
-   pulsing amber when waiting for input, quiet dim when idle. */
+/* Lineage status dots consume the same semantic tokens as the tab strip and Agents panel. */
 .agent-card-sub-running .agent-card-sub-dot {
-  background: var(--ac-ok);
+  background: var(--status-working);
   animation: agent-card-running-breathe 1.6s ease-in-out infinite;
 }
 .agent-card-sub-waiting .agent-card-sub-dot {
-  background: var(--ac-run);
+  background: var(--status-waiting);
   animation: agent-card-pulse 1.4s ease-in-out infinite;
 }
 .agent-card-dot-queued,
@@ -30047,10 +30053,10 @@ a.btn-sm {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-dim) 80%, transparent);
 }
 .agent-card-sub-done .agent-card-sub-dot {
-  background: var(--ac-ok);
+  background: var(--status-done);
 }
 .agent-card-sub-idle .agent-card-sub-dot {
-  background: var(--text-dim);
+  background: var(--status-idle);
 }
 @keyframes agent-card-running-breathe {
   0%, 100% { opacity: 0.45; }

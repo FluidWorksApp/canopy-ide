@@ -25,10 +25,10 @@
 .sa-kind { border: 1px solid var(--border); border-radius: var(--r-xs); padding: 0 4px; }
 .sa-spacer { flex: 1; }
 .sa-status { flex: none; font-weight: 600; }
-.sa-status.is-running { color: var(--cyan); }
-.sa-status.is-done { color: var(--ok); }
-.sa-status.is-failed { color: var(--danger); }
-.sa-status.is-stopped { color: var(--warn); }
+.sa-status.is-running { color: var(--status-working, var(--ok)); }
+.sa-status.is-done { color: var(--status-done, var(--ok)); }
+.sa-status.is-failed { color: var(--status-failed, var(--danger)); }
+.sa-status.is-stopped { color: var(--status-waiting, var(--warn)); }
 .sa-item.is-running .sa-status { animation: sa-pulse 1.4s ease-in-out infinite; }
 @keyframes sa-pulse { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .sa-item.is-running .sa-status { animation: none; } }

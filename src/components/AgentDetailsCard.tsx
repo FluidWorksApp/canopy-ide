@@ -35,6 +35,7 @@ import {
   useSessionActivity,
   type ActivityKey,
 } from "../sessionActivity";
+import { elapsedMs as computeElapsedMs, useLiveNow } from "../elapsedTime";
 import { fmtTokens } from "../format";
 import { liveEnvironments } from "../environments/live";
 import { openRemoteFile } from "../environments/remoteFiles";
@@ -142,26 +143,6 @@ export function prStatusLabel(pr: ipc.PrInfo): string {
   if (pr.mergeable === "CONFLICTING") return "Conflicts";
   if (pr.review_decision === "APPROVED") return "Approved";
   return "Ready";
-}
-
-/** Ticks once a second while something is running, so an age keeps counting. */
-function useNow(live: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!live) return;
-    setNow(Date.now());
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
-  }, [live]);
-  return now;
-}
-
-/** Elapsed runtime in ms for a Lineage thread; accepts either epoch seconds or
- *  epoch milliseconds so callers using either unit format accurately. */
-function threadElapsedMs(startedAt: number | undefined, now: number): number | null {
-  if (startedAt == null || !Number.isFinite(startedAt)) return null;
-  const startedMs = startedAt < 1e12 ? startedAt * 1000 : startedAt;
-  return Math.max(0, now - startedMs);
 }
 
 const MAX_PREVIOUS = 30;
@@ -535,7 +516,7 @@ function Lineage({
   const failed =
     previous.filter((s) => s.status === "failed").length +
     previousThreads.filter((t) => t.status === "failed").length;
-  const now = useNow(totalRunning > 0);
+  const now = useLiveNow(totalRunning > 0);
   const [openSubagentId, setOpenSubagentId] = useState<string | null>(null);
   const openSubagent = openSubagentId
     ? subagents.find((s) => s.id === openSubagentId) ?? null
@@ -544,7 +525,7 @@ function Lineage({
   const threadRow = (t: LineageThread) => {
     const elapsedMs =
       !t.isRoot && t.status === "running"
-        ? threadElapsedMs(t.startedAt, now)
+        ? computeElapsedMs(t.startedAt, now)
         : null;
     const label = t.subtitle ? `${t.title} · ${t.subtitle}` : t.title;
     const rowAgent = brandIdFor(t.agent ?? (t.isRoot ? agent : inferAgentId(t.subtitle) ?? agent));
