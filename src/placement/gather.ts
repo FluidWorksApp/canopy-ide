@@ -7,7 +7,6 @@ import { isRemoteHost } from "../host";
 import { loadWorkspace } from "../projects";
 import { activeWorkspace } from "../remoteExecution/workspace";
 import { probeSessions, runningSessions } from "../remoteExecution/workspaceProbe";
-import { isWorkspaceAuthenticationError } from "../remoteExecution/workspaceListCache";
 import { refreshMachines } from "../machines/inventory";
 import { localRemoteJobs } from "../meshJobs";
 import { collectResources, type ResourceSources } from "./resources";
@@ -32,11 +31,14 @@ function activeMachine() {
  *  machine a window is on is always in the list: it is connected, so it is a
  *  place to launch even when no source names it. A failed account read keeps
  *  whatever could be read and is reported beside it. */
+const isCloudAuthError = (error: unknown) =>
+  /unauthorized|not signed in|sign in required|\b40[13]\b/i.test(String(error));
+
 async function discoverWorkspaces() {
   const { machines, failure } = await refreshMachines(activeMachine());
   // Canopy is BYOM-first: not being signed into a cloud account must not
   // poison placement or block launches onto local or bring-your-own machines.
-  const reportableFailure = failure && !isWorkspaceAuthenticationError(failure) ? failure : null;
+  const reportableFailure = failure && !isCloudAuthError(failure) ? failure : null;
   return {
     remoteWorkspaces: machines,
     failure: reportableFailure ? failureMessage("connected workspaces", reportableFailure) : null,
