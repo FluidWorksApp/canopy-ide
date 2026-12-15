@@ -124,7 +124,7 @@ export function isHiddenLineageTab(
   );
 }
 
-export type LineageThreadStatus = "running" | "idle" | "done" | "failed";
+export type LineageThreadStatus = "running" | "waiting" | "idle" | "done" | "failed";
 
 export interface LineageThread {
   readonly tabId: string;
@@ -165,7 +165,7 @@ export function buildLineageThreads(
       isRoot: node.depth === 0,
       active: node.tabId === activeTabId,
       status: tab ? statusFor(tab) : node.exited ? "done" : "running",
-      startedAt: tab?.spawnedTask?.startedAt,
+      startedAt: tab?.spawnedTask?.startedAt ?? tab?.launchedAt,
     };
   });
 }

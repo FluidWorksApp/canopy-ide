@@ -13553,6 +13553,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       if (tab.exited) return failed ? "failed" : "done";
       const state = lifeForPty(tab.ptyId).state;
       if (state === "ended") return failed ? "failed" : "done";
+      if (state === "waiting") return "waiting";
       if (state === "working" || state === "starting") return "running";
       return "idle";
     });

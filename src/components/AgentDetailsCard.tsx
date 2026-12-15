@@ -149,10 +149,19 @@ function useNow(live: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!live) return;
+    setNow(Date.now());
     const t = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, [live]);
   return now;
+}
+
+/** Elapsed runtime in ms for a Lineage thread; accepts either epoch seconds or
+ *  epoch milliseconds so callers using either unit format accurately. */
+function threadElapsedMs(startedAt: number | undefined, now: number): number | null {
+  if (startedAt == null || !Number.isFinite(startedAt)) return null;
+  const startedMs = startedAt < 1e12 ? startedAt * 1000 : startedAt;
+  return Math.max(0, now - startedMs);
 }
 
 const MAX_PREVIOUS = 30;
@@ -506,13 +515,20 @@ function Lineage({
   const running = subagents.filter((s) => s.status === "running");
   const previous = subagents.filter((s) => s.status !== "running");
   const liveThreads = threads.filter(
-    (t) => t.isRoot || t.status === "running" || t.status === "idle",
+    (t) =>
+      t.isRoot ||
+      t.status === "running" ||
+      t.status === "waiting" ||
+      t.status === "idle",
   );
   const previousThreads = threads.filter(
     (t) => !t.isRoot && (t.status === "done" || t.status === "failed"),
   );
   const runningThreadCount = threads.filter(
     (t) => !t.isRoot && t.status === "running",
+  ).length;
+  const waitingThreadCount = threads.filter(
+    (t) => !t.isRoot && t.status === "waiting",
   ).length;
   const totalRunning = running.length + runningThreadCount;
   const totalPrevious = previous.length + previousThreads.length;
@@ -526,9 +542,9 @@ function Lineage({
     : null;
 
   const threadRow = (t: LineageThread) => {
-    const elapsed =
-      !t.isRoot && t.status === "running" && t.startedAt != null
-        ? Math.max(0, Math.floor(now / 1000) - t.startedAt)
+    const elapsedMs =
+      !t.isRoot && t.status === "running"
+        ? threadElapsedMs(t.startedAt, now)
         : null;
     const label = t.subtitle ? `${t.title} · ${t.subtitle}` : t.title;
     const rowAgent = brandIdFor(t.agent ?? (t.isRoot ? agent : inferAgentId(t.subtitle) ?? agent));
@@ -561,11 +577,13 @@ function Lineage({
               {t.subtitle}
             </span>
           ) : null}
-          {elapsed != null && (
+          {elapsedMs != null ? (
             <span className="agent-card-dim agent-card-sub-age">
-              {fmtSpan(elapsed)}
+              {fmtSpan(elapsedMs)}
             </span>
-          )}
+          ) : !t.isRoot && t.status === "waiting" ? (
+            <span className="agent-card-dim agent-card-sub-age">Waiting</span>
+          ) : null}
         </button>
       </li>
     );
@@ -607,6 +625,7 @@ function Lineage({
       <div className="agent-card-lineage-head">
         <span>
           Lineage{totalRunning > 0 ? ` · ${totalRunning} running` : ""}
+          {waitingThreadCount > 0 ? ` · ${waitingThreadCount} waiting` : ""}
         </span>
       </div>
       {(liveThreads.length > 0 || running.length > 0) && (

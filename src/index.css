@@ -7170,10 +7170,13 @@ body.dragging-tab * {
   background: var(--text-dim);
 }
 .agent-card-sub-running .agent-card-sub-dot {
-  background: var(--accent);
+  background: var(--ok, #3fb950);
+}
+.agent-card-sub-waiting .agent-card-sub-dot {
+  background: var(--warn, #f2a93b);
 }
 .agent-card-sub-idle .agent-card-sub-dot {
-  background: var(--ok, #3fb950);
+  background: var(--text-dim);
 }
 .agent-card-sub-failed .agent-card-sub-dot {
   background: var(--danger, #e5534b);
@@ -7339,7 +7342,7 @@ body.dragging-tab * {
   padding: 4px 2px;
 }
 .subagent-conv-live .agent-card-sub-dot {
-  background: var(--accent);
+  background: var(--ok, #3fb950);
 }
 .agent-card-sub-done .agent-card-sub-dot {
   background: var(--ok, #3fb950);
@@ -30024,8 +30027,17 @@ a.btn-sm {
 .agent-card-dot-failed {
   background: var(--ac-bad);
 }
-.agent-card-dot-running,
+.agent-card-dot-running {
+  background: var(--ac-run);
+  animation: agent-card-pulse 1.4s ease-in-out infinite;
+}
+/* Lineage status dots mirror the tab strip: calm green while working,
+   pulsing amber when waiting for input, quiet dim when idle. */
 .agent-card-sub-running .agent-card-sub-dot {
+  background: var(--ac-ok);
+  animation: agent-card-running-breathe 1.6s ease-in-out infinite;
+}
+.agent-card-sub-waiting .agent-card-sub-dot {
   background: var(--ac-run);
   animation: agent-card-pulse 1.4s ease-in-out infinite;
 }
@@ -30034,9 +30046,15 @@ a.btn-sm {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-dim) 80%, transparent);
 }
-.agent-card-sub-done .agent-card-sub-dot,
-.agent-card-sub-idle .agent-card-sub-dot {
+.agent-card-sub-done .agent-card-sub-dot {
   background: var(--ac-ok);
+}
+.agent-card-sub-idle .agent-card-sub-dot {
+  background: var(--text-dim);
+}
+@keyframes agent-card-running-breathe {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
 }
 @keyframes agent-card-pulse {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ac-run) 55%, transparent); }
@@ -30044,7 +30062,8 @@ a.btn-sm {
 }
 @media (prefers-reduced-motion: reduce) {
   .agent-card-dot-running,
-  .agent-card-sub-running .agent-card-sub-dot {
+  .agent-card-sub-running .agent-card-sub-dot,
+  .agent-card-sub-waiting .agent-card-sub-dot {
     animation: none;
   }
 }
