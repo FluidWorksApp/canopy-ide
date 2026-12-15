@@ -1326,11 +1326,7 @@ impl PtyManager {
         let session = self.get(id)?;
         let ring = session.scrollback.lock().unwrap();
         let rx = session.subscribers.subscribe();
-        let preamble = session
-            .evicted_modes
-            .lock()
-            .unwrap()
-            .preamble_if_nonempty();
+        let preamble = session.evicted_modes.lock().unwrap().preamble_if_nonempty();
         let preamble_bytes = preamble.as_deref().map(str::as_bytes).unwrap_or_default();
         let mut snapshot = Vec::with_capacity(preamble_bytes.len() + ring.len());
         snapshot.extend_from_slice(preamble_bytes);

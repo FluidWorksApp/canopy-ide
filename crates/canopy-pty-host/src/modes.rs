@@ -191,20 +191,14 @@ impl TerminalModeTracker {
                     }
                     State::Csi(prefix) => match b {
                         b'<' | b'=' | b'>' | b'?'
-                            if prefix.is_none()
-                                && self.params.is_empty()
-                                && self.cur.is_none() =>
+                            if prefix.is_none() && self.params.is_empty() && self.cur.is_none() =>
                         {
                             self.state = State::Csi(Some(b));
                         }
                         b'0'..=b'9' => {
                             let d = (b - b'0') as u32;
-                            self.cur = Some(
-                                self.cur
-                                    .unwrap_or(0)
-                                    .saturating_mul(10)
-                                    .saturating_add(d),
-                            );
+                            self.cur =
+                                Some(self.cur.unwrap_or(0).saturating_mul(10).saturating_add(d));
                         }
                         b';' => {
                             if self.params.len() < MAX_PARAMS {
@@ -370,7 +364,8 @@ mod tests {
             byte_by_byte.feed(&[*b]);
         }
 
-        let expected = "\x1b[>7u\x1b[?1049h\x1b[>7u\x1b[?1007l\x1b[?1003h\x1b[?1006h\x1b[?2004h\x1b[?1004h";
+        let expected =
+            "\x1b[>7u\x1b[?1049h\x1b[>7u\x1b[?1007l\x1b[?1003h\x1b[?1006h\x1b[?2004h\x1b[?1004h";
         assert_eq!(whole.preamble(), expected);
         assert_eq!(byte_by_byte.preamble(), expected);
     }
