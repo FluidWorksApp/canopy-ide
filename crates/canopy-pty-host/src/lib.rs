@@ -5,6 +5,7 @@
 //! On any other platform the crate is just the wire types, and the binary is a
 //! stub so sidecar packaging still has a file to ship.
 
+pub mod modes;
 pub mod protocol;
 
 #[cfg(any(unix, windows))]

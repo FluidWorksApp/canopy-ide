@@ -178,6 +178,7 @@ pub struct Attached {
     pub gap: bool,
     pub cols: u16,
     pub rows: u16,
+    pub mode_preamble: Option<String>,
 }
 
 impl HostClient {
@@ -484,6 +485,7 @@ impl HostClient {
             gap: reply.gap,
             cols: reply.cols,
             rows: reply.rows,
+            mode_preamble: reply.mode_preamble,
         })
     }
 
