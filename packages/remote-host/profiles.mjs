@@ -20,5 +20,22 @@ export class WorkspaceProfiles {
  // The same rule as the Mac (src-tauri/src/profiles.rs `verified`): a CLI is
  // signed in only when its stored login is usable. The recorded oauthAccount
  // is a label, and on its own reads as a login that was signed out.
- async accounts(id){const root=await this.root(id),claude=await this.read(root+'/.claude/.claude.json'),login=await this.read(root+'/.claude/.credentials.json'),codex=await this.read(root+'/.codex/auth.json');let email=null;try{email=JSON.parse(Buffer.from(codex.tokens?.id_token.split('.')[1],'base64url').toString()).email??null;}catch{}const account=claude.oauthAccount?.emailAddress??claude.oauthAccount?.displayName??null;const usable=v=>typeof v==='string'&&v.length>0;const row=(agent,live,label,recorded)=>({agent,state:live?'in':'out',account:label,reason:!live&&recorded?'signed-out':null});const codexLabel=usable(codex.OPENAI_API_KEY)?'API key':typeof email==='string'?email:null;return [row('claude',usable(login.claudeAiOauth?.accessToken)&&usable(login.claudeAiOauth?.refreshToken),account,!!account||login.claudeAiOauth!==undefined),row('codex',usable(codex.OPENAI_API_KEY)||usable(codex.tokens?.access_token),codexLabel,codex.tokens!==undefined),...['opencode','amp'].map(agent=>({agent,state:'unknown',account:null,reason:null}))];}
+ async accounts(id){
+  const root=await this.root(id);
+  const claudeNested=await this.read(root+'/.claude/.claude.json');
+  // On BYOM hosts (where CLAUDE_CONFIG_DIR is not overridden for default),
+  // Claude Code stores oauthAccount in ~/.claude.json rather than ~/.claude/.claude.json.
+  const claudeTop=id==='default'&&!claudeNested.oauthAccount?await this.read(root+'/.claude.json'):{};
+  const claude=claudeNested.oauthAccount?claudeNested:claudeTop;
+  const login=await this.read(root+'/.claude/.credentials.json');
+  const codex=await this.read(root+'/.codex/auth.json');
+  let email=null;try{email=JSON.parse(Buffer.from(codex.tokens?.id_token.split('.')[1],'base64url').toString()).email??null;}catch{}
+  const account=claude.oauthAccount?.emailAddress??claude.oauthAccount?.displayName??null;
+  const usable=v=>typeof v==='string'&&v.length>0;
+  const row=(agent,live,label,recorded)=>({agent,state:live?'in':'out',account:label,reason:!live&&recorded?'signed-out':null});
+  const codexLabel=usable(codex.OPENAI_API_KEY)?'API key':typeof email==='string'?email:null;
+  // On macOS default profile, Claude stores OAuth tokens in Keychain rather than .credentials.json.
+  const claudeLive=(usable(login.claudeAiOauth?.accessToken)&&usable(login.claudeAiOauth?.refreshToken))||(process.platform==='darwin'&&id==='default'&&usable(account));
+  return [row('claude',claudeLive,account,!!account||login.claudeAiOauth!==undefined),row('codex',usable(codex.OPENAI_API_KEY)||usable(codex.tokens?.access_token),codexLabel,codex.tokens!==undefined),...['opencode','amp'].map(agent=>({agent,state:'unknown',account:null,reason:null}))];
+ }
 }

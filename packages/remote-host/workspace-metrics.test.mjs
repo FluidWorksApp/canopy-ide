@@ -61,6 +61,14 @@ test('inside a container, a cgroup read that fails for another reason is not swa
  const read=async file=>{if(file.endsWith('memory.current'))throw Object.assign(Error('EACCES'),{code:'EACCES'});if(file==='/proc/meminfo')return MEMINFO;return '';};
  await assert.rejects(metricsReader(read,()=>0,()=>4)());
 });
-test('neither the cgroup nor /proc: still unavailable',async()=>{
- await assert.rejects(metricsReader(async file=>{throw enoent(file);},()=>0,()=>4)());
+test('neither the cgroup nor /proc: still unavailable on linux',async()=>{
+ await assert.rejects(metricsReader(async file=>{throw enoent(file);},()=>0,()=>4,'linux')());
+});
+test('macOS host reports whole-machine memory and CPU via os counters without /proc',async()=>{
+ const sample=metricsReader(async file=>{throw enoent(file);},()=>0,()=>8,'darwin');
+ const first=await sample();
+ assert.equal(first.scope,'machine');
+ assert.equal(first.cpus,8);
+ assert.ok(first.memoryLimitBytes>0);
+ assert.ok(first.workingSetBytes>=0);
 });

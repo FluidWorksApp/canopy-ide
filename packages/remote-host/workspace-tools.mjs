@@ -154,8 +154,15 @@ export function workspaceToolsCommands(ctx){
   kill_process:async({pid}={})=>{
    if(!Number.isInteger(pid)||pid<0||pid>4294967295)throw Error('invalid pid');
    if(pid<=1||pid===process.pid||pid===process.ppid)throw Error('Refusing to kill a workspace system process');
-   let status;try{status=await readFile(`/proc/${pid}/status`,'utf8');}catch{throw Error('No such process (os error 3)');}
-   const uid=Number(/^Uid:\s+(\d+)/m.exec(status)?.[1]);
+   let uid;
+   if(process.platform==='darwin'){
+    let out;try{out=(await ctx.execute('ps',['-o','uid=','-p',String(pid)],{timeout:3000})).stdout.trim();}catch{throw Error('No such process (os error 3)');}
+    if(!/^\d+$/.test(out))throw Error('No such process (os error 3)');
+    uid=Number(out);
+   }else{
+    let status;try{status=await readFile(`/proc/${pid}/status`,'utf8');}catch{throw Error('No such process (os error 3)');}
+    uid=Number(/^Uid:\s+(\d+)/m.exec(status)?.[1]);
+   }
    if(uid!==process.getuid())throw Error('Operation not permitted (os error 1)');
    try{process.kill(pid,'SIGKILL');}catch(error){throw Error(error.code==='ESRCH'?'No such process (os error 3)':'Operation not permitted (os error 1)');}
    return null;

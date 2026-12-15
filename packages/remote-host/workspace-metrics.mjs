@@ -50,11 +50,36 @@ function machineReader(read,cores){
   };
  };
 }
+/** Whole-machine metrics on macOS (no /sys/fs/cgroup or /proc): uses Node's
+ *  built-in os.totalmem/os.freemem/os.cpus counters. */
+function darwinMachineReader(cores){
+ let previous;
+ return async()=>{
+  const list=os.cpus();
+  let busy=0,total=0;
+  for(const c of list){
+   const t=c.times;
+   const sum=t.user+t.nice+t.sys+t.idle+t.irq;
+   busy+=sum-t.idle;
+   total+=sum;
+  }
+  const delta=previous&&total>previous.total&&busy>=previous.busy?(busy-previous.busy)/(total-previous.total):null;
+  previous={busy,total};
+  const totalBytes=os.totalmem(),availableBytes=os.freemem(),used=Math.max(0,totalBytes-availableBytes),cpus=cores()||list.length;
+  const cpusUsedNow=delta==null?null:delta*cpus;
+  return {
+   memoryBytes:used,memoryLimitBytes:totalBytes,cpuPercent:delta==null?null:Math.min(100,delta*100),cpus,scope:'machine',sampledAt:Date.now(),
+   workingSetBytes:used,availableBytes,reclaimableBytes:null,memoryBreakdown:null,
+   cpusUsed:cpusUsedNow,cpusAvailable:cpusUsedNow==null?null:Math.max(0,cpus-cpusUsedNow),
+  };
+ };
+}
 const missing=error=>error?.code==='ENOENT';
-export function metricsReader(read=readFile,now=()=>performance.now(),cores=()=>os.availableParallelism?.()??os.cpus().length){
+export function metricsReader(read=readFile,now=()=>performance.now(),cores=()=>os.availableParallelism?.()??os.cpus().length,platform=process.platform){
  let previous,machine;
  return async()=>{
   if(machine)return machine();
+  if(platform==='darwin'){machine=darwinMachineReader(cores);return machine();}
   let files;
   try{files=await Promise.all(['memory.current','memory.max','cpu.stat','cpu.max'].map(file=>read('/sys/fs/cgroup/'+file,'utf8')));}
   catch(error){
