@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import * as ipc from "./ipc";
 import { harnessSupport } from "./harness";
 import { liveEnvironments } from "./environments/live";
+import { formatElapsedMs } from "./elapsedTime";
 
 export const ACTIVITY_FAST_MS = 3_000;
 export const ACTIVITY_SLOW_MS = 15_000;
@@ -210,14 +211,8 @@ export function setSessionActivityReaderForTests(
 
 // ------------------------------------------------------------ display
 
-/** "42s", "3m 05s", "1h 12m". */
-export function fmtSpan(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
-}
+/** "42s", "3m 05s", "1h 12m". Single source of truth in elapsedTime.ts. */
+export const fmtSpan = formatElapsedMs;
 
 /** How long a subagent ran (or has been running). */
 export function subagentSpan(s: ipc.SubagentRun, now: number): number | null {

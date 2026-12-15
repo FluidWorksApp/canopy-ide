@@ -438,6 +438,8 @@ describe("AgentDetailsCard", () => {
     expect(parentBtn).toHaveAttribute("aria-current", "true");
     const childBtn = screen.getByRole("button", { name: /Prepare v0\.5\.28 release cut/ });
     expect(childBtn).not.toHaveAttribute("aria-current");
+    // Elapsed timer must format epoch-second startedAt accurately (not stuck at 0s).
+    expect(childBtn.textContent).toMatch(/4[4-6]s/);
     expect(screen.queryByText("Finished lint helper")).toBeNull();
 
     fireEvent.click(childBtn);
@@ -449,6 +451,99 @@ describe("AgentDetailsCard", () => {
     fireEvent.click(screen.getByRole("button", { name: /Previous agents/ }));
     fireEvent.click(screen.getByRole("button", { name: /Finished lint helper/ }));
     expect(onSelectLineageThread).toHaveBeenCalledWith("tab-done");
+  });
+
+  it("ticks Lineage elapsed timer for both second and millisecond timestamps and distinguishes waiting threads", () => {
+    vi.useFakeTimers();
+    const baseMs = 1_797_351_000_000;
+    vi.setSystemTime(baseMs);
+    try {
+      render(
+        <AgentDetailsCard
+          agent="codex"
+          repo="/r"
+          cwd="/r"
+          digest={{ session_id: "s-parent" }}
+          life={idle}
+          onOpenWorkspace={() => {}}
+          onSendToAgent={() => {}}
+          lineageThreads={[
+            {
+              tabId: "tab-parent",
+              ptyId: 10,
+              title: "Complete Ping on iPhone",
+              depth: 0,
+              isRoot: true,
+              active: true,
+              status: "idle",
+            },
+            {
+              tabId: "tab-agy",
+              ptyId: 20,
+              title: "EveryApp iPhone audit",
+              subtitle: "Antigravity",
+              depth: 1,
+              isRoot: false,
+              active: false,
+              status: "running",
+              startedAt: Math.floor(baseMs / 1000) - 125,
+            },
+            {
+              tabId: "tab-ms",
+              ptyId: 21,
+              title: "MS timestamp worker",
+              subtitle: "Claude Code",
+              depth: 1,
+              isRoot: false,
+              active: false,
+              status: "running",
+              startedAt: baseMs - 65_000,
+            },
+            {
+              tabId: "tab-wait",
+              ptyId: 22,
+              title: "Approval needed",
+              subtitle: "Codex",
+              depth: 1,
+              isRoot: false,
+              active: false,
+              status: "waiting",
+              startedAt: Math.floor(baseMs / 1000) - 30,
+            },
+          ]}
+        />,
+      );
+      expect(screen.getByText(/Lineage · 3 running · 1 waiting/)).toBeInTheDocument();
+      const agyBtn = screen.getByRole("button", { name: /EveryApp iPhone audit/ });
+      expect(agyBtn.textContent).toContain("2m 05s");
+      expect(screen.getByRole("button", { name: /MS timestamp worker/ }).textContent).toContain("1m 05s");
+      const waitBtn = screen.getByRole("button", { name: /Approval needed/ });
+      expect(waitBtn.textContent).toContain("Waiting");
+      expect(waitBtn.closest("li")).toHaveClass("agent-card-sub-waiting");
+
+      act(() => {
+        vi.advanceTimersByTime(3_000);
+      });
+      expect(agyBtn.textContent).toContain("2m 08s");
+      expect(screen.getByRole("button", { name: /MS timestamp worker/ }).textContent).toContain("1m 08s");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps agent status colors consistent across tab strip, Lineage, Agents panel, and SubagentTree", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const indexCss = readFileSync(join(process.cwd(), "src/index.css"), "utf8");
+    const subagentsCss = readFileSync(join(process.cwd(), "src/components/subagents.css"), "utf8");
+
+    expect(indexCss).toMatch(/\.tab-status-working\s*\{[^}]*--status-working/s);
+    expect(indexCss).toMatch(/\.tab-status-waiting\s*\{[^}]*--status-waiting/s);
+    expect(indexCss).toMatch(/\.ap2-dot-working\s*\{[^}]*--status-working/s);
+    expect(indexCss).toMatch(/\.ap2-dot-waiting\s*\{[^}]*--status-waiting/s);
+    expect(indexCss).toMatch(/\.agent-card-sub-running\s+\.agent-card-sub-dot\s*\{[^}]*--status-working/s);
+    expect(indexCss).toMatch(/\.agent-card-sub-waiting\s+\.agent-card-sub-dot\s*\{[^}]*--status-waiting/s);
+    expect(subagentsCss).toMatch(/\.sa-status\.is-running\s*\{[^}]*--status-working/s);
   });
 
   it("lists the assets the agent made, shows a preview on hover, and opens one in a tab on click", async () => {
