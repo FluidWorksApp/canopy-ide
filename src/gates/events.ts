@@ -73,9 +73,14 @@ export function noticeTitle(stamp: GateStamp): string {
   }
 }
 
-/** What the action was, shortened for a card. */
+/** The full command or target path for inspection before approving/denying. */
+export function fullActionText(stamp: GateStamp): string {
+  return stamp.action.replace(/^(write|read|fetch):/, "");
+}
+
+/** What the action was, shortened for compact OS/attention summaries. */
 export function actionText(stamp: GateStamp): string {
-  const a = stamp.action.replace(/^(write|read|fetch):/, "");
+  const a = fullActionText(stamp);
   return a.length > 160 ? `${a.slice(0, 157)}…` : a;
 }
 

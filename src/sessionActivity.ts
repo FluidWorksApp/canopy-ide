@@ -145,6 +145,58 @@ export function useSessionActivity(
   return value;
 }
 
+let readConversation: (k: ActivityKey, agentId: string) => Promise<ipc.SubagentConversation | null> = (k, agentId) =>
+  k.env
+    ? readConversationOnMachine(k, agentId)
+    : ipc.subagentConversation({
+        sessionId: k.sessionId,
+        agent: k.agent,
+        agentId,
+        roots: k.cwd ? [k.cwd] : [],
+        profile: k.profile,
+      });
+
+function readConversationOnMachine(k: ActivityKey, agentId: string): Promise<ipc.SubagentConversation | null> {
+  const host = liveEnvironments.get(k.env ?? "")?.host;
+  if (!host) return Promise.resolve(null);
+  return host.invoke<ipc.SubagentConversation | null>("subagent_conversation", {
+    sessionId: k.sessionId,
+    agent: k.agent,
+    agentId,
+    roots: k.cwd ? [k.cwd] : [],
+    profile: k.profile ?? null,
+  });
+}
+
+/** Read a single subagent's live conversation transcript (local or remote host). */
+export function readSubagentConversation(
+  key: ActivityKey,
+  agentId: string,
+): Promise<ipc.SubagentConversation | null> {
+  if (!key.sessionId || !agentId || !activitySupported(key.agent)) {
+    return Promise.resolve(null);
+  }
+  return readConversation(key, agentId).catch(() => null);
+}
+
+/** Tests only. */
+export function setSubagentConversationReaderForTests(
+  r: ((k: ActivityKey, agentId: string) => Promise<ipc.SubagentConversation | null>) | null,
+): void {
+  readConversation =
+    r ??
+    ((k, agentId) =>
+      k.env
+        ? readConversationOnMachine(k, agentId)
+        : ipc.subagentConversation({
+            sessionId: k.sessionId,
+            agent: k.agent,
+            agentId,
+            roots: k.cwd ? [k.cwd] : [],
+            profile: k.profile,
+          }));
+}
+
 /** Tests only. */
 export function setSessionActivityReaderForTests(
   r: ((k: ActivityKey) => Promise<ipc.SessionActivity | null>) | null,

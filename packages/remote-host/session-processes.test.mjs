@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {bindSessionProcesses,processAgentHint,parseProcessStat} from './session-processes.mjs';
+import {bindSessionProcesses,processAgentHint,parseProcessStat,parseDarwinPs,parseDarwinLsofPorts} from './session-processes.mjs';
 test('identifies foreground agent binaries and runtime wrappers without matching agent names in arguments',()=>{
  assert.equal(processAgentHint(['claude','--resume'],'/usr/bin/claude','claude').bin,'claude');
  assert.equal(processAgentHint(['node','/usr/local/lib/node_modules/@openai/codex/bin/codex.js'],'/usr/bin/node','node').bin,'codex');
@@ -47,4 +47,15 @@ test('reads an actual Linux HTTP listening socket and stops reporting it after c
  try{assert.ok((await processListeningPorts([process.pid],await table())).includes(port));}
  finally{await new Promise(resolve=>server.close(resolve));}
  assert.ok(!(await processListeningPorts([process.pid],await table())).includes(port));
+});
+
+test('parses macOS ps and lsof output for Darwin canopy-host monitoring',()=>{
+ const procs=parseDarwinPs('  100     1   100  20480   1.5 ??     node /usr/local/bin/node /opt/canopy/runner.mjs\n  101   100   101  65536  12.4 ttys001 claude claude --resume\n');
+ assert.equal(procs.length,2);
+ assert.equal(procs[1].pid,101);
+ assert.equal(procs[1].parent,100);
+ assert.equal(procs[1].rss,65536);
+ assert.equal(procs[1].name,'claude');
+ const ports=parseDarwinLsofPorts('p101\nn127.0.0.1:5173\nn[::1]:3000\n');
+ assert.deepEqual([...ports.get(101)],[5173,3000]);
 });

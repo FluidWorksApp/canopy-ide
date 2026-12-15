@@ -27,6 +27,7 @@ interface Props {
   error?: string | null;
   onGrant: (bytes: number, rememberForCli: boolean) => void;
   onMaximumChange: (bytes: number | null) => void;
+  onResume?: () => void;
   onStop: () => void;
   onDismiss: () => void;
 }
@@ -41,6 +42,7 @@ export function TerminalGovernorCard({
   error,
   onGrant,
   onMaximumChange,
+  onResume,
   onStop,
   onDismiss,
 }: Props) {
@@ -95,9 +97,11 @@ export function TerminalGovernorCard({
         <Button icon title="Decide later" onClick={onDismiss}>×</Button>
       </header>
       <p>
-        {multiplexed
-          ? `Its combined allowance is ${fmtBytes(quota.allowance_bytes)} across ${members.length} agents. Grants remain per agent; this decision applies to ${terminalName}. ${enforcement}`
-          : `Its one-agent allowance is ${fmtBytes(status.allowance_bytes)}. ${enforcement}`}
+        {status.paused_runaway
+          ? `${terminalName} exceeded 200% of its ${fmtBytes(status.allowance_bytes)} allowance, so its runaway child processes were paused to protect the machine. Resume, grant more memory, or stop the terminal.`
+          : multiplexed
+            ? `Its combined allowance is ${fmtBytes(quota.allowance_bytes)} across ${members.length} agents. Grants remain per agent; this decision applies to ${terminalName}. ${enforcement}`
+            : `Its one-agent allowance is ${fmtBytes(status.allowance_bytes)}. ${enforcement}`}
       </p>
       {!multiplexed && status.max_allowance_bytes != null && (
         <p className="terminal-governor-allowance-summary">
@@ -174,6 +178,11 @@ export function TerminalGovernorCard({
       </div>
       <div className="terminal-governor-actions">
         <Button onClick={onDismiss} disabled={busy}>Decide later</Button>
+        {status.paused_runaway && onResume && (
+          <Button variant="accent" onClick={onResume} disabled={busy}>
+            Resume process
+          </Button>
+        )}
         {increments.map((bytes, index) => (
           <Button
             key={bytes}

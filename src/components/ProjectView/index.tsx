@@ -1,9 +1,12 @@
 import { activeWorkspace } from "../../remoteExecution/workspace";
 import { takeSetupFollowUp, withSetupFollowUp } from "../../remoteExecution/setupFollowUp";
-import { publishAgentLives, type AgentLifeEntry } from "../../agentLifeRegistry";
+import {
+  publishAgentLives,
+  publishTerminalLabels,
+  type AgentLifeEntry,
+} from "../../agentLifeRegistry";
 import { TELEPORT_CLI_ID } from "../../../shared/agentCliIdentity";
-import { effectivePreference } from "../../placement/balancer";
-import { getAgentPreference, getGlobalPreference, getProjectPreference } from "../../placement/preferences";
+import { initialLaunchPreference, setLastSelectedPreference } from "../../placement/preferences";
 import { remoteComponentFor } from "../../environments/remoteLaunch";
 import { prepareRemoteWorkspace } from "../../environments/remoteWorkspace";
 import { connectedMachines, liveEnvironments } from "../../environments/live";
@@ -1915,10 +1918,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
         }
         const show = (machineTargets?: DisplayTarget[], accounts?: { profiles: { id: string; label: string }[]; initial: string }) => {
           const initialMachine = agentKind
-            ? effectivePreference({
-                preference: getGlobalPreference(),
-                projectPref: getProjectPreference(project.id),
-                agentPref: getAgentPreference(agentKind),
+            ? initialLaunchPreference({
+                projectId: project.id,
+                agentKind,
+                targets: machineTargets,
               })
             : undefined;
           // Choosing an agent is the question "which one", not "in which folder":
@@ -11052,6 +11055,20 @@ const ProjectViewBody = memo(function ProjectViewBody({
     publishAgentLives(project.id, lives);
   }, [watchdogViews, statsByPty, project.id]);
   useEffect(() => () => publishAgentLives(project.id, new Map()), [project.id]);
+  // Publish every mounted terminal's human-visible tab title so window-wide
+  // surfaces (memory decision popups, attention notices) show the title the
+  // user sees on the tab strip instead of an internal codename.
+  useEffect(() => {
+    const labels = new Map<number, string>();
+    for (const tab of tabs) {
+      if (tab.type !== "terminal" || tab.ptyId == null) continue;
+      const agent = isAgentTab(tab);
+      const label = tabName(tab, { agent });
+      if (label) labels.set(tab.ptyId, label);
+    }
+    publishTerminalLabels(project.id, labels);
+  }, [tabs, isAgentTab, project.id]);
+  useEffect(() => () => publishTerminalLabels(project.id, new Map()), [project.id]);
   const watchdogTargets = useMemo(() => {
     const targets = new Map<number, AgentWatchdogTarget>();
     const lives = new Map(watchdogViews.map((view) => [view.ptyId, view.life]));
@@ -15573,6 +15590,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
               return {
                 status,
                 session: {
+                  title: tab ? tabName(tab, { agent: isAgentTab(tab) }) : undefined,
                   name: sessionAddress(tab, session?.name),
                   agent:
                     identifyAgent(session?.agent_hint) != null ||
@@ -17045,6 +17063,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             const { resolve } = componentPick;
             setComponentPick(null);
             recordRecentComponent(project.id, component.id);
+            if (machine) setLastSelectedPreference(machine);
             resolve({ component, machine, profileId });
           }}
           onCancel={() => {

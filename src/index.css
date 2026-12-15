@@ -7139,6 +7139,29 @@ body.dragging-tab * {
 .agent-card-sub-active:hover {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
+.agent-card-sub-icon {
+  position: relative;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+}
+.agent-card-sub-running .agent-card-sub-icon {
+  color: var(--text);
+}
+.agent-card-sub-icon .agent-card-sub-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  border: 1.5px solid var(--bg-raised, var(--bg));
+}
 .agent-card-sub-dot {
   flex: 0 0 8px;
   width: 8px;
@@ -7154,6 +7177,169 @@ body.dragging-tab * {
 }
 .agent-card-sub-failed .agent-card-sub-dot {
   background: var(--danger, #e5534b);
+}
+
+/* ---------- Lineage sub-agent conversation viewer ---------- */
+.subagent-conv-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+}
+.subagent-conv-dialog {
+  width: min(760px, 100%);
+  max-height: min(82vh, 780px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 12px;
+  background: var(--bg-raised, var(--bg));
+  color: var(--text);
+  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+.subagent-conv-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.subagent-conv-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.subagent-conv-title-row .agent-card-sub-icon {
+  margin-top: 2px;
+  width: 20px;
+  height: 20px;
+  flex-basis: 20px;
+}
+.subagent-conv-titles {
+  min-width: 0;
+}
+.subagent-conv-titles h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+  word-break: break-word;
+}
+.subagent-conv-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  font-family: var(--font-mono, monospace), var(--glyph-fallback);
+}
+.subagent-conv-status.is-running {
+  color: var(--accent);
+}
+.subagent-conv-status.is-done {
+  color: var(--ok, #3fb950);
+}
+.subagent-conv-status.is-failed {
+  color: var(--danger, #e5534b);
+}
+.subagent-conv-body {
+  flex: 1;
+  min-height: 180px;
+  overflow-y: auto;
+  padding: 14px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.subagent-conv-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.subagent-conv-msg.is-user {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--border));
+}
+.subagent-conv-msg.is-tool_error {
+  background: color-mix(in srgb, var(--danger, #e5534b) 9%, var(--bg));
+  border-color: color-mix(in srgb, var(--danger, #e5534b) 34%, var(--border));
+}
+.subagent-conv-role {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-dim);
+}
+.subagent-conv-msg.is-tool_error .subagent-conv-role {
+  color: var(--danger, #e5534b);
+}
+.subagent-conv-text {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.subagent-conv-tools {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.subagent-conv-tools li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  font-family: var(--font-mono, monospace), var(--glyph-fallback);
+  font-size: 11.5px;
+  min-width: 0;
+}
+.subagent-conv-tool-name {
+  flex: none;
+  font-weight: 600;
+  color: var(--accent);
+}
+.subagent-conv-tool-summary {
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.subagent-conv-note,
+.subagent-conv-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+  padding: 4px 2px;
+}
+.subagent-conv-live .agent-card-sub-dot {
+  background: var(--accent);
 }
 .agent-card-sub-done .agent-card-sub-dot {
   background: var(--ok, #3fb950);

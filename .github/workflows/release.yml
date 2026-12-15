@@ -1089,3 +1089,37 @@ jobs:
             exit 0
           fi
           node scripts/workspace-host-release.mjs activate "$REVISION" "${TAG#v}"
+
+  publish-canopy-host:
+    name: Publish canopy-host to npm
+    needs: finalize
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Pack and publish canopy-host if not already published
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::notice::NPM_TOKEN secret is not configured; skipping canopy-host npm publish."
+            exit 0
+          fi
+          version="$(node -p 'require("./packages/remote-host/canopy-host.package.json").version')"
+          if npm view "canopy-host@${version}" version >/dev/null 2>&1; then
+            echo "canopy-host@${version} is already published on npm; skipping."
+            exit 0
+          fi
+          stage="$(mktemp -d)"
+          node packages/remote-host/pack-canopy-host.mjs "$stage" "$version"
+          npm publish "$stage" --access public
+          rm -rf "$stage"

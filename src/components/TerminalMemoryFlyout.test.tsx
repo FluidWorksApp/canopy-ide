@@ -54,4 +54,36 @@ describe("TerminalMemoryFlyout", () => {
     expect(onRestart).toHaveBeenCalledOnce();
     expect(onHibernate).toHaveBeenCalledOnce();
   });
+
+  it("shows the human tab title ahead of an internal codename", () => {
+    render(
+      <TerminalMemoryFlyout
+        members={[
+          {
+            status,
+            session: {
+              title: "Relay onboarding",
+              name: "Broomstick 11",
+              agent: true,
+            },
+          },
+        ]}
+        quota={{
+          members: [status],
+          state: "awaiting_grant",
+          current_bytes: status.current_bytes,
+          allowance_bytes: status.allowance_bytes,
+          peak_bytes: status.peak_bytes,
+        }}
+        onPurge={vi.fn()}
+        onRestart={vi.fn()}
+        onHibernate={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("complementary", { name: "Memory actions for Relay onboarding" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Broomstick 11/)).toBeNull();
+  });
 });

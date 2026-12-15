@@ -823,7 +823,10 @@ export class CollabManager {
   close(doc: string) {
     const s = this.sessions.get(doc);
     if (!s) return;
+    const isGuest = this.guests.has(doc);
+    const model = isGuest ? s.model : null;
     s.dispose();
+    if (model && !model.isDisposed()) model.dispose();
     this.sessions.delete(doc);
     this.guests.delete(doc);
     this.onChange?.();

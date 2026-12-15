@@ -20,7 +20,7 @@ import {AgentIntegrations,HOOKED_CLIS} from './agent-integrations.mjs';
 import {readAgentEvents} from './agent-events.mjs';
 import {sessionDigestReader} from './session-digests.mjs';
 import {sessionTranscriptTail} from './session-transcript.mjs';
-import {sessionActivity} from './session-activity.mjs';
+import {sessionActivity,subagentConversation} from './session-activity.mjs';
 import {sessionCompactCommand} from './session-compact.mjs';
 import {storeDigestReader,withStoreDigests} from './session-store-digests.mjs';
 import {prepareSession} from './session-transfer.mjs';
@@ -328,7 +328,7 @@ export async function nativeInvoke(command,args={}){
   if(command==='fs_duplicate'){const destination=args.destination??args.path+'.copy';await cp(await scoped(args.path),await scoped(destination,true),{recursive:true,dereference:false,errorOnExist:true,force:false});return destination;}
   if(command==='fs_stat'||command==='fs_stat_many'){const inspect=async p=>{const x=await stat(await readableFile(p,args.workspaceOnly===true));return {path:p,is_dir:x.isDirectory(),size:x.size,modified_ms:x.mtimeMs};};return command==='fs_stat'?inspect(target):Promise.all((args.paths??[]).slice(0,512).map(inspect));}
   // The terminal's link finder: which readings of a printed path exist. Missing ones are left out, not errors.
-  if(command==='fs_link_probe'){const paths=Array.isArray(args.paths)?args.paths.slice(0,256):[];const found=await Promise.all(paths.map(async p=>{if(typeof p!=='string'||!p.startsWith('/'))return null;try{const x=await stat(await readableFile(p,args.workspaceOnly===true));return {path:p,is_dir:x.isDirectory()};}catch{return null;}}));return found.filter(Boolean);}
+  if(command==='fs_link_probe'){const paths=Array.isArray(args.paths)?args.paths.slice(0,256):[];const found=await Promise.all(paths.map(async p=>{if(typeof p!=='string')return null;const isTilde=p.startsWith('~/');if(!p.startsWith('/')&&!isTilde)return null;const expanded=isTilde?HOME+p.slice(1):p;try{const x=await stat(await readableFile(expanded,args.workspaceOnly===true));return isTilde?{path:p,is_dir:x.isDirectory(),resolved:expanded}:{path:p,is_dir:x.isDirectory()};}catch{return null;}}));return found.filter(Boolean);}
   if(command==='fs_list_files'||command==='fs_search'){
     if(!Array.isArray(args.roots)||args.roots.length>64)throw Error('Choose project component folders');
     const roots=[...new Set(await Promise.all(args.roots.map(root=>scoped(root))))];
@@ -406,6 +406,7 @@ export async function nativeInvoke(command,args={}){
   if(command==='session_digests')return withStoreDigests(await sessionDigests(),await storeDigests(args.roots).catch(()=>[]));
   if(command==='session_transcript_tail')return sessionTranscriptTail(HOME,args,{scoped});
   if(command==='session_activity')return sessionActivity(HOME,args);
+  if(command==='subagent_conversation')return subagentConversation(HOME,args);
   if(command==='session_compact')return sessionCompact(args);
   if(command==='mcp_servers')return mcpRegistry.servers(args.projectDirs??[]);
   if(command==='mcp_update_sources')return mcpRegistry.update(args.projectDirs??[],args.changes);

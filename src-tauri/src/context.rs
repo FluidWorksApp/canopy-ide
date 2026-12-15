@@ -1840,9 +1840,138 @@ fn same_mesh_project(app: &tauri::AppHandle, a: &str, b: &str) -> bool {
     }
 }
 
-/// Resolve a human-facing name back to the PTY credential it labels. Project
-/// scope comes from the authenticated caller whenever possible, so a name can
-/// never become a cross-project authority shortcut.
+#[derive(Debug, Clone)]
+struct TerminalNameCandidate {
+    id: u32,
+    name: String,
+    title: Option<String>,
+    description: Option<String>,
+    dir: Option<String>,
+}
+
+impl TerminalNameCandidate {
+    /// Human-visible label shown on the user's tab strip: tab title first,
+    /// falling back to the internal generated codename only when untitled.
+    fn display_label(&self) -> &str {
+        self.title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&self.name)
+    }
+}
+
+fn normalize_lookup(raw: &str) -> String {
+    raw.chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Resolve a user- or agent-supplied terminal reference (human tab title,
+/// descriptive keywords from the title/focus/folder, or internal codename)
+/// to a unique live PTY id.
+fn resolve_terminal_name(
+    candidates: &[TerminalNameCandidate],
+    requested: &str,
+) -> Result<u32, String> {
+    let requested = requested.trim();
+    if requested.is_empty() {
+        return Err("message_agent needs a non-empty name".into());
+    }
+    let query_norm = normalize_lookup(requested);
+    let query_tokens: Vec<&str> = query_norm.split_whitespace().collect();
+
+    // Tier 1: exact case-insensitive match on human tab title or codename.
+    let mut matches: Vec<&TerminalNameCandidate> = candidates
+        .iter()
+        .filter(|c| {
+            c.title
+                .as_deref()
+                .is_some_and(|t| t.trim().eq_ignore_ascii_case(requested))
+                || c.name.eq_ignore_ascii_case(requested)
+        })
+        .collect();
+
+    // Tier 2: normalized exact or substring match on the human tab title.
+    if matches.is_empty() && !query_norm.is_empty() {
+        matches = candidates
+            .iter()
+            .filter(|c| {
+                c.title
+                    .as_deref()
+                    .map(normalize_lookup)
+                    .is_some_and(|t| !t.is_empty() && t.contains(&query_norm))
+            })
+            .collect();
+    }
+
+    // Tier 3: every requested keyword appears across title, focus description,
+    // directory basename, or codename.
+    if matches.is_empty() && !query_tokens.is_empty() {
+        matches = candidates
+            .iter()
+            .filter(|c| {
+                let haystack = normalize_lookup(&format!(
+                    "{} {} {} {}",
+                    c.title.as_deref().unwrap_or(""),
+                    c.description.as_deref().unwrap_or(""),
+                    c.dir.as_deref().unwrap_or(""),
+                    c.name,
+                ));
+                query_tokens.iter().all(|tok| haystack.contains(tok))
+            })
+            .collect();
+    }
+
+    matches.sort_by_key(|c| c.id);
+    matches.dedup_by_key(|c| c.id);
+
+    match matches.as_slice() {
+        [only] => Ok(only.id),
+        [] => {
+            let mut available = candidates.to_vec();
+            available.sort_by_key(|c| c.id);
+            let labels: Vec<String> = available
+                .iter()
+                .map(|c| format!("\"{}\" (ptyId {})", c.display_label(), c.id))
+                .collect();
+            if labels.is_empty() {
+                Err(format!(
+                    "No running Canopy agent matching \"{requested}\" in this project (see canopy_agents)"
+                ))
+            } else {
+                Err(format!(
+                    "No running Canopy agent matching \"{requested}\" in this project. Running agents: {} (see canopy_agents)",
+                    labels.join(", ")
+                ))
+            }
+        }
+        many => {
+            let labels: Vec<String> = many
+                .iter()
+                .map(|c| format!("\"{}\" (ptyId {})", c.display_label(), c.id))
+                .collect();
+            Err(format!(
+                "More than one running agent matches \"{requested}\": {}; use ptyId from canopy_agents",
+                labels.join(", ")
+            ))
+        }
+    }
+}
+
+/// Resolve a human-facing title, descriptive phrase, or codename back to the
+/// PTY credential it labels. Project scope comes from the authenticated caller
+/// whenever possible, so a name can never become a cross-project authority
+/// shortcut.
 fn terminal_for_name(
     app: &tauri::AppHandle,
     caller_cwd: &str,
@@ -1861,28 +1990,60 @@ fn terminal_for_name(
         .values()
         .cloned()
         .collect();
-    let mut matches = sessions
+    let meta_by_pty = {
+        let bridge = app.state::<ContextBridge>();
+        let snaps = bridge.snapshots.lock().unwrap();
+        let mut map = std::collections::HashMap::<
+            u32,
+            (Option<String>, Option<String>, Option<String>),
+        >::new();
+        for project in snaps.values() {
+            let Some(agents) = project.get("agents").and_then(|a| a.as_array()) else {
+                continue;
+            };
+            for a in agents {
+                let Some(pty_id) = a.get("ptyId").and_then(|v| v.as_u64()) else {
+                    continue;
+                };
+                map.insert(
+                    pty_id as u32,
+                    (
+                        a.get("title").and_then(|v| v.as_str()).map(str::to_string),
+                        a.get("description")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string),
+                        a.get("dir").and_then(|v| v.as_str()).map(str::to_string),
+                    ),
+                );
+            }
+        }
+        map
+    };
+    let candidates: Vec<TerminalNameCandidate> = sessions
         .into_iter()
         // A window onto a terminal on another machine is not an agent here.
         .filter(|session| !manager.is_proxy(session.id))
-        .filter(|session| session.name.lock().unwrap().eq_ignore_ascii_case(requested))
         .filter(|session| {
             caller_project.as_ref().is_none_or(|project_id| {
                 project_for_cwd(app, &session.cwd).is_some_and(|target| &target.0 == project_id)
             })
         })
-        .map(|session| session.id)
-        .collect::<Vec<_>>();
-    matches.sort_unstable();
-    match matches.as_slice() {
-        [id] => Ok(*id),
-        [] => Err(format!(
-            "No running Canopy agent named \"{requested}\" in this project (see canopy_agents)"
-        )),
-        _ => Err(format!(
-            "More than one running agent is named \"{requested}\"; use ptyId from canopy_agents"
-        )),
-    }
+        .map(|session| {
+            let (title, description, dir) = meta_by_pty
+                .get(&session.id)
+                .cloned()
+                .unwrap_or((None, None, None));
+            let name = session.name.lock().unwrap().clone();
+            TerminalNameCandidate {
+                id: session.id,
+                name,
+                title,
+                description,
+                dir,
+            }
+        })
+        .collect();
+    resolve_terminal_name(&candidates, requested)
 }
 
 /// A project a directory can resolve to: its id, its display name, and the
@@ -3038,13 +3199,11 @@ fn human_bytes(n: u64) -> String {
 fn sender_tag(app: &tauri::AppHandle, who: &Caller, request: Option<&str>) -> String {
     match who.agent() {
         Some(a) => {
-            let name = app
-                .state::<crate::pty::PtyManager>()
-                .get(a.pty_id)
-                .map(|session| session.name.lock().unwrap().clone());
-            match name {
-                Some(name) => format!(
-                    "[canopy: message from {name}, the agent in {} (terminal {})]",
+            let (name, _agent, title) = agent_meta(app, a.pty_id);
+            let label = title.filter(|t| !t.trim().is_empty()).or(name);
+            match label {
+                Some(label) => format!(
+                    "[canopy: message from {label}, the agent in {} (terminal {})]",
                     a.cwd, a.pty_id
                 ),
                 None => format!(
@@ -3085,10 +3244,8 @@ fn mint_companion_request(
     if !matches!(who, Caller::Root) || !agent_has_mesh_reader(target_agent) {
         return None;
     }
-    let name = app
-        .state::<crate::pty::PtyManager>()
-        .get(target_id)
-        .map(|session| session.name.lock().unwrap().clone());
+    let (fallback_name, _agent, title) = agent_meta(app, target_id);
+    let name = title.filter(|t| !t.trim().is_empty()).or(fallback_name);
     let bridge = app.state::<ContextBridge>();
     let (request, evicted) = bridge.companion_requests.mint(
         target_id,
@@ -4489,10 +4646,29 @@ async fn action(
             }
         }
         "mesh_send" => {
-            let Some(id) = act.pty_id else {
+            if act.pty_id.is_some() && act.name.is_some() {
                 return (
                     StatusCode::BAD_REQUEST,
-                    "mesh_send needs ptyId — a terminal id from canopy_agents".into(),
+                    "mesh_send accepts either ptyId or name, not both".into(),
+                );
+            }
+            let id = if let Some(id) = act.pty_id {
+                id
+            } else if let Some(name) = act.name.as_deref() {
+                let caller_cwd = who
+                    .agent()
+                    .map(|agent| agent.cwd.as_str())
+                    .or(act.cwd.as_deref())
+                    .unwrap_or_default();
+                match terminal_for_name(&app, caller_cwd, name) {
+                    Ok(id) => id,
+                    Err(error) => return (StatusCode::NOT_FOUND, error),
+                }
+            } else {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    "mesh_send needs ptyId or name (a terminal title, description, or id from canopy_agents)"
+                        .into(),
                 );
             };
             let Some(text) = act.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
@@ -7945,5 +8121,72 @@ mod tests {
         assert_eq!(item_kind("/w/shot.PNG"), "image");
         assert_eq!(item_kind("/w/build.log"), "file");
         assert_eq!(item_kind("/w/noext"), "file");
+    }
+
+    #[test]
+    fn resolve_terminal_name_matches_human_title_description_and_codename() {
+        let candidates = vec![
+            TerminalNameCandidate {
+                id: 11,
+                name: "Broomstick 11".into(),
+                title: Some("Relay onboarding".into()),
+                description: Some("Shortening the paywall screen on Android".into()),
+                dir: Some("relay".into()),
+            },
+            TerminalNameCandidate {
+                id: 14,
+                name: "Drift 3".into(),
+                title: Some("Billing API migration".into()),
+                description: Some("Fixing invoice tax rounding".into()),
+                dir: Some("billing".into()),
+            },
+        ];
+
+        // Exact human title
+        assert_eq!(
+            resolve_terminal_name(&candidates, "Relay onboarding"),
+            Ok(11)
+        );
+        // Partial title
+        assert_eq!(resolve_terminal_name(&candidates, "onboarding"), Ok(11));
+        // Descriptive keywords spanning title + description
+        assert_eq!(
+            resolve_terminal_name(&candidates, "android paywall"),
+            Ok(11)
+        );
+        assert_eq!(
+            resolve_terminal_name(&candidates, "invoice rounding"),
+            Ok(14)
+        );
+        // Legacy codename still works
+        assert_eq!(resolve_terminal_name(&candidates, "Broomstick 11"), Ok(11));
+
+        // Ambiguous query lists human titles, not internal codenames
+        let ambiguous = vec![
+            TerminalNameCandidate {
+                id: 11,
+                name: "Broomstick 11".into(),
+                title: Some("Relay onboarding".into()),
+                description: None,
+                dir: None,
+            },
+            TerminalNameCandidate {
+                id: 12,
+                name: "Lantern 4".into(),
+                title: Some("Android onboarding".into()),
+                description: None,
+                dir: None,
+            },
+        ];
+        let err = resolve_terminal_name(&ambiguous, "onboarding").unwrap_err();
+        assert!(err.contains("Relay onboarding"), "got: {err}");
+        assert!(err.contains("Android onboarding"), "got: {err}");
+        assert!(!err.contains("Broomstick 11"), "got: {err}");
+
+        // Unknown query also lists running agents by human title
+        let missing = resolve_terminal_name(&candidates, "nonexistent").unwrap_err();
+        assert!(missing.contains("Relay onboarding"), "got: {missing}");
+        assert!(missing.contains("Billing API migration"), "got: {missing}");
+        assert!(!missing.contains("Broomstick 11"), "got: {missing}");
     }
 }

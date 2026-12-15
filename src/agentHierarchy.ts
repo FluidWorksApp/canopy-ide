@@ -131,6 +131,8 @@ export interface LineageThread {
   readonly ptyId: number | null;
   readonly title: string;
   readonly subtitle?: string;
+  /** Agent CLI id running this thread (e.g. "claude", "agy", "codex"). */
+  readonly agent?: string;
   readonly depth: number;
   readonly isRoot: boolean;
   readonly active: boolean;
@@ -158,6 +160,7 @@ export function buildLineageThreads(
       ptyId: node.ptyId,
       title: tab?.spawnedTask?.title || node.title,
       subtitle: tab?.spawnedTask?.subtitle,
+      agent: tab ? (agentIdForCommand(tab.command) ?? undefined) : undefined,
       depth: node.depth,
       isRoot: node.depth === 0,
       active: node.tabId === activeTabId,

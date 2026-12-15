@@ -61,6 +61,43 @@ export function utf8BytesThroughLimit(
   return { bytes, exceeded: false };
 }
 
+/** Trim oldest newline-delimited lines from serialized VT until the trailing
+ *  slice fits within `limit` UTF-8 bytes. Returns `null` when there are no
+ *  newline boundaries or even the final line exceeds `limit`. */
+export function trimOldestLinesToByteLimit(
+  value: string,
+  limit: number,
+): { vt: string; bytes: number } | null {
+  if (!value.includes("\n") || limit <= 0) return null;
+  let bytes = 0;
+  let keepFrom = value.length;
+  for (let i = value.length - 1; i >= 0; i -= 1) {
+    const code = value.charCodeAt(i);
+    let step = 1;
+    if (code >= 0xdc00 && code <= 0xdfff && i > 0) {
+      const prev = value.charCodeAt(i - 1);
+      if (prev >= 0xd800 && prev <= 0xdbff) {
+        step = 4;
+        i -= 1;
+      } else {
+        step = 3;
+      }
+    } else if (code >= 0x800) {
+      step = 3;
+    } else if (code >= 0x80) {
+      step = 2;
+    }
+    if (bytes + step > limit) break;
+    bytes += step;
+    if (code === 0x0a) keepFrom = i + 1;
+  }
+  if (keepFrom >= value.length) return null;
+  const vt = value.slice(keepFrom);
+  const measured = utf8BytesThroughLimit(vt, limit);
+  if (measured.exceeded || !vt.length) return null;
+  return { vt, bytes: measured.bytes };
+}
+
 const noopMetrics: TerminalCompactionMetricsSink = {
   attempted: () => {},
   reserve: () => true,
@@ -223,10 +260,19 @@ export class TerminalCompactionController {
       this.metrics.failed();
       return;
     }
-    const measured = utf8BytesThroughLimit(vt, this.maxBytes);
+    let measured = utf8BytesThroughLimit(vt, this.maxBytes);
     if (measured.exceeded) {
-      this.metrics.rejectedTooLarge(measured.bytes);
-      return;
+      // Instead of abandoning compaction on the heaviest terminal tabs, trim
+      // oldest lines down to fit within maxBytes so the newest scrollback and
+      // screen stay intact. If even the final unbroken line exceeds maxBytes,
+      // reject as too large.
+      const trimmed = trimOldestLinesToByteLimit(vt, this.maxBytes);
+      if (trimmed == null) {
+        this.metrics.rejectedTooLarge(measured.bytes);
+        return;
+      }
+      vt = trimmed.vt;
+      measured = { bytes: trimmed.bytes, exceeded: false };
     }
     if (!this.metrics.reserve(measured.bytes)) {
       this.metrics.rejectedGlobalBudget();

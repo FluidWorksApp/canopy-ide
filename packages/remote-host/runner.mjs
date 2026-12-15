@@ -11,6 +11,7 @@ import { PULSE_ARGS, streamDesktopAudio } from './desktop-audio.mjs';
 import { promisify } from 'node:util';
 import { readFile, writeFile, readdir, realpath, stat, cp, mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { randomUUID, timingSafeEqual, createHash } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { body, json, sendBounded } from './http.mjs';
@@ -28,6 +29,74 @@ import {CLIPBOARD_BIN, installClipboardShims} from './clipboard-shims.mjs';
 const exec = promisify(execFile);
 const ROOT = WORKSPACE_ROOT;
 const OUTPUT_CAP = 512 * 1024;
+
+/** Chunk-queue ring buffer for PTY output: appends in O(1) instead of copying
+ *  the entire 512 KiB buffer with Buffer.concat on every output chunk. */
+export class OutputRing {
+  constructor(cap = OUTPUT_CAP) {
+    this.cap = cap;
+    this.chunks = [];
+    this.total = 0;
+  }
+  push(chunk) {
+    if (!chunk.length) return;
+    if (chunk.length >= this.cap) {
+      this.chunks = [Buffer.from(chunk.subarray(-this.cap))];
+      this.total = this.chunks[0].length;
+      return;
+    }
+    this.chunks.push(chunk);
+    this.total += chunk.length;
+    while (this.total > this.cap && this.chunks.length > 0) {
+      const overflow = this.total - this.cap;
+      const head = this.chunks[0];
+      if (head.length <= overflow) {
+        this.chunks.shift();
+        this.total -= head.length;
+      } else {
+        this.chunks[0] = head.subarray(overflow);
+        this.total -= overflow;
+        break;
+      }
+    }
+  }
+  toBuffer() {
+    if (this.chunks.length === 0) return Buffer.alloc(0);
+    if (this.chunks.length === 1) return this.chunks[0];
+    const joined = Buffer.concat(this.chunks, this.total);
+    this.chunks = [joined];
+    return joined;
+  }
+  tail(limit) {
+    const buf = this.toBuffer();
+    return buf.subarray(Math.max(0, buf.length - limit));
+  }
+}
+
+/** Safe default heap & build parallelism limits injected on remote PTY spawn
+ *  unless already configured in the environment. */
+export function defaultSpawnMemoryEnv(allowanceBytes, env = process.env, cpuCount = os.cpus().length) {
+  const MIB = 1024 * 1024;
+  const GIB = 1024 * MIB;
+  const allowanceMib = Math.floor(allowanceBytes / MIB);
+  const out = {};
+  const existingNode = typeof env?.NODE_OPTIONS === 'string' ? env.NODE_OPTIONS : '';
+  if (!existingNode.includes('--max-old-space-size')) {
+    const nodeMb = Math.max(2048, Math.min(8192, Math.floor(allowanceMib / 2)));
+    out.NODE_OPTIONS = existingNode.trim()
+      ? `${existingNode.trim()} --max-old-space-size=${nodeMb}`
+      : `--max-old-space-size=${nodeMb}`;
+  }
+  if (!env?.GOMEMLIMIT) {
+    const goMb = Math.max(2048, Math.min(12288, Math.floor((allowanceMib * 65) / 100)));
+    out.GOMEMLIMIT = `${goMb}MiB`;
+  }
+  const allowanceGib = Math.max(2, Math.floor(allowanceBytes / GIB));
+  const jobs = String(Math.min(Math.max(1, cpuCount), Math.max(2, Math.min(8, allowanceGib))));
+  if (!env?.CARGO_BUILD_JOBS) out.CARGO_BUILD_JOBS = jobs;
+  if (!env?.RAYON_NUM_THREADS) out.RAYON_NUM_THREADS = jobs;
+  return out;
+}
 
 /** The self-updating CLIs' "no background update" switches, which the image
  *  sets (Dockerfile ENV) so agents.lock.json's pinned builds stay the ones
@@ -158,18 +227,18 @@ export function createRunner({ secret, spawnPty, accounts = [], workspaceId = 'w
       // Clipboard shims first, so a CLI's `xclip` copy reaches the desktop as
       // OSC 52 on the terminal recorded here (clipboard-shims.mjs).
       let pty;
+      const defaultMemEnv = defaultSpawnMemoryEnv(Math.max(512 * 1024 * 1024, Math.floor(os.totalmem() * 0.3)), environment);
       try {
       pty = spawnPty('/bin/bash', ['-lc', 'export PATH="'+(sharedBin?sharedBin+':':'')+CLIPBOARD_BIN+':'+AGENT_HOME+'/.local/bin:$PATH" NPM_CONFIG_PREFIX='+AGENT_HOME+'/.local; canopy_tty=$(tty 2>/dev/null) && export CANOPY_TTY="$canopy_tty"; unset canopy_tty; '+args.command], { name: 'xterm-256color', cols, rows, cwd: ROOT,
-        env: { CANOPY:'1', CANOPY_PTY:String(id), CANOPY_INSTANCE:'remote-'+workspaceId, PATH: process.env.PATH, HOME: accountHome, USER: AGENT_USER, NPM_CONFIG_PREFIX:AGENT_HOME+'/.local', TERM: 'xterm-256color',
+        env: { ...defaultMemEnv, CANOPY:'1', CANOPY_PTY:String(id), CANOPY_INSTANCE:'remote-'+workspaceId, PATH: process.env.PATH, HOME: accountHome, USER: AGENT_USER, NPM_CONFIG_PREFIX:AGENT_HOME+'/.local', TERM: 'xterm-256color',
           CANOPY_BROWSER_QUEUE:AGENT_HOME+'/.canopy/browser-requests',BROWSER:CANOPY_CODE+'/open-url.mjs',GH_CANOPY_BROWSER_QUEUE:AGENT_HOME+'/.canopy/browser-requests', LANG: process.platform === 'darwin' ? (process.env.LANG || 'en_US.UTF-8') : 'C.UTF-8', ...(process.platform === 'darwin' ? { BASH_SILENCE_DEPRECATION_WARNING: '1' } : {}), DISPLAY: ':99', CODEX_HOME: `${accountHome}/.codex`,
           CLAUDE_CONFIG_DIR: `${accountHome}/.claude`, CANOPY_WORKSPACE_ID: workspaceId, CANOPY_SESSION_REQUEST_ID:args.requestId,...pinnedCliEnv(environment),...scratchEnv,...gitEnvironment,...relayEnv,...harnessEnv,...ide?.env } });
       } catch (error) { claudeIde.close(id); throw error; }
-      const session = { id, pty, kind: args.kind ?? 'terminal', title: args.command.slice(0, 80), cols, rows, accountId: args.accountId ?? null, output: Buffer.alloc(0), exitCode: null };
+      const session = { id, pty, kind: args.kind ?? 'terminal', title: args.command.slice(0, 80), cols, rows, accountId: args.accountId ?? null, output: new OutputRing(OUTPUT_CAP), exitCode: null };
       sessions.set(id, session);
       pty.onData(text => {
         const chunk = Buffer.from(text);
-        session.output = chunk.length >= OUTPUT_CAP ? Buffer.from(chunk.subarray(-OUTPUT_CAP))
-          : Buffer.concat([session.output.subarray(Math.max(0, session.output.length + chunk.length - OUTPUT_CAP)), chunk]);
+        session.output.push(chunk);
         broadcast(session, { t: 'data', b64: chunk.toString('base64') });
       });
       pty.onExit(event => { claudeIde.close(id); session.exitCode = event.exitCode; broadcast(session, { t: 'exit', exitCode: event.exitCode }); void persist().catch(() => {}); });
@@ -226,7 +295,7 @@ export function createRunner({ secret, spawnPty, accounts = [], workspaceId = 'w
       // The tail of a terminal's output, for pty_output (agents and the IDE read
       // what a run printed). Raw bytes, like the desktop's scrollback tail.
       const output = request.method === 'POST' && route.match(/^\/sessions\/(\d+)\/output$/);
-      if (output) { const session = sessions.get(Number(output[1])); const { max } = await body(request); const limit = Math.max(0, Math.min(Number.isInteger(max) ? max : 64 * 1024, OUTPUT_CAP)); return json(response, 200, { text: session ? session.output.subarray(Math.max(0, session.output.length - limit)).toString('utf8') : null }); }
+      if (output) { const session = sessions.get(Number(output[1])); const { max } = await body(request); const limit = Math.max(0, Math.min(Number.isInteger(max) ? max : 64 * 1024, OUTPUT_CAP)); return json(response, 200, { text: session ? session.output.tail(limit).toString('utf8') : null }); }
       if (request.method === 'GET' && route === '/sessions') return json(response, 200, [...sessions.values()].map(summarize));
       if (request.method === 'POST' && route === '/sessions') return json(response, 200, await spawnSession(await body(request, 16 * 1024)));
       if (request.method === 'POST' && route === '/desktop') return json(response, 200, await startDesktop());
@@ -269,7 +338,14 @@ export function createRunner({ secret, spawnPty, accounts = [], workspaceId = 'w
         const session = sessions.get(Number(match[1]));
         if (!session || session.exitCode != null) throw new Error('Session not running');
         const args = await body(request, 64 * 1024);
-        if (match[2] === 'stop') session.pty.kill();
+        if (match[2] === 'stop') {
+          const pid = session.pty.pid;
+          if (Number.isInteger(pid) && pid > 0) {
+            try { process.kill(-pid, 'SIGCONT'); } catch {}
+            try { process.kill(-pid, 'SIGTERM'); } catch {}
+          }
+          session.pty.kill();
+        }
         // Service delivery names the child it addressed; a replaced or exited
         // terminal must not receive a message meant for its predecessor.
         if (args.expectPid != null && (!Number.isSafeInteger(args.expectPid) || args.expectPid !== session.pty.pid)) return json(response, 409, { error: 'Terminal generation changed', pid: session.pty.pid ?? null });
@@ -295,7 +371,7 @@ export function createRunner({ secret, spawnPty, accounts = [], workspaceId = 'w
       if (!session) return socket.destroy();
       wss.handleUpgrade(request, socket, head, ws => {
         ws.sessionId = session.id; sockets.add(ws);
-        sendBounded(ws, { t: 'snapshot', b64: session.output.toString('base64'), ...summarize(session) });
+        sendBounded(ws, { t: 'snapshot', b64: session.output.toBuffer().toString('base64'), ...summarize(session) });
         for (const event of claudeIde.replay(session.id)) sendBounded(ws, { t: 'ide', event });
         ws.on('close', () => sockets.delete(ws));
       });

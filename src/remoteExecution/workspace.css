@@ -207,6 +207,10 @@
 .workspace-stop-confirm .workspace-inline-actions {justify-content:flex-end;margin-top:16px;}
 .workspace-connection-remove {display:flex;align-items:center;gap:12px;border-top:1px solid var(--border);padding-top:16px;margin-top:16px;}
 .workspace-connection-remove small {color:var(--text-dim);}
+.add-workspace-inline-copy {border:0;padding:0;background:transparent;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer;}
+.add-workspace-peers {display:flex;flex-direction:column;gap:6px;margin-top:6px;}
+.add-workspace-peer {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);}
+.add-workspace-peer small {color:var(--text-dim);margin-left:6px;}
 
 /* Workspace utility: identity once, access one click away, tools on demand. */
 .workspace-panel {width:min(840px,calc(100vw - 48px));}
@@ -301,6 +305,10 @@
 .workspace-menu-action:hover {color:var(--text);}
 .workspace-menu-sep {height:1px;margin:4px 6px;background:var(--border);}
 .workspace-menu-error {margin:4px 10px;font-size:var(--fs-xs);color:var(--danger);overflow-wrap:anywhere;}
+.workspace-menu-retry {display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid color-mix(in srgb,var(--danger) 35%,transparent);border-radius:var(--r-sm);background:color-mix(in srgb,var(--danger) 8%,transparent);}
+.workspace-menu-retry-btn {flex-shrink:0;padding:2px 8px;border:1px solid color-mix(in srgb,var(--danger) 45%,transparent);border-radius:var(--r-sm);background:transparent;color:var(--danger);font:inherit;font-weight:500;cursor:pointer;}
+.workspace-menu-retry-btn:hover:not(:disabled) {background:color-mix(in srgb,var(--danger) 14%,transparent);}
+.workspace-menu-retry-btn:disabled {opacity:.6;cursor:default;}
 .workspace-menu-note {margin:4px 10px;font-size:var(--fs-xs);color:var(--text-muted);overflow-wrap:anywhere;}
 
 /* All workspaces: one named-machine dashboard in a bounded dialog. */

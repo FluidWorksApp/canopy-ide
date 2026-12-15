@@ -10,7 +10,7 @@ import {openTeamPanel} from "../components/shareTerminal";
 import {ManagedWorkspaces, type ManagedWorkspace} from './ManagedWorkspaces';
 import {Dialog} from '../components/Dialog';
 import {Button,TextInput} from '../components/ui';
-import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { canSwitchExecutionMode, setExecutionMode } from '../executionMode';
@@ -145,7 +145,30 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
     void poll();return()=>{stopped=true;clearTimeout(timer);};},[active]);
 
   const [saved, setSaved] = useState<SavedWorkspaceTab[]>([]);
-  useEffect(() => { void invoke<typeof saved>('execution_remote_list').then(setSaved).catch(() => {}); }, []);
+  const [savedError, setSavedError] = useState('');
+  const [savedLoading, setSavedLoading] = useState(false);
+  const savedRequest = useRef(0);
+  const loadSaved = useCallback(async (showBusy = false) => {
+    const req = ++savedRequest.current;
+    if (showBusy) setSavedLoading(true);
+    try {
+      const items = await invoke<SavedWorkspaceTab[] | null | undefined>('execution_remote_list');
+      if (req !== savedRequest.current) return;
+      setSaved(Array.isArray(items) ? items : []);
+      setSavedError('');
+    } catch (e) {
+      if (req !== savedRequest.current) return;
+      setSavedError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (showBusy && req === savedRequest.current) setSavedLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void loadSaved();
+    const reload = () => { void loadSaved(); };
+    window.addEventListener('canopy:machines-changed', reload);
+    return () => window.removeEventListener('canopy:machines-changed', reload);
+  }, [loadSaved]);
   async function chooseSaved(id:string) {
     if (!canSwitchExecutionMode()) { setError('Save or close unsaved files before changing workspace.'); return; }
     setBusy(true);setError('');
@@ -155,7 +178,16 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
   const [open, setOpen] = useState(onboarding);
   const [panelMounted,setPanelMounted]=useState(onboarding);
   const [progress,setProgress]=useState<WorkspaceProgressState|null>(null);
-  useEffect(()=>{if(open)setPanelMounted(true);},[open]);
+  const savedErrorRef = useRef('');
+  savedErrorRef.current = savedError;
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open) {
+      setPanelMounted(true);
+      if (!wasOpen.current && savedErrorRef.current) void loadSaved();
+    }
+    wasOpen.current = open;
+  }, [open, loadSaved]);
   // The header button that opened the menu; the menu positions itself under it.
   const menuAnchor=useRef<HTMLElement|null>(null);
   const [menuOpen,setMenuOpen]=useState(false),[menuBusy,setMenuBusy]=useState<string|null>(null),[menuError,setMenuError]=useState('');
@@ -214,13 +246,14 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
     try { await setExecutionMode('local'); } catch (e) { setError(String(e)); setBusy(false); }
   }
   // "Your own machine" in Add a workspace: open the machine's workspace and switch to it. Errors show in that dialog.
-  const openMachine:OpenMachine=async(workspace,host,copy)=>{
+  const openMachine:OpenMachine=async(workspace,host,copy,copyGit)=>{
     if (!canSwitchExecutionMode()) throw new Error('Save or close unsaved files before changing workspace.');
     const client = new RemoteExecutionClient(host.endpoint, host.token);
     await client.workspace(workspace.id, '/open', {resume:true});
     await invoke('execution_remote_set', {connection: {endpoint: client.endpoint, token: host.token, workspaceId: workspace.id, workspaceName: workspace.name}});
     window.dispatchEvent(new Event('canopy:machines-changed'));
     if (copy) await invoke('execution_remote_import_accounts');
+    if (copyGit) await invoke('execution_remote_import_git');
     await setExecutionMode('remote');
   };
   const workspaceTabs=buildWorkspaceTabs(saved,managed,active?{id:`${active.connection.endpoint}/${active.connection.workspaceId}`,endpoint:active.connection.endpoint,workspaceId:active.connection.workspaceId,workspaceName:active.connection.workspaceName}:null,previousTabs.current);
@@ -269,7 +302,7 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
     catch(error){setMenuError(String(error));}finally{setMenuBusy(null);}
   }
   return <>
-    {menuOpen&&!onboarding&&<WorkspaceMenu linkWorkspaceId={active&&isAccountWorkspace(active.connection)?active.connection.workspaceId:undefined} anchor={menuAnchor.current} rows={menuRows} busyId={menuBusy} error={menuError} onClose={()=>setMenuOpen(false)} onPick={row=>{setAllWorkspaces(false);void pick(row);}} allActive={allMode} onAllWorkspaces={()=>{setAllWorkspaces(true);setMenuOpen(false);menuAnchor.current?.focus();}} onNew={()=>{setMenuOpen(false);setError('');setOpen(true);setAdding(true);}} onManage={()=>{setMenuOpen(false);setSelectedId(activeId);setOpen(true);}}/>}
+    {menuOpen&&!onboarding&&<WorkspaceMenu linkWorkspaceId={active&&isAccountWorkspace(active.connection)?active.connection.workspaceId:undefined} anchor={menuAnchor.current} rows={menuRows} busyId={menuBusy} error={menuError} savedError={savedError} savedLoading={savedLoading} onRetrySaved={()=>void loadSaved(true)} onClose={()=>setMenuOpen(false)} onPick={row=>{setAllWorkspaces(false);void pick(row);}} allActive={allMode} onAllWorkspaces={()=>{setAllWorkspaces(true);setMenuOpen(false);menuAnchor.current?.focus();}} onNew={()=>{setMenuOpen(false);setError('');setOpen(true);setAdding(true);}} onManage={()=>{setMenuOpen(false);setSelectedId(activeId);setOpen(true);}}/>}
     {hibernateOperation&&createPortal(<WorkspaceHibernateProgress operation={hibernateOperation} minimized={hibernateMinimized} onMinimize={()=>setHibernateMinimized(true)} onExpand={()=>setHibernateMinimized(false)} onRetry={()=>void hibernateVm(hibernateOperation.progress.phase==='stopping-compute')} onDismiss={()=>{if(!stoppingVm)setHibernateOperation(null);}}/>,document.body)}
     {accountRemoval&&createPortal(<Dialog title={`Remove ${accountRemoval.name} connection?`} body="Remove this saved connection from your Canopy account. The VM keeps running until you stop it separately. Its disks, files, setup and usage history stay untouched." onDismiss={()=>{if(!busy)setAccountRemoval(null);}} actions={[{label:'Keep connection',onClick:()=>setAccountRemoval(null)},{label:busy?'Removing…':'Remove connection',disabled:busy||accountRemovalName!==accountRemoval.name,onClick:()=>void removeAccountConnection()}]}><label>Type the workspace name to confirm<TextInput aria-label="Workspace name confirmation" width="full" autoComplete="off" value={accountRemovalName} disabled={busy} onChange={event=>setAccountRemovalName(event.target.value)}/></label>{error&&<p role="alert">{error}</p>}</Dialog>,document.body)}
     {forgetConfirm&&createPortal(<Dialog title={`Remove ${selected?.workspaceName??'workspace'} connection?`} body="Remove this saved connection from this Mac. The workspace and its files stay on the remote host. This does not stop or delete the VM." onDismiss={()=>{if(!busy)setForgetConfirm(false);}} actions={[{label:'Cancel',onClick:()=>setForgetConfirm(false)},{label:busy?'Removing…':'Remove connection',onClick:()=>{if(!busy)void forgetConnection();}}]}/>,document.body)}
@@ -278,10 +311,10 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
     {othersPrompt&&createPortal(<Dialog title="Other people are connected" body={othersConnectedMessage(othersPrompt.others)} onDismiss={()=>{othersPrompt.answer(false);setOthersPrompt(null);}} actions={[{label:'Cancel',onClick:()=>{othersPrompt.answer(false);setOthersPrompt(null);}},{label:'Hibernate anyway',primary:true,onClick:()=>{othersPrompt.answer(true);setOthersPrompt(null);}}]}/>,document.body)}
     {stopConfirm&&createPortal(<Dialog title={`Stop ${active?.connection.workspaceName??'workspace'}?`} body="Running agents, terminals and jobs will stop. Your files and setup will be saved. Canopy will return to your local workspace." onDismiss={()=>{if(!stoppingVm)setStopConfirm(false);}} actions={[{label:'Cancel',onClick:()=>setStopConfirm(false)},{label:stoppingVm?'Stopping…':'Stop workspace',primary:true,onClick:()=>{if(!stoppingVm)void stopVm();}}]}/>,document.body)}
     {!onboarding && <div className="workspace-header-group" aria-label="Execution workspace">
-      <Button className="workspace-choice" aria-haspopup="menu" aria-expanded={menuOpen} onClick={event => {menuAnchor.current=event.currentTarget;setMenuError('');setPanelMounted(true);setMenuOpen(value=>!value);}} title={active?`${active.connection.workspaceName} · ${connectionLabel(connectionState)}`:'Select workspace'}><span className={`workspace-location ${active ? connectionState.phase : ''}`} aria-label={active ? connectionLabel(connectionState) : 'Local'}>{active ? '●' : '⌂'}</span><span className="workspace-name">{allMode?'All workspaces':(active?.connection.workspaceName ?? 'Local workspace')}</span>{activeUpdate&&<span className={`workspace-update-dot ${activeUpdate.state}`} role="img" aria-label={activeUpdate.state==='required'?'Workspace needs an update':'Workspace update available'} title={activeUpdate.state==='required'?'This workspace needs an update':'A workspace update is available'}/>}{active&&connectionState.phase!=='connected'&&<span className="workspace-header-state">{connectionState.phase==='authentication-error'?'Sign in':connectionState.phase==='hibernated'?'Hibernated':connectionState.phase==='stopping'?'Stopping…':connectionState.phase==='connecting'?'Connecting…':'Reconnecting'}</span>}<span aria-hidden="true">⌄</span></Button>
+      <Button className="workspace-choice" aria-haspopup="menu" aria-expanded={menuOpen} onClick={event => {menuAnchor.current=event.currentTarget;setMenuError('');setPanelMounted(true);if(!menuOpen&&savedError&&!savedLoading)void loadSaved();setMenuOpen(value=>!value);}} title={active?`${active.connection.workspaceName} · ${connectionLabel(connectionState)}`:'Select workspace'}><span className={`workspace-location ${active ? connectionState.phase : ''}`} aria-label={active ? connectionLabel(connectionState) : 'Local'}>{active ? '●' : '⌂'}</span><span className="workspace-name">{allMode?'All workspaces':(active?.connection.workspaceName ?? 'Local workspace')}</span>{activeUpdate&&<span className={`workspace-update-dot ${activeUpdate.state}`} role="img" aria-label={activeUpdate.state==='required'?'Workspace needs an update':'Workspace update available'} title={activeUpdate.state==='required'?'This workspace needs an update':'A workspace update is available'}/>}{active&&connectionState.phase!=='connected'&&<span className="workspace-header-state">{connectionState.phase==='authentication-error'?'Sign in':connectionState.phase==='hibernated'?'Hibernated':connectionState.phase==='stopping'?'Stopping…':connectionState.phase==='connecting'?'Connecting…':'Reconnecting'}</span>}<span aria-hidden="true">⌄</span></Button>
       {active && <Button variant="ghost" icon className={desktop==='minimized'?'workspace-desktop-minimized':undefined} onClick={() => setDesktop('open')} title={`${desktop==='minimized'?'Restore':'Open'} ${active.connection.workspaceName} desktop`} aria-label={desktop==='minimized'?'Restore remote desktop':'Open remote desktop'}><DesktopIcon size={14}/></Button>}
       {active && <Button variant="ghost" icon className={agentBrowser==='minimized'?'workspace-desktop-minimized':undefined} onClick={() => setAgentBrowser('open')} title={`${agentBrowser==='minimized'?'Restore':'Open'} ${active.connection.workspaceName} agent browser`} aria-label={agentBrowser==='minimized'?'Restore agent browser':'Open agent browser'}><GlobeIcon size={14}/></Button>}
-      {active&&!member&&onHibernateWorkspace&&<Button variant="ghost" icon disabled={stoppingVm||['stopping','hibernated'].includes(connectionState.phase)} onClick={()=>setHibernateConfirm(true)} title="Hibernate workspace — save all projects and stop compute" aria-label="Hibernate workspace">❄</Button>}
+      {active&&!member&&isAccountWorkspace(active.connection)&&onHibernateWorkspace&&<Button variant="ghost" icon disabled={stoppingVm||['stopping','hibernated'].includes(connectionState.phase)} onClick={()=>setHibernateConfirm(true)} title="Hibernate workspace — save all projects and stop compute" aria-label="Hibernate workspace">❄</Button>}
       {active&&member&&isAccountWorkspace(active.connection)&&<Button variant="ghost" icon disabled={stoppingVm||['stopping','hibernated'].includes(connectionState.phase)} onClick={()=>{setMemberStopError('');setMemberStopConfirm(true);}} title="Stop my session — the workspace keeps running for its owner" aria-label="Stop my session">❄</Button>}
       {browserRequest && <Button variant="ghost" icon onClick={()=>{openLink(browserRequest,true);pendingBrowser.current=null;setBrowserRequest(null);}} title="Remote CLI sign-in needs your browser" aria-label="Open browser ↗">↗</Button>}
     </div>}
@@ -290,6 +323,7 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
     {progress&&!hibernateOperation&&(!open||progress.workspaceId!==selectedManagedId)&&createPortal(<WorkspaceProgress progress={progress} onDetails={()=>{if(progress.workspaceId)setSelectedId(`managed:${progress.workspaceId}`);setOpen(true);}}/>,document.body)}
     {panelMounted && !adding && createPortal(<WorkspacePanel open={open} title="Workspaces" onClose={()=>setOpen(false)}><div className="workspace-tools">
       <div className="workspace-manage"><nav className="workspace-rail" aria-label="Workspace list"><div role="tablist" aria-orientation="vertical" aria-label="Workspaces">{workspaceTabs.map((workspace,index)=>{const row=rowFor(workspace);return <button type="button" role="tab" id={`workspace-tab-${index}`} aria-controls="workspace-controls" aria-selected={resolvedSelectedId===workspace.id} aria-label={workspace.workspaceName} aria-describedby={`workspace-tab-detail-${index}`} title={row.disabled} tabIndex={resolvedSelectedId===workspace.id?0:-1} className={`workspace-rail-row${resolvedSelectedId===workspace.id?' is-selected':''}`} key={workspace.id} onClick={()=>{setSelectedId(workspace.id);setNotice('');setError('');}} onKeyDown={event=>{let next=index;if(event.key==='ArrowDown')next=(index+1)%workspaceTabs.length;else if(event.key==='ArrowUp')next=(index-1+workspaceTabs.length)%workspaceTabs.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=workspaceTabs.length-1;else return;event.preventDefault();setSelectedId(workspaceTabs[next].id);setNotice('');setError('');document.getElementById(`workspace-tab-${next}`)?.focus();}}><span className="workspace-rail-name">{workspace.workspaceName}</span><span id={`workspace-tab-detail-${index}`} className={`workspace-rail-detail ${row.active?'running':row.tone}`}>{row.active?'● Active':row.detail}</span></button>;})}</div><Button size="sm" variant="ghost" onClick={()=>{setError('');setAdding(true);}}>+ Add a workspace</Button></nav><div className="workspace-main">
+      {savedError && <div className="workspace-feedback error" role="alert"><span>{savedError}</span><Button size="sm" disabled={savedLoading} onClick={()=>void loadSaved(true)}>{savedLoading?'Retrying…':'Retry'}</Button></div>}
       <div className={selectedManagedId?"workspace-lifecycle":"workspace-discovery"}><ManagedWorkspaces workspaceId={selectedManagedId??"__discovery__"} showAccount={false} onList={setManaged} onProgress={value=>setProgress(value?{...value,onStop:value.onStop?()=>{if(value.workspaceId)setSelectedId(`managed:${value.workspaceId}`);setOpen(true);value.onStop?.();}:undefined,onDelete:value.onDelete?()=>{if(value.workspaceId)setSelectedId(`managed:${value.workspaceId}`);setOpen(true);value.onDelete?.();}:undefined}:null)} onMinimize={()=>setOpen(false)} onDeleted={id=>{setSaved(items=>items.filter(item=>item.workspaceId!==id&&!item.id.endsWith('/'+id)));setSelectedId('local');}} openRequest={openRequest} onOpenFailed={id=>{setSelectedId(`managed:${id}`);setSection('overview');setOpen(true);}}/></div>
       {managedSelection&&<nav className="workspace-section-tabs" aria-label="Workspace sections">{(['overview','access','tools'] as const).map(item=><button type="button" key={item} aria-current={section===item?'page':undefined} className={section===item?'selected':''} onClick={()=>setSection(item)}>{item==='overview'?'Overview':item==='access'?'Access':'Tools & accounts'}</button>)}</nav>}
       {managedSelection&&section==='access'&&(managedSelection.access?.canManageAccess!==false?<WorkspaceSharing key={managedSelection.id} workspaceId={managedSelection.id} workspaceName={managedSelection.name}/>:<div className="workspace-section-empty"><h3>Your workspace access</h3><p>Your workspace owner manages team and individual permissions. Contact them to change your access.</p></div>)}
@@ -301,11 +335,11 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
       <section id="workspace-controls" role="tabpanel" aria-labelledby={`workspace-tab-${workspaceTabs.findIndex(workspace=>workspace.id===resolvedSelectedId)}`} className="workspace-detail" hidden={!!managedSelection&&section!=='tools'}>
         {!selectedManagedId&&<div className="workspace-detail-heading"><div><strong>{selected?.workspaceName??'Local workspace'}</strong><small>{selected?'Remote workspace · files and processes run here':'This Mac · files and processes run on this device'}</small></div><span className="workspace-selected">{selectedActive?(active?connectionLabel(connectionState):'Active'):'Not active'}</span></div>}
         {!selectedActive&&!managedSelection?<div className="workspace-activate"><p>Switch to this workspace to use its projects, accounts and desktop.</p><Button variant="accent" disabled={busy} onClick={()=>selected?void chooseSaved(selected.savedId??selected.id):void choose()}>{busy?'Switching…':'Use this workspace'}</Button></div>:selectedActive&&active?<>
-          {!['connected','stopping','hibernated'].includes(connectionState.phase)&&<div className="workspace-feedback error" role="status"><span>{connectionLabel(connectionState)}. {connectionState.phase==='authentication-error'?'Reconnect with an updated access token.':'Your files remain on the VM. Waiting for the host connection.'}</span><Button size="sm" disabled={busy} onClick={()=>{setBusy(true);void active.reconnect().catch(e=>setError(String(e))).finally(()=>setBusy(false));}}>Retry now</Button></div>}
+          {!['connected','stopping','hibernated'].includes(connectionState.phase)&&<div className="workspace-feedback error" role="status"><span>{connectionLabel(connectionState)}. {connectionState.phase==='authentication-error'?'Reconnect with an updated access token.':'Your files remain on the machine. Waiting for the host connection.'}</span><Button size="sm" disabled={busy} onClick={()=>{setBusy(true);void active.reconnect().catch(e=>setError(String(e))).finally(()=>setBusy(false));}}>Retry now</Button></div>}
           <section className="workspace-card"><header><h3>Personal accounts</h3><p className="workspace-description">Sync agent accounts from this Mac, then pick which one new agents in {active.connection.workspaceName} launch as.</p></header><AccountSync workspaceName={active.connection.workspaceName}/></section>
           <section className="workspace-card"><header><h3>Git</h3></header><div className="workspace-action-row"><div><strong>GitHub & Git</strong><small>Repository access and commit identity</small></div><Button disabled={busy} onClick={()=>void runSetup('execution_remote_import_git')}>Connect GitHub</Button></div>{notice&&<p className="workspace-feedback" role="status">✓ {notice}</p>}</section>
           <section className="workspace-card"><header><h3>Set up from this Mac</h3></header><MirrorSetup workspaceName={active.connection.workspaceName} disabled={connectionState.phase!=='connected'}/></section>
-          <section className="workspace-card workspace-utilities"><header><h3>Workspace tools</h3></header><div className="workspace-inline-actions"><Button onClick={()=>{setOpen(false);setDesktop('open');}}><DesktopIcon size={14}/> Open desktop</Button><Button onClick={()=>{setOpen(false);setAgentBrowser('open');}}><GlobeIcon size={14}/> Agent browser</Button>{member?isAccountWorkspace(active.connection)&&<Button disabled={stoppingVm||['stopping','hibernated'].includes(connectionState.phase)} onClick={()=>{setMemberStopError('');setMemberStopConfirm(true);}}>Stop my session</Button>:<>{onHibernateWorkspace&&<Button disabled={stoppingVm||['stopping','hibernated'].includes(connectionState.phase)} onClick={()=>setHibernateConfirm(true)}>Hibernate workspace</Button>}{!managedSelection&&active.connection.workspaceId==='shoaib-work'&&<Button disabled={stoppingVm} onClick={()=>setStopConfirm(true)}>Stop workspace</Button>}</>}</div><LocalProjectImport/>
+          <section className="workspace-card workspace-utilities"><header><h3>Workspace tools</h3></header><div className="workspace-inline-actions"><Button onClick={()=>{setOpen(false);setDesktop('open');}}><DesktopIcon size={14}/> Open desktop</Button><Button onClick={()=>{setOpen(false);setAgentBrowser('open');}}><GlobeIcon size={14}/> Agent browser</Button>{member?isAccountWorkspace(active.connection)&&<Button disabled={stoppingVm||['stopping','hibernated'].includes(connectionState.phase)} onClick={()=>{setMemberStopError('');setMemberStopConfirm(true);}}>Stop my session</Button>:<>{isAccountWorkspace(active.connection)&&onHibernateWorkspace&&<Button disabled={stoppingVm||['stopping','hibernated'].includes(connectionState.phase)} onClick={()=>setHibernateConfirm(true)}>Hibernate workspace</Button>}{!managedSelection&&active.connection.workspaceId==='shoaib-work'&&<Button disabled={stoppingVm} onClick={()=>setStopConfirm(true)}>Stop workspace</Button>}</>}</div><LocalProjectImport/>
           <details><summary>Browser sign-in</summary><p>Open a CLI sign-in link on this Mac, or use this workspace’s browser for a localhost callback.</p><label>Sign-in URL<TextInput width="full" type="url" autoComplete="off" placeholder="https://…" value={signInLink} onChange={e=>setSignInLink(e.target.value)}/></label><div className="workspace-inline-actions"><Button disabled={!/^https:\/\//i.test(signInLink)} onClick={()=>{openLink(signInLink,true);setSignInLink('');}}>Open on this Mac</Button><Button disabled={busy||!/^https:\/\//i.test(signInLink)} onClick={()=>{setBusy(true);setError('');void active.client.workspace(active.connection.workspaceId,'/desktop',{}).then(()=>active.client.workspace(active.connection.workspaceId,'/native',{command:'workspace_browser_open',args:{url:signInLink}})).then(()=>{setOpen(false);setDesktop('open');setSignInLink('');}).catch(e=>setError(String(e))).finally(()=>setBusy(false));}}>Open in {active.connection.workspaceName}</Button></div></details></section>
         </>:!selected?<p className="workspace-description">Using this Mac.</p>:null}
       </section>

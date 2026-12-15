@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {TerminalGovernor,baseAllowance,cliKeyOf,governorSampler,workspaceMemory,CAPABILITY} from './terminal-governor.mjs';
+import {TerminalGovernor,baseAllowance,cliKeyOf,governorSampler,workspaceMemory,CAPABILITY,exceedsRunawayPauseThreshold} from './terminal-governor.mjs';
 
 const MIB=1024*1024,GIB=1024*MIB,TOTAL=3.5*GIB,AVAIL=6*GIB;
 async function setup(){const dir=await mkdtemp(join(tmpdir(),'governor-'));return {dir,file:join(dir,'defaults.json'),gov:new TerminalGovernor({defaultsFile:join(dir,'defaults.json')}),done:()=>rm(dir,{recursive:true,force:true})};}
@@ -83,5 +83,19 @@ test('the sampler feeds the governor on a timer, and memory comes from the cgrou
   sampler.start();assert.ok(sampler.running);sampler.stop();
   assert.deepEqual(await workspaceMemory(async f=>f.endsWith('memory.max')?'4294967296\n':'1073741824\n'),{total:4*GIB,available:3*GIB});
   const fallback=await workspaceMemory(async()=>'max\n');assert.ok(fallback.total>0);
+ }finally{await t.done();}
+});
+
+test('runaway pause only triggers at or above 200% of allowance and resumes cleanly',async()=>{
+ assert.equal(exceedsRunawayPauseThreshold(1.5*GIB,GIB),false);
+ assert.equal(exceedsRunawayPauseThreshold(2*GIB-1,GIB),false);
+ assert.equal(exceedsRunawayPauseThreshold(2*GIB,GIB),true);
+ const t=await setup();
+ try{
+  await t.gov.observe([{id:9,bytes:2*GIB,cliKey:'bin:claude'}],TOTAL,AVAIL,at(0));
+  const paused=t.gov.markRunawayPaused(9,[],at(1));
+  assert.equal(paused.paused_runaway,true);
+  const resumed=t.gov.resumeRunaway(9,at(2));
+  assert.equal(resumed.paused_runaway,false);
  }finally{await t.done();}
 });

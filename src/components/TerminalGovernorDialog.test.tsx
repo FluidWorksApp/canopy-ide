@@ -34,7 +34,7 @@ const quota = {
   peak_bytes: status.peak_bytes,
 };
 
-const member = (session?: { name: string; agent: boolean }) => [
+const member = (session?: { title?: string; name?: string; agent: boolean }) => [
   { status, session },
 ];
 
@@ -72,6 +72,31 @@ describe("TerminalGovernorCard", () => {
     expect(screen.getByRole("region", { name: /Piper is using/i })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Allow \+512/ }));
     expect(onGrant).toHaveBeenCalledWith(512 * 1024 * 1024, false);
+  });
+
+  it("surfaces the human tab title instead of the internal generated codename", () => {
+    render(
+      <TerminalGovernorCard
+        status={status}
+        quota={quota}
+        members={member({
+          title: "Relay onboarding",
+          name: "Broomstick 11",
+          agent: true,
+        })}
+        capability={capability}
+        headroomBytes={8 * 1024 * 1024 * 1024}
+        onGrant={() => {}}
+        onMaximumChange={() => {}}
+        onStop={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(screen.getByText(/Relay onboarding is using/i)).toBeTruthy();
+    expect(
+      screen.getByLabelText("Grant ceiling for Relay onboarding"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Broomstick 11/)).toBeNull();
   });
 
   it("never offers an Allow the host has no reserve for", () => {

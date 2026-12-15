@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { digest, validateConfig } from './policy.mjs';
 import { cgroupEnv, delegateHostCgroup } from './host-cgroup.mjs';
 import { LAUNCHD_LABEL, parseLaunchctlRunning, readUpdateStatus, selfUpdate } from './host-self-update.mjs';
+import { PairingManager, advertisedRoutes, isPrivateIp, lanAddresses } from './pairing.mjs';
 
 export { LAUNCHD_LABEL };
 
@@ -25,7 +26,23 @@ export const DEFAULT_PORT = 8787;
 
 export function hostPaths(home = os.homedir()) {
   const dir = path.join(home, '.canopy-host');
-  return { dir, config: path.join(dir, 'host.json'), key: path.join(dir, 'host.key'), token: path.join(dir, 'access-token'), state: path.join(dir, 'state') };
+  return { dir, config: path.join(dir, 'host.json'), key: path.join(dir, 'host.key'), token: path.join(dir, 'access-token'), pairing: path.join(dir, 'pairing-codes.json'), state: path.join(dir, 'state') };
+}
+
+/** Pick a sensible default projects folder when `--projects` is not given:
+ *  prefer an existing `~/work`, `~/Documents/GitHub`, `~/code`, or `~/projects`
+ *  before creating `~/work`. */
+export function defaultProjectsDir(home = os.homedir(), exists = existsSync) {
+  const candidates = [
+    path.join(home, 'work'),
+    path.join(home, 'Documents', 'GitHub'),
+    path.join(home, 'code'),
+    path.join(home, 'projects'),
+  ];
+  for (const dir of candidates) {
+    if (exists(dir)) return dir;
+  }
+  return candidates[0];
 }
 
 /** One owner, one workspace rooted at `projects`. Never overwrites an existing setup. */
@@ -246,7 +263,7 @@ function printLink(token) {
 
 async function up(argv) {
   const flag = argv.indexOf('--projects');
-  const projects = path.resolve(flag >= 0 && argv[flag + 1] ? argv[flag + 1] : path.join(os.homedir(), 'work'));
+  const projects = path.resolve(flag >= 0 && argv[flag + 1] ? argv[flag + 1] : defaultProjectsDir(os.homedir()));
   console.log(`Canopy host · ${os.hostname()} (${process.platform} ${process.arch}, ${os.cpus().length} cores, ${Math.round(os.totalmem() / 2 ** 30)} GB)\n\nChecking this machine`);
   const results = checks();
   for (const c of results) console.log(`  ${c.ok ? '✓' : c.optional ? '·' : '✗'} ${c.label}${c.ok ? '' : ` (${c.fix})`}`);
@@ -279,7 +296,15 @@ async function up(argv) {
   }
   const ip = tailnetAddress();
   console.log(`✓ Running, starts on login · listening on 127.0.0.1${ip ? ` and your tailnet (${ip})` : ''}, never on public addresses`);
-  if (!darwin && run('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger', '--value']) !== 'yes') console.log(`· To keep it running after you log out: sudo loginctl enable-linger ${os.userInfo().username}`);
+  if (!darwin && run('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger', '--value']) !== 'yes') {
+    // Modern systemd allows users to enable linger on their own account without sudo.
+    run('loginctl', ['enable-linger', os.userInfo().username]);
+    if (run('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger', '--value']) !== 'yes') {
+      console.log(`· To keep it running after you log out: sudo loginctl enable-linger ${os.userInfo().username}`);
+    } else {
+      console.log('✓ Enabled systemd linger so canopy-host stays running after logout');
+    }
+  }
   printLink((await readFile(setup.token, 'utf8')).trim());
 }
 
@@ -316,9 +341,28 @@ export function startKeepAwake({ platform = process.platform, pid = process.pid,
   }
 }
 
-async function serve() {
+/** Forward private LAN interfaces to the loopback gateway, dropping any non-private peer IP. */
+function lanForwarder(port) {
+  const servers = [];
+  for (const ip of lanAddresses()) {
+    const server = net.createServer(socket => {
+      if (!isPrivateIp(socket.remoteAddress)) return socket.destroy();
+      const upstream = net.connect(port, '127.0.0.1');
+      socket.pipe(upstream).pipe(socket);
+      socket.on('error', () => upstream.destroy());
+      upstream.on('error', () => socket.destroy());
+    });
+    server.on('error', error => console.warn(`LAN listener on ${ip}: ${error.message}`));
+    server.listen(port, ip, () => console.log(`Canopy host listening on LAN ${ip}`));
+    servers.push(server);
+  }
+  return () => { for (const s of servers) s.close(); };
+}
+
+async function serve(argv = []) {
   const paths = hostPaths();
-  const config = validateConfig(JSON.parse(await readFile(process.env.CANOPY_HOST_CONFIG ?? paths.config, 'utf8')));
+  const configPath = process.env.CANOPY_HOST_CONFIG ?? paths.config;
+  const config = validateConfig(JSON.parse(await readFile(configPath, 'utf8')));
   const secret = (await readFile(paths.key, 'utf8')).trim();
   const stopKeepAwake = startKeepAwake();
   // Before any runner starts, so runners and terminals are born in host/.
@@ -332,14 +376,24 @@ async function serve() {
   }
   const [{ createGateway }, { ProcessWorkspaces }, { SessionResume }] = await Promise.all([import('./gateway.mjs'), import('./process-workspaces.mjs'), import('./session-resume.mjs')]);
   const workspaces = new ProcessWorkspaces({ secret });
-  const server = createGateway({ config, workspaces, hostName: os.hostname(), hostVersion: await ownVersion(), hostUpdateStatus: () => readUpdateStatus() });
-  const resume = process.env.CANOPY_AGENT_RESUME === 'off' ? null : processResume({ config, workspaces, directory: path.join(paths.state, 'session-resume'), SessionResume });
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
-  let stopTailnet = () => {}, reopenTimer = null;
-  const stop = () => { stopKeepAwake(); stopTailnet(); clearInterval(reopenTimer); resume?.close(); workspaces.close(); server.close(); process.exit(0); };
+  const enableLan = argv.includes('--lan') || process.env.CANOPY_HOST_LAN === '1';
+  const hostId = config.workspaces[0]?.id ?? os.hostname();
+  const routes = advertisedRoutes({
+    port,
+    tailnetName: tailnetAddress() ? tailnetName() : null,
+    lan: enableLan ? lanAddresses() : [],
+  });
+  const pairing = new PairingManager({ pairingFile: paths.pairing, configPath, config, hostId, hostName: os.hostname() });
+  const server = createGateway({ config, workspaces, hostId, hostName: os.hostname(), hostVersion: await ownVersion(), routes, pairing, hostUpdateStatus: () => readUpdateStatus() });
+  const resume = process.env.CANOPY_AGENT_RESUME === 'off' ? null : processResume({ config, workspaces, directory: path.join(paths.state, 'session-resume'), SessionResume });
+  let stopTailnet = () => {}, stopLan = () => {}, reopenTimer = null;
+  const stop = () => { stopKeepAwake(); stopTailnet(); stopLan(); clearInterval(reopenTimer); resume?.close(); workspaces.close(); server.close(); process.exit(0); };
   process.on('SIGTERM', stop); process.on('SIGINT', stop);
   server.listen(port, '127.0.0.1', () => {
-    console.log('Canopy host listening on loopback'); stopTailnet = tailnetForwarder(port);
+    console.log('Canopy host listening on loopback');
+    stopTailnet = tailnetForwarder(port);
+    if (enableLan) stopLan = lanForwarder(port);
     if (!resume) return;
     // Now (the host restarted), and again whenever a runner died with terminals open.
     const reopen = () => void reopenWorkspaces({ config, workspaces, resume }).catch(error => console.warn(`Agent resume failed: ${error.message}`));
@@ -398,13 +452,47 @@ export function isMain(argv1 = process.argv[1], self = fileURLToPath(import.meta
   try { return realpathSync(argv1) === realpathSync(self); } catch { return path.resolve(argv1) === self; }
 }
 
+async function pairCommand() {
+  const paths = hostPaths();
+  const config = validateConfig(JSON.parse(await readFile(paths.config, 'utf8')));
+  const hostId = config.workspaces[0]?.id ?? os.hostname();
+  const manager = new PairingManager({ pairingFile: paths.pairing, configPath: paths.config, config, hostId, hostName: os.hostname() });
+  const { code, expiresAt } = await manager.createCode();
+  const host = (tailnetAddress() && tailnetName()) || lanAddresses()[0] || '127.0.0.1';
+  const link = `http://${host}:${DEFAULT_PORT}/connect#pair=${code}`;
+  console.log(`\nOne-time pairing code (expires in 10 minutes, ${new Date(expiresAt).toLocaleTimeString()}):\n\n  ${code}\n\nOr paste this link into Canopy (Add a workspace):\n\n  ${link}\n`);
+}
+
+async function sessionsCommand() {
+  const paths = hostPaths();
+  const config = validateConfig(JSON.parse(await readFile(paths.config, 'utf8')));
+  const manager = new PairingManager({ pairingFile: paths.pairing, configPath: paths.config, config, hostId: config.workspaces[0]?.id ?? os.hostname() });
+  const sessions = manager.listSessions();
+  for (const s of sessions) {
+    console.log(`${s.id}\t${s.scope}\t${s.label}${s.createdAt ? `\t(${s.createdAt})` : ''}`);
+  }
+}
+
+async function revokeCommand(argv) {
+  const id = argv[0];
+  if (!id) { console.error('Usage: canopy-host revoke <session-id>'); process.exit(2); }
+  const paths = hostPaths();
+  const config = validateConfig(JSON.parse(await readFile(paths.config, 'utf8')));
+  const manager = new PairingManager({ pairingFile: paths.pairing, configPath: paths.config, config, hostId: config.workspaces[0]?.id ?? os.hostname() });
+  await manager.revoke(id);
+  console.log(`✓ Revoked session ${id}. Restart canopy-host if it is already running to apply immediately.`);
+}
+
 if (isMain()) {
   const [command = 'up', ...argv] = process.argv.slice(2);
   if (command === 'up') await up(argv);
-  else if (command === 'serve') await serve();
+  else if (command === 'serve') await serve(argv);
+  else if (command === 'pair') await pairCommand();
+  else if (command === 'sessions') await sessionsCommand();
+  else if (command === 'revoke') await revokeCommand(argv);
   else if (command === 'token') console.log((await readFile(hostPaths().token, 'utf8')).trim());
   else if (command === 'link') printLink((await readFile(hostPaths().token, 'utf8')).trim());
   else if (command === 'update') await update(argv);
   else if (command === 'status') console.log(process.platform === 'darwin' ? launchdStatus() : (run('systemctl', ['--user', 'is-active', 'canopy-host']) ?? 'not installed'));
-  else { console.error('Usage: canopy-host [up [--projects <dir>] | link | serve | token | status | update --from <package.tgz>]'); process.exit(2); }
+  else { console.error('Usage: canopy-host [up [--projects <dir>] | pair | sessions | revoke <id> | link | serve [--lan] | token | status | update --from <package.tgz>]'); process.exit(2); }
 }

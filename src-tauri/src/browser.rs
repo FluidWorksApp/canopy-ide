@@ -54,6 +54,9 @@ pub struct BrowserManager {
     close_retry_failures: AtomicU64,
     pressure_reload_enabled: bool,
     pressure_reload_metrics: Mutex<PressureReloadMetricState>,
+    /// URLs of hidden preview views parked at `about:blank` under memory
+    /// pressure so their WebKit heaps are actually released until shown again.
+    parked_urls: Mutex<HashMap<String, String>>,
 }
 
 const DISABLE_PRESSURE_RELOAD_ENV: &str = "CANOPY_DISABLE_PREVIEW_PRESSURE_RELOAD";
@@ -83,6 +86,7 @@ impl Default for BrowserManager {
                 std::env::var_os(DISABLE_PRESSURE_RELOAD_ENV).as_deref(),
             ),
             pressure_reload_metrics: Mutex::new(PressureReloadMetricState::default()),
+            parked_urls: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -549,6 +553,35 @@ impl BrowserManager {
             let Some(view) = app.get_webview(label) else {
                 return PressureReloadOutcome::Missing;
             };
+            let is_hidden = self
+                .views
+                .lock()
+                .unwrap()
+                .get(tab_id)
+                .is_some_and(|v| !v.visible);
+            if is_hidden {
+                if let Ok(current) = view.url() {
+                    let href = current.as_str().to_string();
+                    if previewable(&href) {
+                        self.parked_urls
+                            .lock()
+                            .unwrap()
+                            .insert(tab_id.to_string(), href);
+                        if let Ok(blank) = "about:blank".parse::<tauri::Url>() {
+                            return match view.navigate(blank) {
+                                Ok(()) => PressureReloadOutcome::Reloaded,
+                                Err(error) => {
+                                    self.parked_urls.lock().unwrap().remove(tab_id);
+                                    log::warn!(
+                                        "memory-watchdog: couldn't park hidden preview {tab_id} ({label}): {error}"
+                                    );
+                                    PressureReloadOutcome::Failed
+                                }
+                            };
+                        }
+                    }
+                }
+            }
             match view.reload() {
                 Ok(()) => PressureReloadOutcome::Reloaded,
                 Err(error) => {
@@ -914,6 +947,11 @@ pub async fn browser_navigate(
                 ));
             }
             let parsed = u.parse::<tauri::Url>().map_err(|e| e.to_string())?;
+            app.state::<BrowserManager>()
+                .parked_urls
+                .lock()
+                .unwrap()
+                .remove(&tab_id);
             wv.navigate(parsed).map_err(|e| e.to_string())
         }
         (None, Some("reload")) => wv.reload().map_err(|e| e.to_string()),
@@ -1052,7 +1090,7 @@ pub fn browser_set_visible(
     app.state::<BrowserManager>()
         .require_renderer(renderer_generation)?;
     let wv = webview(&app, &tab_id)?;
-    {
+    let restore_url = {
         let mgr = app.state::<BrowserManager>();
         let mut views = mgr.views.lock().unwrap();
         match views.get_mut(&tab_id) {
@@ -1060,9 +1098,19 @@ pub fn browser_set_visible(
             Some(v) => v.visible = visible,
             None => {}
         }
-    }
+        if visible {
+            mgr.parked_urls.lock().unwrap().remove(&tab_id)
+        } else {
+            None
+        }
+    };
     if !visible {
         return wv.hide().map_err(|e| e.to_string());
+    }
+    if let Some(href) = restore_url {
+        if let Ok(parsed) = href.parse::<tauri::Url>() {
+            let _ = wv.navigate(parsed);
+        }
     }
     wv.show().map_err(|e| e.to_string())?;
     repaint_if_blank(app, tab_id);
@@ -1080,6 +1128,7 @@ pub fn browser_close(
     // If add_child has not returned yet, this invalidates its token. The creator
     // will close the late child before publishing it.
     manager.cancel_open(&tab_id, renderer_generation);
+    manager.parked_urls.lock().unwrap().remove(&tab_id);
     let label = manager
         .views
         .lock()

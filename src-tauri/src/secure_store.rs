@@ -17,6 +17,16 @@
 //! Callers name an item by (service, account), exactly as the Keychain does.
 //! A missing item is `Ok(None)`; `delete` of a missing item succeeds.
 
+/// Error string returned when the OS credential store fails to answer within
+/// `STORE_TIMEOUT` (e.g. macOS `securityd` wedged or waiting on an unanswered
+/// Keychain unlock prompt).
+pub const TIMED_OUT: &str = "timed-out";
+/// Error string returned when the OS credential store is locked (so Canopy
+/// refuses to trigger a modal password-prompt storm on background reads).
+pub const LOCKED: &str = "locked";
+
+const STORE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// Where secrets go on this machine, for messages people read.
 #[cfg(target_os = "macos")]
 pub fn store_name() -> &'static str {
@@ -36,31 +46,501 @@ pub fn store_name() -> &'static str {
 }
 
 #[cfg(target_os = "macos")]
-pub fn get(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
-    match security_framework::passwords::get_generic_password(service, account) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.code() == -25300 => Ok(None),
-        Err(_) => Err("unreadable".into()),
+mod platform {
+    use super::LOCKED;
+    use std::ffi::c_void;
+
+    const K_SEC_UNLOCK_STATE_STATUS: u32 = 1;
+
+    #[link(name = "Security", kind = "framework")]
+    extern "C" {
+        fn SecKeychainGetStatus(keychain: *mut c_void, status: *mut u32) -> i32;
     }
-}
-#[cfg(target_os = "macos")]
-pub fn set(service: &str, account: &str, secret: &[u8]) -> Result<(), String> {
-    security_framework::passwords::set_generic_password(service, account, secret)
-        .map_err(|_| "unwritable".into())
-}
-#[cfg(target_os = "macos")]
-pub fn delete(service: &str, account: &str) -> Result<(), String> {
-    match security_framework::passwords::delete_generic_password(service, account) {
-        Ok(()) => Ok(()),
-        Err(error) if error.code() == -25300 => Ok(()),
-        Err(_) => Err("undeletable".into()),
+
+    /// Non-interactive check of whether the macOS default (login) Keychain is
+    /// unlocked. Never triggers a modal password prompt.
+    pub fn is_unlocked() -> bool {
+        let mut status: u32 = 0;
+        // SAFETY: Passing NULL queries the default keychain's status bitmask
+        // without prompting or allocating.
+        let rc = unsafe { SecKeychainGetStatus(std::ptr::null_mut(), &mut status) };
+        rc != 0 || (status & K_SEC_UNLOCK_STATE_STATUS) != 0
+    }
+
+    pub fn get(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
+        if !is_unlocked() {
+            return Err(LOCKED.into());
+        }
+        match security_framework::passwords::get_generic_password(service, account) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.code() == -25300 => Ok(None),
+            Err(_) => Err("unreadable".into()),
+        }
+    }
+    pub fn set(service: &str, account: &str, secret: &[u8]) -> Result<(), String> {
+        if !is_unlocked() {
+            return Err(LOCKED.into());
+        }
+        security_framework::passwords::set_generic_password(service, account, secret)
+            .map_err(|_| "unwritable".into())
+    }
+    pub fn delete(service: &str, account: &str) -> Result<(), String> {
+        if !is_unlocked() {
+            return Err(LOCKED.into());
+        }
+        match security_framework::passwords::delete_generic_password(service, account) {
+            Ok(()) => Ok(()),
+            Err(error) if error.code() == -25300 => Ok(()),
+            Err(_) => Err("undeletable".into()),
+        }
     }
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-pub use linux::{delete, get, set};
+mod platform {
+    pub fn is_unlocked() -> bool {
+        true
+    }
+    pub use super::linux::{delete, get, set};
+}
 #[cfg(windows)]
-pub use windows_store::{delete, get, set};
+mod platform {
+    pub fn is_unlocked() -> bool {
+        true
+    }
+    pub use super::windows_store::{delete, get, set};
+}
+
+/// Process-wide cache + single-worker bounded executor for the OS credential
+/// store.
+///
+/// Why this exists:
+/// 1. Successful reads/writes/deletes are cached in memory so hot IPC paths
+///    don't hammer macOS Keychain / Secret Service on every request.
+/// 2. All OS store calls serialize through ONE dedicated background thread so
+///    a wedged daemon (e.g. macOS `securityd`) can pin at most 1 OS thread
+///    instead of piling up dozens of threads inside `SecItemCopyMatching`.
+/// 3. Callers wait at most `timeout` (and fast-fail once an in-flight call has
+///    already exceeded `timeout`) so UI commands return an actionable error
+///    instead of hanging indefinitely. Once the OS store unblocks, the worker
+///    resumes automatically with no app restart required.
+mod runner {
+    use super::TIMED_OUT;
+    use std::collections::HashMap;
+    use std::sync::{mpsc, Arc, Condvar, Mutex};
+    use std::time::{Duration, Instant};
+
+    type CacheKey = (String, String);
+    type CacheMap = HashMap<CacheKey, Option<Vec<u8>>>;
+
+    enum Op {
+        IsUnlocked,
+        Get(String, String),
+        Set(String, String, Vec<u8>),
+        Delete(String, String),
+    }
+    enum Reply {
+        Bool(bool),
+        Get(Result<Option<Vec<u8>>, String>),
+        Unit(Result<(), String>),
+    }
+    struct WorkerState {
+        busy: bool,
+        busy_since: Option<Instant>,
+    }
+
+    pub(super) struct StoreRunner {
+        cache: Arc<Mutex<CacheMap>>,
+        state: Arc<(Mutex<WorkerState>, Condvar)>,
+        tx: mpsc::Sender<(Op, mpsc::Sender<Reply>)>,
+        timeout: Duration,
+    }
+
+    impl StoreRunner {
+        pub(super) fn new<U, G, S, D>(
+            timeout: Duration,
+            backend_unlocked: U,
+            backend_get: G,
+            backend_set: S,
+            backend_delete: D,
+        ) -> Self
+        where
+            U: Fn() -> bool + Send + 'static,
+            G: Fn(&str, &str) -> Result<Option<Vec<u8>>, String> + Send + 'static,
+            S: Fn(&str, &str, &[u8]) -> Result<(), String> + Send + 'static,
+            D: Fn(&str, &str) -> Result<(), String> + Send + 'static,
+        {
+            let cache: Arc<Mutex<CacheMap>> = Arc::new(Mutex::new(HashMap::new()));
+            let state = Arc::new((
+                Mutex::new(WorkerState {
+                    busy: false,
+                    busy_since: None,
+                }),
+                Condvar::new(),
+            ));
+            let (tx, rx) = mpsc::channel::<(Op, mpsc::Sender<Reply>)>();
+            let worker_cache = Arc::clone(&cache);
+            let worker_state = Arc::clone(&state);
+            let _ = std::thread::Builder::new()
+                .name("canopy-secure-store".into())
+                .spawn(move || {
+                    while let Ok((op, reply_tx)) = rx.recv() {
+                        let reply = match op {
+                            Op::IsUnlocked => Reply::Bool(backend_unlocked()),
+                            Op::Get(service, account) => {
+                                let res = backend_get(&service, &account);
+                                if let Ok(ref value) = res {
+                                    if let Ok(mut guard) = worker_cache.lock() {
+                                        guard.insert((service, account), value.clone());
+                                    }
+                                }
+                                Reply::Get(res)
+                            }
+                            Op::Set(service, account, secret) => {
+                                let res = backend_set(&service, &account, &secret);
+                                if res.is_ok() {
+                                    if let Ok(mut guard) = worker_cache.lock() {
+                                        guard.insert((service, account), Some(secret));
+                                    }
+                                }
+                                Reply::Unit(res)
+                            }
+                            Op::Delete(service, account) => {
+                                let res = backend_delete(&service, &account);
+                                if res.is_ok() {
+                                    if let Ok(mut guard) = worker_cache.lock() {
+                                        guard.insert((service, account), None);
+                                    }
+                                }
+                                Reply::Unit(res)
+                            }
+                        };
+                        let _ = reply_tx.send(reply);
+                        if let Ok(mut guard) = worker_state.0.lock() {
+                            guard.busy = false;
+                            guard.busy_since = None;
+                            worker_state.1.notify_all();
+                        }
+                    }
+                });
+            Self {
+                cache,
+                state,
+                tx,
+                timeout,
+            }
+        }
+
+        fn cached(&self, service: &str, account: &str) -> Option<Option<Vec<u8>>> {
+            self.cache.lock().ok().and_then(|guard| {
+                guard
+                    .get(&(service.to_string(), account.to_string()))
+                    .cloned()
+            })
+        }
+
+        fn release_busy(&self) {
+            if let Ok(mut guard) = self.state.0.lock() {
+                guard.busy = false;
+                guard.busy_since = None;
+                self.state.1.notify_all();
+            }
+        }
+
+        fn acquire(&self, started: Instant) -> Result<(), String> {
+            let mut guard = self.state.0.lock().map_err(|_| "unreadable".to_string())?;
+            while guard.busy {
+                if guard
+                    .busy_since
+                    .is_some_and(|since| since.elapsed() >= self.timeout)
+                {
+                    return Err(TIMED_OUT.into());
+                }
+                let remaining = self.timeout.saturating_sub(started.elapsed());
+                if remaining.is_zero() {
+                    return Err(TIMED_OUT.into());
+                }
+                let (next, wait_res) = self
+                    .state
+                    .1
+                    .wait_timeout(guard, remaining)
+                    .map_err(|_| "unreadable".to_string())?;
+                guard = next;
+                if wait_res.timed_out() && guard.busy {
+                    return Err(TIMED_OUT.into());
+                }
+            }
+            guard.busy = true;
+            guard.busy_since = Some(Instant::now());
+            Ok(())
+        }
+
+        fn dispatch(&self, op: Op, started: Instant, fallback_err: &str) -> Result<Reply, String> {
+            let (reply_tx, reply_rx) = mpsc::channel();
+            if self.tx.send((op, reply_tx)).is_err() {
+                self.release_busy();
+                return Err(fallback_err.into());
+            }
+            let remaining = self.timeout.saturating_sub(started.elapsed());
+            match reply_rx.recv_timeout(remaining) {
+                Ok(reply) => Ok(reply),
+                Err(mpsc::RecvTimeoutError::Timeout) => Err(TIMED_OUT.into()),
+                Err(mpsc::RecvTimeoutError::Disconnected) => Err(fallback_err.into()),
+            }
+        }
+
+        pub(super) fn is_unlocked(&self) -> Result<bool, String> {
+            let started = Instant::now();
+            self.acquire(started)?;
+            match self.dispatch(Op::IsUnlocked, started, "unreadable")? {
+                Reply::Bool(unlocked) => Ok(unlocked),
+                Reply::Get(_) | Reply::Unit(_) => Err("unreadable".into()),
+            }
+        }
+
+        pub(super) fn get(&self, service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
+            if let Some(hit) = self.cached(service, account) {
+                return Ok(hit);
+            }
+            let started = Instant::now();
+            self.acquire(started)?;
+            // Re-check cache in case the caller we waited behind just populated it.
+            if let Some(hit) = self.cached(service, account) {
+                self.release_busy();
+                return Ok(hit);
+            }
+            match self.dispatch(
+                Op::Get(service.to_string(), account.to_string()),
+                started,
+                "unreadable",
+            )? {
+                Reply::Get(res) => res,
+                Reply::Bool(_) | Reply::Unit(_) => Err("unreadable".into()),
+            }
+        }
+
+        pub(super) fn set(
+            &self,
+            service: &str,
+            account: &str,
+            secret: &[u8],
+        ) -> Result<(), String> {
+            let started = Instant::now();
+            self.acquire(started)?;
+            match self.dispatch(
+                Op::Set(service.to_string(), account.to_string(), secret.to_vec()),
+                started,
+                "unwritable",
+            )? {
+                Reply::Unit(res) => res,
+                Reply::Bool(_) | Reply::Get(_) => Err("unwritable".into()),
+            }
+        }
+
+        pub(super) fn delete(&self, service: &str, account: &str) -> Result<(), String> {
+            let started = Instant::now();
+            self.acquire(started)?;
+            match self.dispatch(
+                Op::Delete(service.to_string(), account.to_string()),
+                started,
+                "undeletable",
+            )? {
+                Reply::Unit(res) => res,
+                Reply::Bool(_) | Reply::Get(_) => Err("undeletable".into()),
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::StoreRunner;
+        use crate::secure_store::TIMED_OUT;
+        use std::collections::HashMap;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Condvar, Mutex};
+        use std::time::{Duration, Instant};
+
+        #[test]
+        fn caches_reads_and_coalesces_concurrent_callers() {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let gate = Arc::new((Mutex::new(false), Condvar::new()));
+            let calls_get = Arc::clone(&calls);
+            let gate_get = Arc::clone(&gate);
+            let runner = Arc::new(StoreRunner::new(
+                Duration::from_secs(2),
+                || true,
+                move |_svc, _acct| {
+                    calls_get.fetch_add(1, Ordering::SeqCst);
+                    let mut open = gate_get.0.lock().unwrap();
+                    while !*open {
+                        open = gate_get.1.wait(open).unwrap();
+                    }
+                    Ok(Some(b"secret-value".to_vec()))
+                },
+                |_, _, _| Ok(()),
+                |_, _| Ok(()),
+            ));
+
+            let mut handles = Vec::new();
+            for _ in 0..8 {
+                let r = Arc::clone(&runner);
+                handles.push(std::thread::spawn(move || r.get("svc", "saved")));
+            }
+            std::thread::sleep(Duration::from_millis(40));
+            {
+                let mut open = gate.0.lock().unwrap();
+                *open = true;
+                gate.1.notify_all();
+            }
+            for h in handles {
+                assert_eq!(
+                    h.join().unwrap().unwrap().as_deref(),
+                    Some(&b"secret-value"[..])
+                );
+            }
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            // Subsequent read hits cache without touching backend.
+            assert_eq!(
+                runner.get("svc", "saved").unwrap().as_deref(),
+                Some(&b"secret-value"[..])
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+        }
+
+        #[test]
+        fn set_and_delete_keep_cache_consistent_without_caching_errors() {
+            let backing: Arc<Mutex<HashMap<(String, String), Vec<u8>>>> =
+                Arc::new(Mutex::new(HashMap::new()));
+            let fail_next_set = Arc::new(Mutex::new(false));
+            let b_get = Arc::clone(&backing);
+            let b_set = Arc::clone(&backing);
+            let b_del = Arc::clone(&backing);
+            let fail_flag = Arc::clone(&fail_next_set);
+            let runner = StoreRunner::new(
+                Duration::from_secs(2),
+                || true,
+                move |s, a| Ok(b_get.lock().unwrap().get(&(s.into(), a.into())).cloned()),
+                move |s, a, v| {
+                    if *fail_flag.lock().unwrap() {
+                        return Err("unwritable".into());
+                    }
+                    b_set
+                        .lock()
+                        .unwrap()
+                        .insert((s.into(), a.into()), v.to_vec());
+                    Ok(())
+                },
+                move |s, a| {
+                    b_del.lock().unwrap().remove(&(s.into(), a.into()));
+                    Ok(())
+                },
+            );
+
+            assert_eq!(runner.get("svc", "a").unwrap(), None);
+            runner.set("svc", "a", b"v1").unwrap();
+            assert_eq!(runner.get("svc", "a").unwrap().as_deref(), Some(&b"v1"[..]));
+
+            *fail_next_set.lock().unwrap() = true;
+            assert!(runner.set("svc", "a", b"v2").is_err());
+            // Failed set must not overwrite cached v1.
+            assert_eq!(runner.get("svc", "a").unwrap().as_deref(), Some(&b"v1"[..]));
+
+            runner.delete("svc", "a").unwrap();
+            assert_eq!(runner.get("svc", "a").unwrap(), None);
+        }
+
+        #[test]
+        fn times_out_fast_fails_while_wedged_and_recovers_when_unblocked() {
+            let release = Arc::new((Mutex::new(false), Condvar::new()));
+            let calls = Arc::new(AtomicUsize::new(0));
+            let r_get = Arc::clone(&release);
+            let c_get = Arc::clone(&calls);
+            let runner = StoreRunner::new(
+                Duration::from_millis(120),
+                || true,
+                move |_s, _a| {
+                    let n = c_get.fetch_add(1, Ordering::SeqCst);
+                    if n == 0 {
+                        let mut ok = r_get.0.lock().unwrap();
+                        while !*ok {
+                            ok = r_get.1.wait(ok).unwrap();
+                        }
+                        return Err("unreadable".into());
+                    }
+                    Ok(Some(b"recovered".to_vec()))
+                },
+                |_, _, _| Ok(()),
+                |_, _| Ok(()),
+            );
+
+            // First call waits for timeout and fails with TIMED_OUT.
+            let t0 = Instant::now();
+            assert_eq!(runner.get("svc", "saved").unwrap_err(), TIMED_OUT);
+            assert!(t0.elapsed() >= Duration::from_millis(100));
+
+            // Second call while worker is still wedged fast-fails immediately.
+            let t1 = Instant::now();
+            assert_eq!(runner.get("svc", "saved").unwrap_err(), TIMED_OUT);
+            assert!(t1.elapsed() < Duration::from_millis(80));
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+            // Unblock the wedged daemon call: next call recovers without restart.
+            {
+                let mut ok = release.0.lock().unwrap();
+                *ok = true;
+                release.1.notify_all();
+            }
+            std::thread::sleep(Duration::from_millis(30));
+            assert_eq!(
+                runner.get("svc", "saved").unwrap().as_deref(),
+                Some(&b"recovered"[..])
+            );
+        }
+
+        #[test]
+        fn reports_locked_status_without_caching_lock_state() {
+            let unlocked = Arc::new(Mutex::new(false));
+            let u_flag = Arc::clone(&unlocked);
+            let runner = StoreRunner::new(
+                Duration::from_secs(2),
+                move || *u_flag.lock().unwrap(),
+                |_, _| Ok(None),
+                |_, _, _| Ok(()),
+                |_, _| Ok(()),
+            );
+            assert!(!runner.is_unlocked().unwrap());
+            *unlocked.lock().unwrap() = true;
+            assert!(runner.is_unlocked().unwrap());
+        }
+    }
+}
+
+fn global_runner() -> &'static runner::StoreRunner {
+    static RUNNER: std::sync::OnceLock<runner::StoreRunner> = std::sync::OnceLock::new();
+    RUNNER.get_or_init(|| {
+        runner::StoreRunner::new(
+            STORE_TIMEOUT,
+            platform::is_unlocked,
+            platform::get,
+            platform::set,
+            platform::delete,
+        )
+    })
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn is_unlocked() -> Result<bool, String> {
+    global_runner().is_unlocked()
+}
+pub fn get(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
+    global_runner().get(service, account)
+}
+pub fn set(service: &str, account: &str, secret: &[u8]) -> Result<(), String> {
+    global_runner().set(service, account, secret)
+}
+pub fn delete(service: &str, account: &str) -> Result<(), String> {
+    global_runner().delete(service, account)
+}
 
 // ---------------------------------------------------------------------------
 // Windows: Credential Manager.
@@ -263,7 +743,7 @@ mod linux {
     }
     fn ss_err(error: SsError) -> String {
         match error {
-            SsError::Locked | SsError::Prompt => "keyring locked".into(),
+            SsError::Locked | SsError::Prompt => super::LOCKED.into(),
             _ => "keyring error".into(),
         }
     }

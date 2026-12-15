@@ -13,12 +13,11 @@ import { Button } from "./ui";
 import { Dialog } from "./Dialog";
 import { ProjectSetupDialog } from "../remoteExecution/ProjectSetupDialog";
 import { decideLaunch } from "../placement/launch";
-import { effectivePreference } from "../placement/balancer";
 import {
   getAgentPreference,
-  getGlobalPreference,
-  getProjectPreference,
+  initialLaunchPreference,
   setAgentPreference,
+  setLastSelectedPreference,
 } from "../placement/preferences";
 import {
   targetKey,
@@ -198,10 +197,10 @@ export function AgentLaunchButton({
     menu.close();
     setLaunchChoice({
       agentId,
-      preference: effectivePreference({
-        preference: getGlobalPreference(),
-        projectPref: getProjectPreference(placement.project.id),
-        agentPref: getAgentPreference(agentId),
+      preference: initialLaunchPreference({
+        projectId: placement.project.id,
+        agentKind: agentId,
+        targets: placementTargets,
       }),
     });
   };
@@ -244,6 +243,7 @@ export function AgentLaunchButton({
             onClick: () => {
               const choice = launchChoice;
               setLaunchChoice(null);
+              setLastSelectedPreference(choice.preference);
               startOn(choice.agentId, choice.preference);
             },
           }]}

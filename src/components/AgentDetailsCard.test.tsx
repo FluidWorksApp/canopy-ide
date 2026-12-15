@@ -52,13 +52,32 @@ vi.mock("../commitPushPrIpc", () => ({
 }));
 vi.mock("../sessionActivity", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../sessionActivity")>()),
+  readSubagentConversation: vi.fn(async () => ({
+    model: "claude-sonnet-4-6",
+    truncated: false,
+    messages: [
+      {
+        role: "user" as const,
+        text: "Audit NFC and background mic entitlements for the iOS target.",
+        tools: [],
+        at_ms: Date.now() - 30_000,
+      },
+      {
+        role: "assistant" as const,
+        text: "Inspecting Info.plist and CoreNFC entitlements now.",
+        tools: [{ name: "Read", summary: "ios/Relay/Info.plist" }],
+        at_ms: Date.now() - 12_000,
+      },
+    ],
+  })),
   useSessionActivity: () => ({
     subagents: [
       {
         id: "a",
-        agent_id: null,
+        agent_id: "sub-123",
         description: "semantic_reviewer",
         kind: null,
+        prompt: "Audit NFC and background mic entitlements for the iOS target.",
         status: "running",
         background: true,
         started_ms: Date.now() - 300_000,
@@ -343,6 +362,28 @@ describe("AgentDetailsCard", () => {
     expect(screen.getByText("planner")).toBeInTheDocument();
     expect(screen.getByText("broken one")).toBeInTheDocument();
     expect(screen.getByText("1 failed")).toBeInTheDocument();
+  });
+
+  it("shows agent icons on Lineage rows and opens the subagent's own conversation on click", async () => {
+    setup();
+    const iconBadge = document.querySelector('.agent-card-sub-icon[data-agent="claude"]');
+    expect(iconBadge).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /semantic_reviewer/ }));
+    const dialog = await screen.findByRole("dialog", {
+      name: /semantic_reviewer conversation/,
+    });
+    expect(dialog).toBeInTheDocument();
+    expect(
+      await screen.findByText("Inspecting Info.plist and CoreNFC entitlements now."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("ios/Relay/Info.plist")).toBeInTheDocument();
+    expect(screen.getByText("claude-sonnet-4-6")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close conversation" }));
+    expect(
+      screen.queryByRole("dialog", { name: /semantic_reviewer conversation/ }),
+    ).toBeNull();
   });
 
   it("shows spawned child threads in Lineage and switches threads on click", () => {

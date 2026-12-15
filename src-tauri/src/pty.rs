@@ -503,6 +503,9 @@ pub(crate) fn now_ms() -> u64 {
 /// REAPED_SESSIONS × 256 KB.
 const REAPED_TTL: Duration = Duration::from_secs(60);
 const REAPED_SESSIONS: usize = 8;
+/// Cap retained output for exited sessions at 256 KiB (matching the doc
+/// comment above) instead of retaining up to 8 × 4 MiB = 32 MiB of dead rings.
+const REAPED_SCROLLBACK_CAP: usize = 256 * 1024;
 
 type ReapedOutput = Arc<Mutex<VecDeque<(u32, Vec<u8>, std::time::Instant)>>>;
 
@@ -515,7 +518,11 @@ pub struct KillAllReport {
 /// Keep an exited session's output readable for a short while. Called once,
 /// immediately before the session leaves the live map.
 fn reap_output(reaped: &ReapedOutput, id: u32, session: &Session) {
-    let bytes: Vec<u8> = session.scrollback.lock().unwrap().iter().copied().collect();
+    let bytes: Vec<u8> = {
+        let guard = session.scrollback.lock().unwrap();
+        let skip = guard.len().saturating_sub(REAPED_SCROLLBACK_CAP);
+        guard.iter().skip(skip).copied().collect()
+    };
     let mut reaped = reaped.lock().unwrap();
     reaped.push_back((id, bytes, std::time::Instant::now()));
     let now = std::time::Instant::now();
@@ -1849,14 +1856,25 @@ impl Session {
         self.force();
     }
 
-    /// SIGTERM the whole process group. The shell is the PTY's session leader, so
-    /// the signal reaches grandchildren — the agent — as well.
+    /// SIGTERM the whole process group and any detached descendant processes.
+    /// Sends SIGCONT first so a runaway-paused tree actually handles termination.
     fn request_stop(&self) {
         self.shutdown.store(true, Ordering::SeqCst);
         #[cfg(unix)]
-        for pgid in self.process_groups() {
-            unsafe {
-                libc::killpg(pgid as libc::pid_t, libc::SIGTERM);
+        {
+            for pgid in self.process_groups() {
+                unsafe {
+                    libc::killpg(pgid as libc::pid_t, libc::SIGCONT);
+                    libc::killpg(pgid as libc::pid_t, libc::SIGTERM);
+                }
+            }
+            if let Some(root) = self.pid {
+                for pid in descendant_pids(root) {
+                    unsafe {
+                        libc::kill(pid as libc::pid_t, libc::SIGCONT);
+                        libc::kill(pid as libc::pid_t, libc::SIGTERM);
+                    }
+                }
             }
         }
     }
@@ -1905,18 +1923,108 @@ impl Session {
         }
     }
 
-    /// Last resort, for a process group that ignored SIGTERM.
+    /// Last resort, for a process group or detached child tree that ignored SIGTERM.
     fn force(&self) {
         #[cfg(unix)]
-        for pgid in self.process_groups() {
-            if unsafe { libc::killpg(pgid as libc::pid_t, 0) == 0 } {
-                unsafe {
-                    libc::killpg(pgid as libc::pid_t, libc::SIGKILL);
+        {
+            for pgid in self.process_groups() {
+                if unsafe { libc::killpg(pgid as libc::pid_t, 0) == 0 } {
+                    unsafe {
+                        libc::killpg(pgid as libc::pid_t, libc::SIGCONT);
+                        libc::killpg(pgid as libc::pid_t, libc::SIGKILL);
+                    }
+                }
+            }
+            if let Some(root) = self.pid {
+                for pid in descendant_pids(root) {
+                    if unsafe { libc::kill(pid as libc::pid_t, 0) == 0 } {
+                        unsafe {
+                            libc::kill(pid as libc::pid_t, libc::SIGCONT);
+                            libc::kill(pid as libc::pid_t, libc::SIGKILL);
+                        }
+                    }
                 }
             }
         }
         let _ = self.killer.lock().unwrap().kill();
     }
+}
+
+/// Walk the live process table to find all descendant PIDs of `root_pid`,
+/// catching detached children (`setsid()`, background dev servers, Chromium)
+/// that escaped the shell's process group.
+#[cfg(unix)]
+fn descendant_pids(root_pid: u32) -> Vec<u32> {
+    use sysinfo::{ProcessesToUpdate, System};
+    let mut sys = System::new();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    for (pid, proc_) in sys.processes() {
+        if let Some(parent) = proc_.parent() {
+            children
+                .entry(parent.as_u32())
+                .or_default()
+                .push(pid.as_u32());
+        }
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![root_pid];
+    let mut seen = std::collections::HashSet::from([root_pid]);
+    while let Some(pid) = stack.pop() {
+        if let Some(kids) = children.get(&pid) {
+            for &kid in kids {
+                if seen.insert(kid) {
+                    out.push(kid);
+                    stack.push(kid);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Safe default runtime memory and parallelism limits injected on PTY spawn
+/// unless the user or caller already configured them. Keeps a single Node, Go,
+/// or Rust build spawned by an agent from instantaneously starving the host.
+pub(crate) fn default_spawn_memory_env(
+    allowance_bytes: u64,
+    existing_node_options: Option<&str>,
+    has_gomemlimit: bool,
+    has_cargo_jobs: bool,
+    has_rayon_threads: bool,
+    cpu_count: usize,
+) -> Vec<(&'static str, String)> {
+    const MIB: u64 = 1024 * 1024;
+    const GIB: u64 = 1024 * MIB;
+    let allowance_mib = allowance_bytes / MIB;
+    let mut out = Vec::new();
+
+    let node_mb = (allowance_mib / 2).clamp(2048, 8192);
+    let node_has_cap =
+        existing_node_options.is_some_and(|raw| raw.contains("--max-old-space-size"));
+    if !node_has_cap {
+        let value = match existing_node_options.map(str::trim) {
+            Some(prev) if !prev.is_empty() => format!("{prev} --max-old-space-size={node_mb}"),
+            _ => format!("--max-old-space-size={node_mb}"),
+        };
+        out.push(("NODE_OPTIONS", value));
+    }
+
+    if !has_gomemlimit {
+        let go_mb = (allowance_mib.saturating_mul(65) / 100).clamp(2048, 12288);
+        out.push(("GOMEMLIMIT", format!("{go_mb}MiB")));
+    }
+
+    let allowance_gib = (allowance_bytes / GIB).max(2) as usize;
+    let jobs = cpu_count.max(1).min(allowance_gib.clamp(2, 8));
+    if !has_cargo_jobs {
+        out.push(("CARGO_BUILD_JOBS", jobs.to_string()));
+    }
+    if !has_rayon_threads {
+        out.push(("RAYON_NUM_THREADS", jobs.to_string()));
+    }
+
+    out
 }
 
 #[tauri::command]
@@ -2511,6 +2619,36 @@ impl PtyManager {
         // Before the caller's own variables, so an explicit launch env wins.
         for (k, v) in crate::cli_update::native_update_env() {
             cmd.env(k, v);
+        }
+        // Safe default heap and build parallelism limits derived from this
+        // terminal's base allowance, applied before caller env so explicit
+        // user or project configuration always wins.
+        {
+            let base = host
+                .map(|h| crate::governor::base_allowance(h.total_bytes))
+                .unwrap_or(4 * 1024 * 1024 * 1024);
+            let existing_node_options = extra_env
+                .iter()
+                .rev()
+                .find(|(k, _)| k == "NODE_OPTIONS")
+                .map(|(_, v)| v.clone())
+                .or_else(|| std::env::var("NODE_OPTIONS").ok());
+            let has_env = |name: &str| {
+                extra_env.iter().any(|(k, _)| k == name) || std::env::var_os(name).is_some()
+            };
+            let cpus = std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4);
+            for (k, v) in default_spawn_memory_env(
+                base,
+                existing_node_options.as_deref(),
+                has_env("GOMEMLIMIT"),
+                has_env("CARGO_BUILD_JOBS"),
+                has_env("RAYON_NUM_THREADS"),
+                cpus,
+            ) {
+                cmd.env(k, v);
+            }
         }
         let grok_switches = grok_foreign_hook_env(
             |key| extra_env.iter().any(|(k, _)| k == key),
@@ -5381,5 +5519,44 @@ mod tests {
         if !crate::pty_hosted::enabled() {
             assert_eq!(launch_token(), instance_token());
         }
+    }
+
+    #[test]
+    fn default_spawn_memory_env_injects_safe_caps_without_overwriting_user_values() {
+        let env = default_spawn_memory_env(8 * 1024 * 1024 * 1024, None, false, false, false, 12);
+        let map: HashMap<&str, String> = env.into_iter().collect();
+        assert_eq!(
+            map.get("NODE_OPTIONS").map(String::as_str),
+            Some("--max-old-space-size=4096")
+        );
+        assert_eq!(map.get("GOMEMLIMIT").map(String::as_str), Some("5324MiB"));
+        assert_eq!(map.get("CARGO_BUILD_JOBS").map(String::as_str), Some("8"));
+        assert_eq!(map.get("RAYON_NUM_THREADS").map(String::as_str), Some("8"));
+
+        // Existing NODE_OPTIONS flags are preserved and user heap caps win.
+        let preserved = default_spawn_memory_env(
+            8 * 1024 * 1024 * 1024,
+            Some("--enable-source-maps"),
+            true,
+            true,
+            true,
+            12,
+        );
+        assert_eq!(
+            preserved,
+            vec![(
+                "NODE_OPTIONS",
+                "--enable-source-maps --max-old-space-size=4096".into()
+            )]
+        );
+        let user_capped = default_spawn_memory_env(
+            8 * 1024 * 1024 * 1024,
+            Some("--max-old-space-size=16384"),
+            true,
+            true,
+            true,
+            12,
+        );
+        assert!(user_capped.is_empty());
     }
 }

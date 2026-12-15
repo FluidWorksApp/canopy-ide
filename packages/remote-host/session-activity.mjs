@@ -4,10 +4,11 @@
 // The transcript is found the way session-transcript.mjs finds one: through
 // session-digests.mjs's lookup over the registered profile homes, never a
 // path the caller names. Parsed incrementally, like the desktop.
-import {open,constants} from 'node:fs/promises';
+import {open,constants,stat} from 'node:fs/promises';
+import {join} from 'node:path';
 import {sessionDigestReader} from './session-digests.mjs';
 
-const RESULT_CHARS=600,DESCRIPTION_CHARS=200;
+const RESULT_CHARS=600,DESCRIPTION_CHARS=200,PROMPT_CHARS=2000,CONV_MAX_BYTES=2*1024*1024,CONV_MAX_MESSAGES=150;
 /** The CLIs whose transcript records subagents and per-reply usage. */
 export const ACTIVITY_AGENTS=['claude'];
 
@@ -64,7 +65,7 @@ export function applyLine(st,v){
   for(const c of Array.isArray(msg.content)?msg.content:[]){
    if(c?.type!=='tool_use'||(c.name!=='Task'&&c.name!=='Agent')||typeof c.id!=='string'||st.byId.has(c.id))continue;
    const input=c.input??{};st.order.push(c.id);
-   st.byId.set(c.id,{id:c.id,agent_id:null,description:chars(typeof input.description==='string'?input.description:'',DESCRIPTION_CHARS),kind:typeof input.subagent_type==='string'?input.subagent_type:null,status:'running',background:input.run_in_background===true,started_ms:at,ended_ms:null,duration_ms:null,tokens:null,tool_uses:null,result:null});
+   st.byId.set(c.id,{id:c.id,agent_id:null,description:chars(typeof input.description==='string'?input.description:'',DESCRIPTION_CHARS),kind:typeof input.subagent_type==='string'?input.subagent_type:null,model:typeof input.model==='string'&&input.model.trim()?input.model.trim():null,prompt:typeof input.prompt==='string'&&input.prompt.trim()?chars(input.prompt.trim(),PROMPT_CHARS):null,status:'running',background:input.run_in_background===true,started_ms:at,ended_ms:null,duration_ms:null,tokens:null,tool_uses:null,result:null});
   }
  }else if(v?.type==='user'){
   const content=v.message?.content;
@@ -110,11 +111,86 @@ export async function readActivity(file){
  return snapshot(entry.st);
 }
 
-export async function sessionActivity(home,args={}){
- const sessionId=String(args.sessionId??''),agent=String(args.agent??''),profile=typeof args.profile==='string'&&args.profile?args.profile:'default';
- if(!ACTIVITY_AGENTS.includes(agent))return null;
+ export async function sessionActivity(home,args={}){
+  const sessionId=String(args.sessionId??''),agent=String(args.agent??''),profile=typeof args.profile==='string'&&args.profile?args.profile:'default';
+  if(!ACTIVITY_AGENTS.includes(agent))return null;
+  let rows;try{rows=await sessionDigestReader(home,{includePaths:true,target:{agent,sessionId,profile}})();}catch{return null;}
+  const row=rows.find(r=>r.session_id===sessionId&&typeof r.transcript_path==='string');
+  if(!row)return null;
+  try{return await readActivity(row.transcript_path);}catch{return null;}
+ }
+
+const validAgentId=id=>/^[A-Za-z0-9_-]{1,128}$/.test(String(id??''));
+const toolSummary=input=>{
+ if(!input||typeof input!=='object')return '';
+ for(const k of ['file_path','path','command','pattern','query','url','description','prompt']){
+  if(typeof input[k]==='string'){const f=input[k].split(/\s+/).filter(Boolean).join(' ');if(f)return chars(f,160);}
+ }
+ return '';
+};
+
+export function conversationFromLines(lines){
+ let model=null;const messages=[];
+ for(const l of lines){
+  if(!l||(!l.includes('"assistant"')&&!l.includes('"user"')))continue;
+  let v;try{v=JSON.parse(l);}catch{continue;}
+  const at_ms=tsMs(v);
+  if(v?.type==='assistant'){
+   const msg=v.message??{};
+   if(typeof msg.model==='string'&&msg.model&&!msg.model.startsWith('<'))model=msg.model;
+   const textParts=[],tools=[];
+   if(Array.isArray(msg.content)){
+    for(const c of msg.content){
+     if(c?.type==='text'&&typeof c.text==='string'&&c.text.trim())textParts.push(c.text.trim());
+     else if(c?.type==='tool_use')tools.push({name:String(c.name??'Tool'),summary:toolSummary(c.input)});
+    }
+   }else if(typeof msg.content==='string'&&msg.content.trim())textParts.push(msg.content.trim());
+   const text=chars(textParts.join('\n\n'),4000);
+   if(text||tools.length)messages.push({role:'assistant',text,tools,at_ms});
+  }else if(v?.type==='user'){
+   const content=v.message?.content;
+   if(typeof content==='string'&&content.trim()){
+    messages.push({role:'user',text:chars(content.trim(),4000),tools:[],at_ms});
+   }else if(Array.isArray(content)){
+    const textParts=[];
+    for(const c of content){
+     if(c?.type==='text'&&typeof c.text==='string'&&c.text.trim())textParts.push(c.text.trim());
+     else if(c?.type==='tool_result'&&c.is_error===true){
+      const err=textOf(c.content);
+      if(err&&err.trim())messages.push({role:'tool_error',text:chars(err.trim(),800),tools:[],at_ms});
+     }
+    }
+    const text=chars(textParts.join('\n\n'),4000);
+    if(text)messages.push({role:'user',text,tools:[],at_ms});
+   }
+  }
+ }
+ const truncated=messages.length>CONV_MAX_MESSAGES;
+ return {model,messages:truncated?messages.slice(messages.length-CONV_MAX_MESSAGES):messages,truncated};
+}
+
+export async function subagentConversation(home,args={}){
+ const sessionId=String(args.sessionId??''),agent=String(args.agent??''),agentId=String(args.agentId??''),profile=typeof args.profile==='string'&&args.profile?args.profile:'default';
+ if(!ACTIVITY_AGENTS.includes(agent)||!validAgentId(agentId))return null;
  let rows;try{rows=await sessionDigestReader(home,{includePaths:true,target:{agent,sessionId,profile}})();}catch{return null;}
  const row=rows.find(r=>r.session_id===sessionId&&typeof r.transcript_path==='string');
  if(!row)return null;
- try{return await readActivity(row.transcript_path);}catch{return null;}
+ const baseDir=row.transcript_path.replace(/\.[^./\\]+$/,'');
+ const subDir=join(baseDir,'subagents');
+ let file=null;
+ for(const cand of [join(subDir,`agent-${agentId}.jsonl`),join(subDir,`${agentId}.jsonl`)]){
+  try{await stat(cand);file=cand;break;}catch{}
+ }
+ if(!file)return null;
+ const handle=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW);
+ try{
+  const {size}=await handle.stat();
+  const start=Math.max(0,size-CONV_MAX_BYTES);
+  const len=size-start;
+  const buf=Buffer.alloc(len);
+  const {bytesRead}=await handle.read(buf,0,len,start);
+  const lines=buf.subarray(0,bytesRead).toString('utf8').split('\n');
+  if(start>0&&lines.length)lines.shift();
+  return conversationFromLines(lines);
+ }finally{await handle.close();}
 }

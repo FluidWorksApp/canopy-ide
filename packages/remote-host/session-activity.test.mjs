@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,realpath,mkdir,writeFile,appendFile,rm} from 'node:fs/promises';
 import os from 'node:os';import path from 'node:path';
-import {activityFromLines,sessionActivity} from './session-activity.mjs';
+import {activityFromLines,conversationFromLines,sessionActivity,subagentConversation} from './session-activity.mjs';
 
 const L=v=>JSON.stringify(v);
 
@@ -14,7 +14,7 @@ test('a background agent from launch to report, and the context it left',()=>{
   L({type:'user',timestamp:'2026-10-26T06:58:58.000Z',message:{content:'<task-notification> <task-id>a3fa</task-id> <tool-use-id>toolu_1</tool-use-id> <status>completed</status> <result>This agent\'s report was delivered to you as a message.</result> <usage><subagent_tokens>74476</subagent_tokens><tool_uses>22</tool_uses><duration_ms>206624</duration_ms></usage> </task-notification>'}}),
  ]);
  assert.equal(a.subagents.length,1);
- assert.deepEqual({...a.subagents[0],started_ms:0,ended_ms:0},{id:'toolu_1',agent_id:'a3fa',description:'Reliability research',kind:'general-purpose',status:'done',background:true,started_ms:0,ended_ms:0,duration_ms:206624,tokens:74476,tool_uses:22,result:'Review is the bottleneck.'});
+ assert.deepEqual({...a.subagents[0],started_ms:0,ended_ms:0},{id:'toolu_1',agent_id:'a3fa',description:'Reliability research',kind:'general-purpose',model:null,prompt:null,status:'done',background:true,started_ms:0,ended_ms:0,duration_ms:206624,tokens:74476,tool_uses:22,result:'Review is the bottleneck.'});
  assert.deepEqual(a.context,{model:'claude-opus-5-5',tokens:44846,at_ms:Date.parse('2026-10-26T06:50:00.000Z')});
 });
 
@@ -62,5 +62,27 @@ test('found through the profile home, read incrementally, unknown CLIs answer no
   assert.equal(a.subagents[0].status,'done');
   assert.equal(await sessionActivity(home,{sessionId:'abc-123',agent:'other'}),null);
   assert.equal(await sessionActivity(home,{sessionId:'../x',agent:'claude'}),null);
+  // Subagent conversation transcript under <session_id>/subagents/agent-<agentId>.jsonl
+  const subDir=path.join(dir,'abc-123','subagents');
+  await mkdir(subDir,{recursive:true});
+  await writeFile(path.join(subDir,'agent-sub99.jsonl'),[
+   L({type:'user',timestamp:'2026-10-27T10:00:00Z',message:{content:'Build iPhone NFC support'}}),
+   L({type:'attachment',timestamp:'2026-10-27T10:00:01Z'}),
+   L({type:'assistant',timestamp:'2026-10-27T10:00:02Z',message:{model:'claude-sonnet-4-6',content:[
+    {type:'text',text:'Checking NFC entitlements.'},
+    {type:'tool_use',id:'tu1',name:'Read',input:{file_path:'ios/Info.plist'}},
+   ]}}),
+   L({type:'user',timestamp:'2026-10-27T10:00:03Z',message:{content:[{type:'tool_result',tool_use_id:'tu1',is_error:true,content:'Missing entitlement'}]}}),
+  ].join('\n')+'\n');
+  const conv=await subagentConversation(home,{sessionId:'abc-123',agent:'claude',agentId:'sub99'});
+  assert.equal(conv.model,'claude-sonnet-4-6');
+  assert.equal(conv.messages.length,3);
+  assert.equal(conv.messages[0].role,'user');
+  assert.equal(conv.messages[1].tools[0].name,'Read');
+  assert.equal(conv.messages[1].tools[0].summary,'ios/Info.plist');
+  assert.equal(conv.messages[2].role,'tool_error');
+  assert.equal(await subagentConversation(home,{sessionId:'abc-123',agent:'claude',agentId:'../bad'}),null);
+  const direct=conversationFromLines([L({type:'assistant',message:{content:'hi'}})]);
+  assert.equal(direct.messages[0].text,'hi');
  }finally{await rm(home,{recursive:true,force:true});}
 });
