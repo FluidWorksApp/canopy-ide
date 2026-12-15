@@ -398,11 +398,14 @@ mod tests {
     }
 
     #[test]
-    fn ignores_escape_sequences_inside_osc_and_dcs_payloads() {
+    fn skips_osc_and_dcs_strings_and_resumes_tracking_after_st() {
         let mut t = TerminalModeTracker::new();
-        t.feed(b"\x1b]8;;https://example.com/\x1b[?1049h\x07normal\x1b]8;;\x1b\\");
-        t.feed(b"\x1bP\x1b[?1003h\x1b[?1006h\x1b\\");
+        t.feed(b"\x1b]8;;https://example.com/?1049h\x07normal\x1b]8;;\x1b\\");
+        t.feed(b"\x1bP1003h;1006h\x1b\\");
         assert_eq!(t.preamble(), "");
+        // After ST terminates DCS, subsequent mode sequences are tracked normally.
+        t.feed(b"\x1b[?1049h\x1b[?1006h");
+        assert_eq!(t.preamble(), "\x1b[?1049h\x1b[?1006h");
     }
 
     #[test]
