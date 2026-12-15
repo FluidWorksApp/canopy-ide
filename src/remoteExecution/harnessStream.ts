@@ -88,8 +88,13 @@ export class HarnessStream {
   const controller=new AbortController();this.controller=controller;
   const route=`/harness/stream${this.cursor?`?cursor=${encodeURIComponent(this.cursor)}`:''}`;
   const response=await this.transport.open(this.workspace,route,controller.signal);
-  // A gateway from before the service has no such route: stay quiet rather than poll it.
+  // A gateway from before the service (404) or a BYOM canopy-host running
+  // without canopy-service (503 reason:'not-installed') has no harness stream:
+  // stay quiet rather than polling it forever.
   if(response.status===404){this.stopped=true;return;}
+  if(response.status===503){
+   try{const body=await response.json() as {reason?:string};if(body?.reason==='not-installed'){this.stopped=true;return;}}catch{/* transient proxy 503: retry with backoff */}
+  }
   if(!response.ok||!response.body)throw Error(`Harness stream unavailable (${response.status})`);
   for await(const {event,data} of sseEvents(response.body)){
    if(this.stopped)return;

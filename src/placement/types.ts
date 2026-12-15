@@ -18,6 +18,8 @@ export interface DisplayTarget {
   target: Target;
   name: string;
   online: boolean;
+  /** Whether a remote target is a bring-your-own machine (`own`) or cloud workspace (`cloud`). */
+  kind?: "own" | "cloud";
 }
 
 export interface ResourceSnapshot {

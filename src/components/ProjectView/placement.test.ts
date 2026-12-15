@@ -98,6 +98,24 @@ describe("ProjectView machine launch boundary", () => {
     expect(outcome).toEqual({ kind: "refusal", reason: "Could not read connected machines: offline" });
   });
 
+  it("still launches on a known BYOM own machine when cloud workspace discovery fails", async () => {
+    const outcome = await resolveProjectMachineLaunch({
+      project,
+      agentKind: "claude",
+      requested: targetPreference(remote),
+      gather: async () => gathered({
+        targets: [
+          { target: local, name: "This Mac", online: true },
+          { target: remote, name: "Linux Box", online: true, kind: "own" },
+        ],
+        discoveryFailures: ["Could not read connected workspaces: canopyide.dev unreachable"],
+      }),
+      canLaunch: () => false,
+    });
+
+    expect(outcome).toEqual({ kind: "transition", target: remote, name: "Linux Box" });
+  });
+
   it("allows final dispatch only after the selected active target passes the fresh gather", async () => {
     const outcome = await resolveProjectMachineLaunch({
       project,

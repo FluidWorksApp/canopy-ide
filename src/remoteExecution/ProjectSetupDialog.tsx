@@ -68,7 +68,7 @@ export function ProjectSetupDialog({projectId,projectName,workspaceName,componen
   onComplete?.(false);
   try{
    const final=await ensureProjectOnRemote({local,remote:remoteInvoke??remote,...(target?{target}:{}),...(root?{root}:{}),signal:controller.signal},{projectId,componentIds:usable.map(c=>c.componentId),selectedFiles:chosen,install},setProgress);
-   const clean=final.projects.length>0&&!final.projects.some(p=>p.state==='failed');
+   const clean=final.projects.length>0&&final.projects.some(p=>p.state!=='skipped')&&!final.projects.some(p=>p.state==='failed');
    // The code is there and only an install failed: not a dead end. The agent
    // launched next on that machine gets what is left as its first job.
    const left=clean?null:agentFollowUp(final);
@@ -86,6 +86,7 @@ export function ProjectSetupDialog({projectId,projectName,workspaceName,componen
  },[autoStart,scanned]);
  const usable=components.filter(c=>!skipped.includes(c.label));
  const failed=progress?.done&&progress.projects.some(p=>p.state==='failed');
+ const allSkipped=progress?.done&&progress.projects.length>0&&progress.projects.every(p=>p.state==='skipped');
  return <div className="mirror-setup" role="group" aria-label={`Set up ${projectName} on ${workspaceName}`}>
   <p className="workspace-description">Copy {projectName} to {workspaceName} with your branch and unpushed changes. Your git-ignored files stay here unless ticked: settings and data files are ticked to start.</p>
   {skipped.length>0&&<small className="mirror-problem">Skipped, folder missing: {skipped.join(', ')}.</small>}
@@ -114,7 +115,7 @@ export function ProjectSetupDialog({projectId,projectName,workspaceName,componen
     :<Button variant="accent" disabled={disabled} onClick={()=>void start()}>{`Set up on ${workspaceName}`}</Button>}
   </div>
   {progress&&<MirrorProgressView progress={progress}/>}
-  {progress?.done&&!error&&<p className={`workspace-feedback${failed&&!handedOff?' error':''}`} role="status">{!failed?'✓ Done.':handedOff?'The project is there, but some dependencies did not install. The agent you start there fixes that first.':'Some work could not be set up. Fix what is listed and run it again.'}</p>}
+  {progress?.done&&!error&&<p className={`workspace-feedback${(failed||allSkipped)&&!handedOff?' error':''}`} role="status">{!failed&&!allSkipped?'✓ Done.':handedOff?'The project is there, but some dependencies did not install. The agent you start there fixes that first.':allSkipped?'No Git repositories with a remote were found to copy. Add a Git origin or copy files manually.':'Some work could not be set up. Fix what is listed and run it again.'}</p>}
   {error&&<p className="workspace-feedback error" role="alert">{error}</p>}
  </div>;
 }

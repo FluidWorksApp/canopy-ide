@@ -119,6 +119,7 @@ export async function openSavedMachine(savedId: string, deps: SavedMachineDeps =
 }
 
 function wrap(connection: WorkspaceConnection, host: ReturnType<TemporaryDeps["makeHost"]>, root?: string): TemporaryWorkspace {
+  if (root) (host as { root?: string }).root = root;
   const workspaceId = connection.workspaceId;
   let closed = false;
   return {
