@@ -52,6 +52,9 @@ import {
   TabPreviewShot,
   tabPreviewIcon,
 } from "./TabPreviewShot";
+import { isWorkspaceHost } from "../host";
+import { activeWorkspace } from "../remoteExecution/workspace";
+import { workspaceColor } from "../environments/workspaceColors";
 
 export type { SubTab, RailChip };
 
@@ -403,6 +406,9 @@ function PaneBarImpl({
   activeTabElRef,
 }: PaneBarProps) {
   const { links: tailnetLinks } = useTailnetRemote();
+  const primaryWorkspaceColor = workspaceColor(
+    isWorkspaceHost() ? activeWorkspace()?.connection.workspaceId : "local",
+  );
   // Harbor tabs: the docked active-tab shape is a single element that glides
   // between tabs, staying fused with the editor surface below, instead of the
   // .tab-active styling teleporting. We measure the active tab (via the ref the
@@ -613,6 +619,12 @@ function PaneBarImpl({
               )}
               {group.shown.map((tab) => {
                 const link = tab.type === "terminal" ? tailnetLinkOf(tab, tailnetLinks) : undefined;
+                const isForeignMachine =
+                  tab.type === "terminal" && Boolean(tab.machine && (tab.viaAll || tab.machine !== "local"));
+                const tabWsColor =
+                  tab.type === "terminal" && tab.machine
+                    ? workspaceColor(tab.machine)
+                    : primaryWorkspaceColor;
                 return (
                 <Fragment key={tab.id}>
                 <div
@@ -626,9 +638,10 @@ function PaneBarImpl({
                     tab.id === stripDrag.dragId ? "tab-dragging" : ""
                   } ${
                     tab.type === "terminal" && tabMemoryWarning?.(tab) ? "tab-memory-warning" : ""
-                  } ${tab.type === "terminal" && tab.machine && tab.machine !== "local" ? "tab-remote" : ""} ${
+                  } ${isForeignMachine ? "tab-remote" : ""} ${
                     link ? "tab-tailnet" : ""
                   }`}
+                  style={{ ["--ws-color" as string]: tabWsColor } as React.CSSProperties}
                   {...stripDrag.itemProps(tab.id)}
                   onMouseEnter={(e) => armHoverPreview(tab, e.currentTarget)}
                   onMouseLeave={cancelHoverPreview}
@@ -656,7 +669,7 @@ function PaneBarImpl({
                         }`}
                         aria-hidden
                       />
-                      {tab.machine && tab.machine !== "local" && (
+                      {isForeignMachine && (
                         <span className="tab-machine" title={`Running on ${tab.machineName ?? "another workspace"}`}>
                           {tab.machineName ?? "WS"}
                         </span>

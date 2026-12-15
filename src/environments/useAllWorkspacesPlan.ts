@@ -1,10 +1,9 @@
-// Reads every running machine for "All workspaces" and plans where each of
+// Reads every reachable machine for "All workspaces" and plans where each of
 // their projects and terminals goes (allProjects.ts). One poller for the
-// window, so a project that is asleep here, or that only another machine has,
-// is still accounted for: per-project polling only ever ran inside an open,
-// awake project and never saw the rest.
+// window, running all machine reads in parallel with incremental publishing so
+// an offline or sleeping host never blocks the rest of the strip.
 //
-// Running machines only: reading one never wakes or resumes it.
+// Running machines only: reading one never wakes or resumes a cloud VM.
 import { useEffect, useRef, useState } from "react";
 import { invoke as hostInvoke, isRemoteHost, isWorkspaceHost } from "../host";
 import { nativeHost } from "../host/native";
@@ -16,37 +15,59 @@ import { machineBadge, parseMachineSessions, THIS_MAC_ENV, workspacesToJoin } fr
 import { planAllWorkspaces, type AllPlan, type MachineRead, type StoreProject } from "./allProjects";
 
 const POLL_MS = 15_000;
-const READ_TIMEOUT_MS = 10_000;
+const READ_TIMEOUT_MS = 8_000;
 /** A machine that did not answer is left alone this long. */
 const UNREACHABLE_MS = 60_000;
 
-export const EMPTY_PLAN: AllPlan = { joins: new Map(), visiting: [] };
+export const EMPTY_PLAN: AllPlan = { joins: new Map(), joinMachines: new Map(), visiting: [] };
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
-function withTimeout<T>(run: Promise<T>): Promise<T> {
+export function withTimeout<T>(run: Promise<T>, ms = READ_TIMEOUT_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     run,
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("timed out")), READ_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new Error("timed out")), ms);
     }),
   ]).finally(() => clearTimeout(timer));
 }
 
-/** A machine's store and live terminals. Throws when it cannot be read. */
-export async function readMachine(env: string, name: string, invoke: Invoke): Promise<MachineRead> {
-  const [text, stats] = await Promise.all([
-    withTimeout(invoke<string>("store_load")),
-    withTimeout(invoke<unknown>("pty_stats")),
+function parseStorePayload(text: unknown): { projects: StoreProject[]; openIds: string[] } {
+  try {
+    const store = (typeof text === "string" ? JSON.parse(text) : text) as {
+      projects?: StoreProject[];
+      openIds?: string[];
+    } | null;
+    return {
+      projects: Array.isArray(store?.projects) ? store.projects : [],
+      openIds: Array.isArray(store?.openIds) ? store.openIds : [],
+    };
+  } catch {
+    return { projects: [], openIds: [] };
+  }
+}
+
+/** A machine's store and live terminals. Tolerates partial failure (e.g. a
+ *  missing store while live terminals exist) and throws only when neither
+ *  command can be read. */
+export async function readMachine(env: string, name: string, invoke: Invoke, timeoutMs = READ_TIMEOUT_MS): Promise<MachineRead> {
+  const [storeResult, statsResult] = await Promise.allSettled([
+    withTimeout(invoke<string>("store_load"), timeoutMs),
+    withTimeout(invoke<unknown>("pty_stats"), timeoutMs),
   ]);
-  const store = (typeof text === "string" ? JSON.parse(text) : text) as { projects?: StoreProject[]; openIds?: string[] } | null;
+  if (storeResult.status === "rejected" && statsResult.status === "rejected") {
+    throw storeResult.reason;
+  }
+  const { projects, openIds } =
+    storeResult.status === "fulfilled" ? parseStorePayload(storeResult.value) : { projects: [], openIds: [] };
+  const sessions = statsResult.status === "fulfilled" ? parseMachineSessions(statsResult.value) : [];
   return {
     env,
     name: machineBadge(name),
-    projects: Array.isArray(store?.projects) ? store.projects : [],
-    openIds: Array.isArray(store?.openIds) ? store.openIds : [],
-    sessions: parseMachineSessions(stats),
+    projects,
+    openIds,
+    sessions,
   };
 }
 
@@ -77,65 +98,90 @@ export class MachineReads<M> {
   }
 }
 
+export interface MachineTarget<M> {
+  key: string;
+  env: string;
+  load: () => Promise<{ read: MachineRead; machine: M }>;
+}
+
+/** Run every machine read in parallel, invoking `onProgress` as each machine
+ *  resolves in stable target order so fast machines show immediately even when
+ *  another machine is offline or timing out. */
+export async function readTargetsInParallel<M>(
+  targets: readonly MachineTarget<M>[],
+  memory: MachineReads<M>,
+  onProgress: (reads: MachineRead[], machines: Map<string, M>) => void,
+): Promise<{ reads: MachineRead[]; machines: Map<string, M> }> {
+  const results = new Map<string, { read: MachineRead; machine: M }>();
+  const snapshot = () => {
+    const reads: MachineRead[] = [];
+    const machines = new Map<string, M>();
+    for (const target of targets) {
+      const got = results.get(target.env);
+      if (!got) continue;
+      reads.push(got.read);
+      machines.set(target.env, got.machine);
+    }
+    return { reads, machines };
+  };
+
+  await Promise.allSettled(
+    targets.map(async (target) => {
+      const got = await memory.get(target.key, target.load);
+      if (!got) return;
+      results.set(target.env, got);
+      const current = snapshot();
+      onProgress(current.reads, current.machines);
+    }),
+  );
+
+  return snapshot();
+}
+
 /** Same plan? Compared by what the strip shows, so an unchanged pass does not re-render. */
 function planKey(plan: AllPlan): string {
   const joins = [...plan.joins].map(([id, list]) => `${id}=${list.map((s) => `${s.env}:${s.session.id}:${s.session.title ?? ""}`).join(",")}`);
-  const visiting = plan.visiting.map((v) => `${v.id}|${v.name}|${v.machines.join(",")}|${v.sessions.map((s) => `${s.env}:${s.session.id}:${s.session.title ?? ""}`).join(",")}`);
-  return [...joins.sort(), "#", ...visiting].join("\n");
+  const joinMachines = [...plan.joinMachines].map(([id, list]) => `${id}:${list.map((b) => `${b.env}:${b.name}:${b.color}`).join(",")}`);
+  const visiting = plan.visiting.map(
+    (v) =>
+      `${v.id}|${v.name}|${v.machines.join(",")}|${(v.machineBadges ?? []).map((b) => `${b.env}:${b.color}`).join(",")}|${v.sessions.map((s) => `${s.env}:${s.session.id}:${s.session.title ?? ""}`).join(",")}`,
+  );
+  return [...joins.sort(), "@", ...joinMachines.sort(), "#", ...visiting].join("\n");
 }
 
 export function useAllWorkspacesPlan(on: boolean, primary: readonly StoreProject[]): AllPlan {
   const [plan, setPlan] = useState<AllPlan>(EMPTY_PLAN);
   const primaryRef = useRef(primary);
   primaryRef.current = primary;
+  const replanRef = useRef<(() => void) | null>(null);
+  const primarySig = primary
+    .map((p) => `${p.id}:${p.name}:${p.components.map((c) => c.path).join(",")}`)
+    .join("|");
+
   useEffect(() => {
     if (!on) {
       leaveThisMac();
+      replanRef.current = null;
       setPlan(EMPTY_PLAN);
       return;
     }
     let live = true;
     let running = false;
     let lastKey = "";
+    let latestReads: MachineRead[] = [];
+    let latestMachines = new Map<string, RepoMachine>();
+    let buildSeq = 0;
     const memory = new MachineReads<RepoMachine>();
     const here = (): RepoMachine => ({
       env: isRemoteHost() ? `remote:${activeWorkspace()?.connection.workspaceId ?? "active"}` : THIS_MAC_ENV,
       invoke: hostInvoke,
       desktop: !isRemoteHost(),
     });
-    const pass = async () => {
-      const reads: MachineRead[] = [];
-      const machines = new Map<string, RepoMachine>();
-      const attempt = async (key: string, env: string, connect: () => Promise<{ name: string; invoke: Invoke; desktop?: boolean }>) => {
-        const got = await memory.get(key, async () => {
-          const machine = await connect();
-          return {
-            read: await readMachine(env, machine.name, machine.invoke),
-            machine: { env, invoke: machine.invoke, desktop: machine.desktop },
-          };
-        });
-        if (!got) return;
-        reads.push(got.read);
-        machines.set(env, got.machine);
-      };
-      // While a workspace is the window's own machine, this Mac is one of the others.
-      if (isWorkspaceHost()) {
-        joinThisMac();
-        await attempt(THIS_MAC_ENV, THIS_MAC_ENV, async () => ({
-          name: "This Mac",
-          invoke: (command, args) => nativeHost.invoke(command, args),
-          desktop: true,
-        }));
-      }
-      await savedMachines();
-      if (!live) return;
-      for (const workspace of workspacesToJoin(peekMachines(), activeWorkspace()?.connection.workspaceId)) {
-        await attempt(workspace.id, `remote:${workspace.id}`, async () => {
-          const machine = await connectMachine(workspace.id);
-          return { name: machine.name, invoke: machine.invoke };
-        });
-        if (!live) return;
-      }
+
+    const rebuild = async (reads: MachineRead[], machines: Map<string, RepoMachine>) => {
+      latestReads = reads;
+      latestMachines = machines;
+      const seq = ++buildSeq;
       const primaryMachine = here();
       const next = await planAllWorkspaces(
         primaryRef.current,
@@ -146,13 +192,67 @@ export function useAllWorkspacesPlan(on: boolean, primary: readonly StoreProject
           const found = await Promise.all(project.components.map((c) => repoResolver.repoOf(machine, c.path)));
           return found.filter((repo): repo is NonNullable<typeof repo> => !!repo);
         },
+        "primary",
+        async (env, dir) => {
+          const machine = env === "primary" ? primaryMachine : machines.get(env);
+          if (!machine) return null;
+          return repoResolver.repoOf(machine, dir);
+        },
       );
-      if (!live) return;
+      if (!live || seq !== buildSeq) return;
       const key = planKey(next);
       if (key === lastKey) return;
       lastKey = key;
       setPlan(next);
     };
+
+    replanRef.current = () => {
+      void rebuild(latestReads, latestMachines);
+    };
+
+    const pass = async () => {
+      const targets: MachineTarget<RepoMachine>[] = [];
+      // While a workspace is the window's own machine, this Mac is one of the others.
+      if (isWorkspaceHost()) {
+        joinThisMac();
+        targets.push({
+          key: THIS_MAC_ENV,
+          env: THIS_MAC_ENV,
+          load: async () => {
+            const invoke: Invoke = (command, args) => nativeHost.invoke(command, args);
+            return {
+              read: await readMachine(THIS_MAC_ENV, "This Mac", invoke),
+              machine: { env: THIS_MAC_ENV, invoke, desktop: true },
+            };
+          },
+        });
+      }
+      await savedMachines();
+      if (!live) return;
+      for (const workspace of workspacesToJoin(peekMachines(), activeWorkspace()?.connection.workspaceId)) {
+        const env = `remote:${workspace.id}`;
+        targets.push({
+          key: workspace.id,
+          env,
+          load: async () => {
+            // Bound BOTH connect and read so a sleeping/offline machine never hangs the strip.
+            const machine = await withTimeout(connectMachine(workspace.id));
+            return {
+              read: await readMachine(env, machine.name, machine.invoke),
+              machine: { env, invoke: machine.invoke },
+            };
+          },
+        });
+      }
+
+      const finalSnapshot = await readTargetsInParallel(targets, memory, (reads, machines) => {
+        if (!live) return;
+        void rebuild(reads, machines);
+      });
+      if (!live) return;
+      await rebuild(finalSnapshot.reads, finalSnapshot.machines);
+    };
+
     const tick = async () => {
       if (running) return;
       running = true;
@@ -164,12 +264,26 @@ export function useAllWorkspacesPlan(on: boolean, primary: readonly StoreProject
         running = false;
       }
     };
+    const onMachinesChanged = () => void tick();
+    if (typeof window !== "undefined") {
+      window.addEventListener("canopy:machines-changed", onMachinesChanged);
+    }
     void tick();
     const timer = setInterval(() => void tick(), POLL_MS);
     return () => {
       live = false;
+      replanRef.current = null;
       clearInterval(timer);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("canopy:machines-changed", onMachinesChanged);
+      }
     };
   }, [on]);
+
+  useEffect(() => {
+    if (!on) return;
+    replanRef.current?.();
+  }, [on, primarySig]);
+
   return plan;
 }

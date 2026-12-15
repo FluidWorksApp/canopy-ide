@@ -63,17 +63,24 @@ const KNOWN_TTL_MS = 10 * 60_000;
 /** "Not a repository" is asked again sooner: `git init` and `git remote add` happen. */
 const UNKNOWN_TTL_MS = 60_000;
 
-const inside = (dir: string, root: string): boolean => dir === root || dir.startsWith(`${root.replace(/\/+$/, "")}/`);
+const norm = (dir: string): string => dir.replace(/\\/g, "/").replace(/\/+$/, "");
+const isAbsolutePath = (dir: string): boolean => /^(?:\/|[A-Za-z]:[\\/])/.test(dir);
+const inside = (dir: string, root: string): boolean => {
+  const d = norm(dir);
+  const r = norm(root);
+  return d === r || d.startsWith(`${r}/`);
+};
 
 /** The checkout a folder belongs to: the folder is the component, is inside
  *  it, is inside its repository, or is one of the repository's `-wt-<name>`
  *  worktrees (Canopy's own naming, teleport/deps.ts). */
 export function checkoutFor(dir: string, checkouts: readonly SavedCheckout[]): SavedCheckout | undefined {
+  const normalizedDir = norm(dir);
   let best: SavedCheckout | undefined;
   let bestLength = -1;
   for (const c of checkouts) {
-    const root = (c.root || c.dir).replace(/\/+$/, "");
-    const matches = inside(dir, c.dir) || inside(dir, root) || dir.startsWith(`${root}-wt-`);
+    const root = norm(c.root || c.dir);
+    const matches = inside(normalizedDir, c.dir) || inside(normalizedDir, root) || normalizedDir.startsWith(`${root}-wt-`);
     // The deepest root wins: a repository nested in another is its own.
     if (matches && root.length > bestLength) {
       best = c;
@@ -98,7 +105,7 @@ export class RepoResolver {
   /** The repository `dir` on `machine` is a checkout of, or null. Never rejects:
    *  a machine that cannot answer is "unknown", which matches nothing. */
   repoOf(machine: RepoMachine, dir: string): Promise<RepoId | null> {
-    if (!dir || !dir.startsWith("/")) return Promise.resolve(null);
+    if (!dir || !isAbsolutePath(dir)) return Promise.resolve(null);
     const key = `${machine.env}\n${dir}`;
     const hit = this.known.get(key);
     if (hit && this.now() - hit.at < (hit.repo ? KNOWN_TTL_MS : UNKNOWN_TTL_MS)) return Promise.resolve(hit.repo);

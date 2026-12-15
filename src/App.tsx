@@ -134,6 +134,7 @@ import { startRemoteAndroid } from "./devices/remoteAndroidLive";
 import { AllWorkspacesView } from "./components/AllWorkspacesView";
 import { useAllWorkspaces } from "./remoteExecution/allMode";
 import { useAllWorkspacesPlan } from "./environments/useAllWorkspacesPlan";
+import { workspaceColor } from "./environments/workspaceColors";
 import { isVisitingId, type ForeignSession } from "./environments/allProjects";
 import { openOnThisMac, takeOpenOnThisMac } from "./environments/openOnThisMac";
 import { THIS_MAC } from "./machines/ops";
@@ -3768,10 +3769,17 @@ export default function App() {
   // (environments/allProjects.ts). Projects only other machines have are held
   // here, never in `ws`: `ws` is this machine's saved workspace.
   const allMode = useAllWorkspaces();
-  const allPlan = useAllWorkspacesPlan(allMode, ws.projects);
+  const allPlan = useAllWorkspacesPlan(allMode, openProjects);
   const [visitingActive, setVisitingActive] = useState<string | null>(null);
   /** The machine this window runs on, named the way the strip names machines. */
   const windowMachineName = isWorkspaceHost() ? (activeWorkspace()?.connection.workspaceName ?? "this workspace") : "This Mac";
+  const windowMachine = useMemo(
+    () => ({
+      name: windowMachineName,
+      color: workspaceColor(isWorkspaceHost() ? activeWorkspace()?.connection.workspaceId : "local"),
+    }),
+    [windowMachineName],
+  );
   // Choosing one of this machine's projects (a click, a digit, a link) leaves
   // the visiting one.
   useEffect(() => setVisitingActive(null), [ws.activeId]);
@@ -3780,7 +3788,15 @@ export default function App() {
       ? visitingActive
       : ws.activeId;
   const visitingTabs = useMemo(
-    () => (allMode ? allPlan.visiting.map(({ id, name, machines }) => ({ id, name, machines })) : []),
+    () =>
+      allMode
+        ? allPlan.visiting.map(({ id, name, machines, machineBadges }) => ({
+            id,
+            name,
+            machines,
+            machineBadges,
+          }))
+        : [],
     [allMode, allPlan],
   );
   /** Asleep here, but running on another machine: its live terminals show
@@ -4665,6 +4681,9 @@ export default function App() {
         projects={ws.projects}
         openProjects={openProjects}
         activeId={shownActiveId}
+        allMode={allMode}
+        windowMachine={windowMachine}
+        joinMachines={allMode ? allPlan.joinMachines : undefined}
         visiting={visitingTabs}
         liveElsewhere={liveElsewhere}
         pendingCount={pendingCount}

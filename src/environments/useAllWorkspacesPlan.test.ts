@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { MachineReads, readMachine } from "./useAllWorkspacesPlan";
+import { MachineReads, readMachine, readTargetsInParallel, withTimeout } from "./useAllWorkspacesPlan";
 import type { MachineRead } from "./allProjects";
 
-const read = (name: string): MachineRead => ({ env: "remote:a", name, projects: [], openIds: [], sessions: [] });
+const read = (name: string, env = "remote:a"): MachineRead => ({ env, name, projects: [], openIds: [], sessions: [] });
 
 describe("MachineReads", () => {
   it("keeps a machine's last read through a failed pass, and waits before asking again", async () => {
@@ -39,5 +39,66 @@ describe("readMachine", () => {
     expect(got.name).toBe("A very long wo");
     expect(got.openIds).toEqual(["p"]);
     expect(got.sessions).toEqual([{ id: 4, cwd: "/w/p", title: "agent" }]);
+  });
+
+  it("keeps live terminals when store_load fails, and throws only when both fail", async () => {
+    const partial = vi.fn(async (command: string) => {
+      if (command === "store_load") throw new Error("no store");
+      return [{ id: 7, cwd: "/repo/wt", title: "codex" }];
+    }) as never;
+    const got = await readMachine("remote:a", "linux", partial);
+    expect(got.projects).toEqual([]);
+    expect(got.sessions).toEqual([{ id: 7, cwd: "/repo/wt", title: "codex" }]);
+
+    const broken = vi.fn(async () => {
+      throw new Error("unreachable");
+    }) as never;
+    await expect(readMachine("remote:a", "linux", broken)).rejects.toThrow("unreachable");
+  });
+});
+
+describe("readTargetsInParallel", () => {
+  it("publishes fast machines immediately without waiting on an offline or hanging host", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const memory = new MachineReads<string>();
+    const snapshots: string[][] = [];
+    let releaseHanging!: () => void;
+    const hanging = new Promise<never>(() => {
+      releaseHanging = () => {};
+    });
+    void releaseHanging;
+
+    const promise = readTargetsInParallel(
+      [
+        {
+          key: "local",
+          env: "local",
+          load: async () => ({ read: read("This Mac", "local"), machine: "m-local" }),
+        },
+        {
+          key: "offline-mini",
+          env: "remote:mini",
+          load: () => withTimeout(hanging, 25),
+        },
+        {
+          key: "fast-linux",
+          env: "remote:linux",
+          load: async () => ({ read: read("Linux", "remote:linux"), machine: "m-linux" }),
+        },
+      ],
+      memory,
+      (reads) => {
+        snapshots.push(reads.map((r) => r.name));
+      },
+    );
+
+    // Before the 25ms timeout on offline-mini fires, fast machines must already have published!
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(snapshots.length).toBeGreaterThanOrEqual(1);
+    expect(snapshots.some((s) => s.includes("This Mac") && s.includes("Linux"))).toBe(true);
+
+    const final = await promise;
+    expect(final.reads.map((r) => r.name)).toEqual(["This Mac", "Linux"]);
   });
 });
