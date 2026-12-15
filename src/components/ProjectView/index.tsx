@@ -2111,7 +2111,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
      *  Resolves true when it did; false falls back to the switch dialog. */
     onRemote?: (target: Target, name: string) => Promise<RemoteStart>) => {
     const outcome = await resolveProjectMachineLaunch({
-      project: { id: project.id, name: project.name },
+      project: { id: project.mirroredFrom && !project.mirrorIncomplete ? project.mirroredFrom : project.id, name: project.name },
       agentKind,
       requested: machine,
     });
@@ -2160,7 +2160,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
     // something to know, never a reason to refuse an agent.
     if (outcome.decision.warning) onNotice(outcome.decision.warning, "warn");
     return true;
-  }, [onNotice, project.id, project.name]);
+  }, [onNotice, project.id, project.mirroredFrom, project.mirrorIncomplete, project.name]);
   const rootsRef = useRef(roots);
   rootsRef.current = roots;
 
@@ -8256,6 +8256,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       icon?: string;
       env?: [string, string][];
       profile?: string;
+      envId?: string;
     }) => {
       const pending = pendingSplitRef.current;
       if (!pending) return null;
@@ -8282,6 +8283,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
         terminal.profile,
         true,
         groupId,
+        undefined,
+        undefined,
+        terminal.envId,
       );
       setTabs((prev) =>
         prev.map((t) =>
@@ -10545,9 +10549,27 @@ const ProjectViewBody = memo(function ProjectViewBody({
           if (profileId && profileId !== DEFAULT_PROFILE)
             onNotice(`${cli.name} on ${name} uses that workspace's own sign-in, not the account chosen here.`, "info");
           // A setup that left work behind there hands it to this agent first.
-          const seed = withSetupFollowUp(takeSetupFollowUp(remote.workspaceId, project.id), remoteSeedRef.current);
+          const seed = withSetupFollowUp(takeSetupFollowUp(remote.workspaceId, canonicalProjectId(project)), remoteSeedRef.current);
           remoteSeedRef.current = undefined;
-          const terminalId = addTerminal(prepared.cwd, launchCommand(cli), cli.name, cli.icon, false, undefined, undefined, true, undefined, undefined, undefined, connected.env);
+          // Local Settings -> Agents path overrides (e.g. /opt/homebrew/bin/claude)
+          // belong to this computer, not the remote host: launch using the CLI's
+          // canonical command name on the remote machine.
+          const remoteCli = cli.rebound ? (AGENT_CLIS.find((c) => c.id === cli.id) ?? cli) : cli;
+          // Best-effort: ensure Canopy hooks are installed on the target BYOM host
+          // so agent lifecycle events, digests and gates work even when the user
+          // never switched the whole window to that workspace.
+          void connected.invoke<boolean>("agent_hooks_installed", { agent: cli.id })
+            .then((ok) => (ok ? undefined : connected.invoke("setup_agent_hooks", { agent: cli.id })))
+            .catch(() => {});
+          const terminalId = pendingSplitRef.current
+            ? completePendingSplit({
+                cwd: prepared.cwd,
+                command: launchCommand(remoteCli),
+                title: cli.name,
+                icon: cli.icon,
+                envId: connected.env,
+              })
+            : addTerminal(prepared.cwd, launchCommand(remoteCli), cli.name, cli.icon, false, undefined, undefined, true, undefined, undefined, undefined, connected.env);
           if (terminalId && seed) pendingTerminalPrompts.current.set(terminalId, seed);
           return { kind: "started" };
         } catch (error) {
@@ -10670,7 +10692,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
           );
           // This window is on the machine a setup just left work on.
           const machineId = activeWorkspace()?.connection.workspaceId;
-          const brief = machineId ? takeSetupFollowUp(machineId, project.id) : undefined;
+          const brief = machineId ? takeSetupFollowUp(machineId, canonicalProjectId(project)) : undefined;
           if (id && brief) pendingTerminalPrompts.current.set(id, brief);
         }
       } else if (cli.rebound || !cli.install) {
@@ -14294,10 +14316,11 @@ const ProjectViewBody = memo(function ProjectViewBody({
             installed={installed}
             placement={{
               project: {
-                id: project.id,
+                id: canonicalProjectId(project),
                 name: project.name,
                 components: project.components.map((c) => ({ componentId: c.id, label: c.label })),
               },
+              directRemote: true,
             }}
             onStartNew={(agentId, decision) => {
               if (decision?.target && decision.target.kind === "remote" && !canLaunchOnActiveTarget(decision.target)) {
@@ -14374,7 +14397,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             installed={installed}
             placement={{
               project: {
-                id: project.id,
+                id: canonicalProjectId(project),
                 name: project.name,
                 components: project.components.map((c) => ({ componentId: c.id, label: c.label })),
               },
@@ -14417,7 +14440,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             installed={installed}
             placement={{
               project: {
-                id: project.id,
+                id: canonicalProjectId(project),
                 name: project.name,
                 components: project.components.map((c) => ({ componentId: c.id, label: c.label })),
               },

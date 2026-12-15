@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import { RemoteExecutionClient, remoteEndpoint } from "./client";
+import { connectionKey, connectionStateOf, reportConnection } from "./connectionState";
 afterEach(() => vi.unstubAllGlobals());
 it("requires TLS off loopback and rejects credentials in endpoints", () => {
   expect(remoteEndpoint("http://127.0.0.1:8787")).toBe("http://127.0.0.1:8787");
@@ -64,4 +65,15 @@ it('retries only admission rejection and never repeats an admitted mutation afte
  await expect(client.workspace('alice','/files/write',{path:'/workspace/test',content:'test'})).resolves.toEqual({saved:true});expect(fetcher).toHaveBeenCalledTimes(2);
  fetcher.mockClear().mockResolvedValue(new Response(JSON.stringify({error:'backend unavailable'}),{status:500}));
  await expect(client.workspace('alice','/files/write',{path:'/workspace/test',content:'test'})).rejects.toThrow('backend unavailable');expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('does not flip connection state to reconnecting on 503 not-installed from BYOM canopy-host',async()=>{
+ const endpoint='http://127.0.0.1:8787';
+ const key=connectionKey(endpoint,'work-byom');
+ reportConnection(key,'connected');
+ const fetcher=vi.fn().mockResolvedValue(new Response(JSON.stringify({error:'unavailable',reason:'not-installed',message:'This host does not run the Canopy service'}),{status:503}));
+ vi.stubGlobal('fetch',fetcher);
+ const client=new RemoteExecutionClient(endpoint,'token');
+ await expect(client.workspace('work-byom','/harness/query',{store:'mesh',action:'list'})).rejects.toThrow('unavailable');
+ expect(connectionStateOf(key).phase).toBe('connected');
 });

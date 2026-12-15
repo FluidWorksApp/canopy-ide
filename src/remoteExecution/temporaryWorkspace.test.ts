@@ -68,11 +68,14 @@ describe("openSavedMachine", () => {
   });
 
   it("opens a saved machine with its own credential and folder, leaving the window where it is", async () => {
-    const d = make();
+    const host = { invoke: vi.fn(async () => "ok") as never, dispose: vi.fn(), root: "/workspace" };
+    const d = make({ makeHost: vi.fn(() => host) });
     const ws = await openSavedMachine("http://box.tail1234.ts.net:8787/work-0a1b2c3d", d);
     expect(d.saved).toHaveBeenCalledWith("http://box.tail1234.ts.net:8787/work-0a1b2c3d");
     expect(d.open).toHaveBeenCalledWith(box);
     expect(ws.root).toBe("/home/me/work");
+    // Host itself must adopt the reported BYOM root so remote PTY spawns do not reject /home/.../work against /workspace.
+    expect(host.root).toBe("/home/me/work");
     expect(ws.connection?.()).toEqual(box);
     expect(ws.workspaceName).toBe("box");
   });

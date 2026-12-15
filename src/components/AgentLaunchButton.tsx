@@ -20,6 +20,7 @@ import {
   setLastSelectedPreference,
 } from "../placement/preferences";
 import {
+  sameTarget,
   targetKey,
   type DisplayTarget,
   type PlacementDecision,
@@ -39,6 +40,9 @@ export interface LaunchPlacement {
   targets?: DisplayTarget[];
   /** Optional host-shell transition seam for tests or embedding surfaces. */
   onTransition?: (target: Target) => void | Promise<void>;
+  /** When true, remote targets on another machine are passed directly to `onStart`
+   *  so the caller can start there without switching the window. */
+  directRemote?: boolean;
   /** The decision for this agent now. Defaults to the stored preferences and
    *  live resources; injectable so callers and tests can supply their own. */
   decide?: (agentId: string, requested: Preference) => Promise<PlacementDecision>;
@@ -54,7 +58,16 @@ async function defaultDecide(project: { id: string; name: string }, agentId: str
   // Loaded on demand: gathering pulls in the workspace clients.
   const { gatherUnified, projectAvailability } = await import("../placement/gather");
   const g = await gatherUnified();
-  if (g.discoveryFailures.length) throw new Error(g.discoveryFailures.join(" "));
+  if (g.discoveryFailures.length) {
+    const knownOwn =
+      requested.mode === "target" &&
+      requested.target.kind === "remote" &&
+      g.targets.some((t) => t.kind === "own" && sameTarget(t.target, requested.target));
+    const localOrAuto =
+      requested.mode === "automatic" ||
+      (requested.mode === "target" && requested.target.kind === "local");
+    if (!knownOwn && !localOrAuto) throw new Error(g.discoveryFailures.join(" "));
+  }
   return decideLaunch({
     projectId: project.id,
     agentKind: agentId,
@@ -174,6 +187,10 @@ export function AgentLaunchButton({
           return;
         }
         if (!canLaunchOnActiveTarget(decision.target)) {
+          if (placement.directRemote && decision.target.kind === "remote") {
+            onStartDirect(agentId, decision);
+            return;
+          }
           const known = placementTargets.find((item) => targetKey(item.target) === targetKey(decision.target!));
           setTransition({
             target: decision.target,
