@@ -4,6 +4,7 @@ import {
   buildLineageThreads,
   flattenAgents,
   hiddenChildRootTabId,
+  hiddenLineageDescendants,
   isHiddenLineageTab,
   treeForTab,
 } from "./agentHierarchy";
@@ -129,5 +130,22 @@ describe("hidden Lineage helpers", () => {
       { tabId: "parent", active: false },
       { tabId: "c1", active: true },
     ]);
+  });
+
+  it("collects non-exited hidden Lineage descendants so the parent tab reflects active child work", () => {
+    const parent = tab("parent", 10);
+    const runningChild = hiddenChild("c1", 11, 10, 1);
+    const grandChild = hiddenChild("c2", 12, 11, 2);
+    const exitedChild = tab("c3", 13, {
+      exited: true,
+      spawnedTask: { runId: "r3", attemptId: "a3", parentPtyId: 10, depth: 1, hidden: true },
+    });
+    const unrelated = tab("other", 20);
+    const tabs = [parent, runningChild, grandChild, exitedChild, unrelated];
+
+    expect(
+      hiddenLineageDescendants(tabs, new Set(["parent"])).map((t) => t.id),
+    ).toEqual(["c1", "c2"]);
+    expect(hiddenLineageDescendants(tabs, new Set(["other"]))).toEqual([]);
   });
 });

@@ -124,6 +124,23 @@ export function isHiddenLineageTab(
   );
 }
 
+/** Non-exited hidden Lineage descendants owned by any root tab in `rootTabIds`.
+ *  Used so a parent tab in the top strip stays in WORKING / WAITING while one
+ *  of its hidden delegated children is still working or waiting on the user. */
+export function hiddenLineageDescendants(
+  tabs: readonly SubTab[],
+  rootTabIds: ReadonlySet<string>,
+): TermSubTab[] {
+  if (rootTabIds.size === 0) return [];
+  const out: TermSubTab[] = [];
+  for (const tab of tabs) {
+    if (tab.type !== "terminal" || tab.exited || !tab.spawnedTask?.hidden) continue;
+    const rootId = hiddenChildRootTabId(tabs, tab.id);
+    if (rootId && rootTabIds.has(rootId)) out.push(tab);
+  }
+  return out;
+}
+
 export type LineageThreadStatus = "running" | "waiting" | "idle" | "done" | "failed";
 
 export interface LineageThread {

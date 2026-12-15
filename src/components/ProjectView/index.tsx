@@ -34,6 +34,7 @@ import {
 import {
   buildLineageThreads,
   hiddenChildRootTabId,
+  hiddenLineageDescendants,
   isHiddenLineageTab,
   type LineageThreadStatus,
 } from "../../agentHierarchy";
@@ -11163,7 +11164,14 @@ const ProjectViewBody = memo(function ProjectViewBody({
               isAgentTabRef.current(member),
           )
         : [t];
-      const lives = (members.length ? members : [t]).map((member) =>
+      const base = members.length ? members : [t];
+      // Hidden Lineage children have no top-strip tab of their own, so the
+      // parent tab must stay in WORKING / WAITING while a hidden child runs.
+      const descendants = hiddenLineageDescendants(
+        tabs,
+        new Set(base.map((member) => member.id)),
+      );
+      const lives = [...base, ...descendants].map((member) =>
         lifeForPty(member.ptyId),
       );
       const order: LifeState[] = [
