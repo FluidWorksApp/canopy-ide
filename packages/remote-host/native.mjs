@@ -339,7 +339,7 @@ export async function nativeInvoke(command,args={}){
   if(command==='fs_read_file'){const bytes=await boundedRead(await readableFile(target,args.workspaceOnly===true),Math.min(args.maxBytes??1048576,1048576));return {b64:bytes.toString('base64')};}
   // A bounded slice of a file, for reads larger than one answer (a note image).
   if(command==='fs_read_range'){
-   const offset=Number(args.offset??0),length=Math.min(Number(args.length??1048576),1048576);if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(length)||length<0)throw Error('Invalid file range');
+   const offset=Number(args.offset??0),length=Math.min(Number(args.length??1048576),4194304);if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(length)||length<0)throw Error('Invalid file range');
    const handle=await open(await scopedFile(target),'r');try{const size=(await handle.stat()).size;const bytes=Buffer.alloc(Math.max(0,Math.min(length,size-offset)));const {bytesRead}=await handle.read(bytes,0,bytes.length,offset);return {b64:bytes.subarray(0,bytesRead).toString('base64'),size};}finally{await handle.close();}
   }
   if(command==='fs_write_file'||command==='fs_create_file'){const text=command==='fs_create_file'?'':args.content;if(typeof text!=='string'||Buffer.byteLength(text)>1048576)throw Error('Invalid file content');const destination=await scopedFile(target,true);if(command==='fs_create_file')await writeFile(destination,text,{flag:'wx',mode:0o600});else await writeWorkspaceFile(destination,text);return target;}

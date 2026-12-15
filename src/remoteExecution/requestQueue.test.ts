@@ -1,4 +1,4 @@
-import {it,expect} from 'vitest';import {RequestQueue} from './requestQueue';
+import {it,expect} from 'vitest';import {RequestQueue,requestPriority} from './requestQueue';
 it('bounds concurrent requests and admits a desktop action ahead of queued polls',async()=>{
  const queue=new RequestQueue(),releases:Array<()=>void>=[],order:string[]=[];
  const hold=()=>new Promise<void>(resolve=>releases.push(resolve));
@@ -41,4 +41,21 @@ it('refuses an interactive request when the queue is full of interactive work',a
  const work=Array.from({length:96},()=>queue.run(1,async()=>'work'));
  await expect(queue.run(1,async()=>'more')).rejects.toThrow('Workspace is busy');
  releases.forEach(r=>r());await Promise.all([...stalled,...work]);
+});
+it('isolates bulk file transfers into their own lane so large copies never block interactive requests',async()=>{
+ const queue=new RequestQueue(),transfers:Array<()=>void>=[],interactive:Array<()=>void>=[];
+ expect(requestPriority('/workspaces/w/native',{command:'fs_read_range'})).toBe(-1);
+ expect(requestPriority('/workspaces/w/native',{command:'fs_upload_chunk'})).toBe(-1);
+ const copying=Array.from({length:3},()=>queue.run(-1,()=>new Promise<void>(r=>transfers.push(r))));
+ await Promise.resolve();
+ expect(transfers).toHaveLength(2);
+ // Interactive requests still get all 4 slots immediately while transfers are in flight.
+ const ops=Array.from({length:4},()=>queue.run(1,()=>new Promise<void>(r=>interactive.push(r))));
+ await Promise.resolve();
+ expect(interactive).toHaveLength(4);
+ interactive.forEach(r=>r());
+ transfers.shift()!();await Promise.resolve();await Promise.resolve();
+ expect(transfers).toHaveLength(2);
+ transfers.forEach(r=>r());
+ await Promise.all([...copying,...ops]);
 });

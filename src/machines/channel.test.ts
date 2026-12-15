@@ -165,6 +165,36 @@ describe("copyPath", () => {
     await expect(copyPath(there, here, "../outside")).rejects.toThrow(/leaves the repository/);
     await expect(copyPath(there, here, "README.md", "/tmp/x")).rejects.toThrow(/relative/);
   });
+
+  it("retries transient Workspace-is-busy slice failures without aborting the copy", async () => {
+    const { here, there } = await twoCheckouts();
+    const payload = randomBytes(1_500_000);
+    write(there.top, "build/out/app.apk", payload);
+    let busyLeft = 2;
+    const origInvoke = box.invoke;
+    const flakyFrom = {
+      ...there,
+      machine: {
+        ...box,
+        invoke: (async (command: string, args?: Record<string, unknown>) => {
+          if (command === "fs_read_range" && Number(args?.length ?? 0) > 0 && busyLeft > 0) {
+            busyLeft--;
+            throw new Error("Workspace is busy. Try again shortly.");
+          }
+          return origInvoke(command, args);
+        }) as typeof box.invoke,
+      },
+    };
+    const { copyFile } = await import("./channel");
+    const copied = await copyFile(
+      { machine: flakyFrom.machine, root: there.top, rel: "build/out/app.apk" },
+      { machine: here.machine, root: here.top, rel: "build/out/app.apk" },
+      { retryDelaysMs: [0, 0, 0] },
+    );
+    expect(copied).toBe(payload.length);
+    expect(busyLeft).toBe(0);
+    expect(readFileSync(path.join(here.top, "build/out/app.apk")).equals(payload)).toBe(true);
+  });
 });
 
 describe("syncCheckout", () => {
