@@ -149,6 +149,17 @@ describe("RepoResolver", () => {
     expect(await resolver.repoOf(broken, "")).toBeNull();
     expect(await resolver.repoOf(broken, "relative/path")).toBeNull();
   });
+
+  it("accepts Windows absolute paths and worktree checkouts", async () => {
+    const m = machine("local", { "C:\\Users\\dev\\canopy-wt\\src": "https://github.com/acme/canopy.git" });
+    const resolver = new RepoResolver(() => 0);
+    expect(await resolver.repoOf(m, "C:\\Users\\dev\\canopy-wt\\src")).toEqual(canopy);
+    expect(
+      checkoutFor("C:\\Users\\dev\\canopy-wt-fix\\app", [
+        { dir: "C:\\Users\\dev\\canopy", root: "C:\\Users\\dev\\canopy", origin: "git@github.com:acme/canopy.git" },
+      ])?.origin,
+    ).toContain("canopy");
+  });
 });
 
 describe("reposOf", () => {

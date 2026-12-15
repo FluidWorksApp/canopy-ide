@@ -3,12 +3,13 @@
 // those machines' live terminals and nothing else: no folders (they are on the
 // other machine), no launching (a new terminal would start here), nothing
 // saved. The full project view stays for projects this machine has awake.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Term } from "./Term";
 import { Button } from "./ui";
 import { closedKey, THIS_MAC_ENV } from "../environments/allWorkspaceTabs";
 import { localTabReconnect, remoteTabReconnect, type ReconnectResult } from "../environments/remoteReconnect";
 import type { ForeignSession } from "../environments/allProjects";
+import { workspaceColor } from "../environments/workspaceColors";
 import { rememberedVisitingTab, rememberVisitingTab } from "../tabActivation";
 
 type Reconnect = (env: string, sessionId: number) => Promise<ReconnectResult>;
@@ -115,6 +116,7 @@ export function AllWorkspacesView({
               role="tab"
               aria-selected={a.key === current?.key}
               className={`all-workspaces-tab${a.key === current?.key ? " active" : ""}`}
+              style={{ ["--ws-color" as string]: workspaceColor(a.env) } as CSSProperties}
               onClick={() => selectTab(a.key)}
             >
               <span>{a.title}</span>

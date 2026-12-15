@@ -1,4 +1,5 @@
 import {useAllWorkspaces,setAllWorkspaces} from './allMode';
+import {workspaceColor} from '../environments/workspaceColors';
 import {workspaceTabs as buildWorkspaceTabs,workspaceTabId,type SavedWorkspaceTab,type WorkspaceTab} from './workspaceTabs';
 import {WorkspaceHibernateProgress,type HibernateOperation} from './WorkspaceHibernateProgress';
 import {HibernateCancelled,waitForWorkspaceStopped,type ConfirmOthers,type HibernateProgressListener} from './hibernateWorkspace';
@@ -279,14 +280,16 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
   }
   const rowFor=(tab:WorkspaceTab):WorkspaceMenuRow=>{
     const isActive=tab.id===activeId;
-    if(tab.id==='local')return {id:'local',name:'Local workspace',kind:'local',detail:'This Mac',tone:'quiet',active:isActive};
+    if(tab.id==='local')return {id:'local',name:'Local workspace',kind:'local',detail:'This Mac',tone:'quiet',active:isActive,color:workspaceColor('local')};
+    const wsKey=tab.managedId??tab.workspaceId??tab.id.slice(tab.id.lastIndexOf('/')+1);
+    const color=workspaceColor(wsKey);
     const workspace=managed.find(w=>w.id===tab.managedId),lifecycle=workspace?workspaceLifecycle(workspace):null,transitioning=lifecycle==='stopping'||lifecycle==='deleting';
     // A stopping workspace reads as stopping everywhere, even while this
     // window is still attached to it and its connection is dropping.
-    if(isActive&&active)return transitioning&&workspace?{id:tab.id,name:tab.workspaceName,kind:'managed',detail:workspaceStatus(workspace).label,tone:'attention',active:true}:{id:tab.id,name:tab.workspaceName,kind:tab.managedId?'managed':'saved',detail:connectionLabel(connectionState),tone:connectionState.phase==='connected'?'running':connectionState.phase==='authentication-error'?'danger':'attention',active:true};
+    if(isActive&&active)return transitioning&&workspace?{id:tab.id,name:tab.workspaceName,kind:'managed',detail:workspaceStatus(workspace).label,tone:'attention',active:true,color}:{id:tab.id,name:tab.workspaceName,kind:tab.managedId?'managed':'saved',detail:connectionLabel(connectionState),tone:connectionState.phase==='connected'?'running':connectionState.phase==='authentication-error'?'danger':'attention',active:true,color};
     if(workspace){const status=workspaceStatus(workspace),unavailable=workspace.access?.canConnect===false&&workspace.access?.canResume!==true;
-      return {id:tab.id,name:tab.workspaceName,kind:'managed',detail:lifecycle==='stopped'?'Stopped · resumes when opened':status.label,tone:status.tone as WorkspaceMenuRow['tone'],active:false,disabled:transitioning?status.label:unavailable?workspace.access?.connectionUnavailable??'Shared access pending':undefined};}
-    return {id:tab.id,name:tab.workspaceName,kind:'saved',detail:'Your machine',tone:'quiet',active:false};
+      return {id:tab.id,name:tab.workspaceName,kind:'managed',detail:lifecycle==='stopped'?'Stopped · resumes when opened':status.label,tone:status.tone as WorkspaceMenuRow['tone'],active:false,color,disabled:transitioning?status.label:unavailable?workspace.access?.connectionUnavailable??'Shared access pending':undefined};}
+    return {id:tab.id,name:tab.workspaceName,kind:'saved',detail:'Your machine',tone:'quiet',active:false,color};
   };
   const allMode=useAllWorkspaces();
   const menuRows=workspaceTabs.map(rowFor).map(row=>allMode?{...row,active:false}:row);

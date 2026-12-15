@@ -16,6 +16,7 @@ import { TELEPORT_TO_MAC, TeleportFlow } from "../TeleportFlow";
 import type { ForeignSession } from "../../environments/allProjects";
 import { connectMachine, type ConnectedMachine } from "../../environments/live";
 import { closedKey, rememberableTab, sessionsNeedingTabs, THIS_MAC_ENV, withoutClosed } from "../../environments/allWorkspaceTabs";
+import { aliasOf } from "../../environments/ptyRoute";
 import { routeOf } from "../../environments/ptyRoute";
 import { setPendingLaunch, takePendingLaunch, type PendingLaunch } from "../../placement/pendingLaunch";
 import { canonicalProjectId } from "../../placement/identity";
@@ -2056,7 +2057,30 @@ const ProjectViewBody = memo(function ProjectViewBody({
     });
   }, [allWorkspaces]);
   useEffect(() => {
-    if (!visible || !allSessions?.length) return;
+    if (!allWorkspaces || allSessions === undefined) return;
+    // Prune `viaAll` tabs whose remote session has exited or moved out of this project.
+    const liveKeys = new Set(allSessions.map((s) => closedKey(s.env, s.session.id)));
+    const liveAliases = new Set<number>();
+    for (const s of allSessions) {
+      const alias = aliasOf(s.env, s.session.id);
+      if (alias !== undefined) liveAliases.add(alias);
+    }
+    setTabs((prev) => {
+      const kept = prev.filter((t) => {
+        if (t.type !== "terminal" || !t.viaAll) return true;
+        if (t.reconnect) {
+          const key = closedKey(t.machine ?? "", t.reconnect.sessionId);
+          return liveKeys.has(key) || joiningRef.current.has(key);
+        }
+        return t.ptyId != null && liveAliases.has(t.ptyId);
+      });
+      if (kept.length === prev.length) return prev;
+      for (const t of prev) {
+        if (t.type === "terminal" && t.viaAll && !kept.includes(t)) pendingAllDetach.current.push(t);
+      }
+      return kept;
+    });
+    if (!visible || !allSessions.length) return;
     const byEnv = new Map<string, ForeignSession[]>();
     for (const s of allSessions) byEnv.set(s.env, [...(byEnv.get(s.env) ?? []), s]);
     void (async () => {
@@ -2103,7 +2127,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         }
       }
     })();
-  }, [allSessions, visible]);
+  }, [allWorkspaces, allSessions, visible]);
   const pendingAllDetach = useRef<unknown[]>([]);
 
   const prepareMachineLaunch = useCallback(async (agentKind: string, machine: Preference, resume: false | { label?: string; then?: PendingLaunch["then"] } = false,

@@ -269,4 +269,34 @@ describe("TitleBar in All workspaces", () => {
     expect(pill.querySelector(".project-tab-frost")).toBeNull();
     unmount();
   });
+
+  it("renders per-workspace color dots on primary and visiting tabs in All workspaces mode", () => {
+    const own = project("own", "Canopy");
+    const { unmount } = render(
+      <TitleBar
+        {...base}
+        allMode
+        windowMachine={{ name: "This Mac", color: "#60a5fa" }}
+        joinMachines={new Map([["own", [{ env: "remote:linux", name: "linux", color: "#f59e0b" }]]])}
+        projects={[own]}
+        openProjects={[own]}
+        activeId="own"
+        hibernated={{}}
+        visiting={[
+          {
+            id: "all:solo",
+            name: "Solo",
+            machines: ["Mac mini"],
+            machineBadges: [{ env: "remote:mini", name: "Mac mini", color: "#34d399" }],
+          },
+        ]}
+        onSelectProject={() => {}}
+      />,
+    );
+    const ownDots = screen.getByText("Canopy").closest(".project-tab")!.querySelectorAll(".project-tab-ws-dot");
+    expect(ownDots).toHaveLength(2);
+    const soloDots = screen.getByText("Solo").closest(".project-tab")!.querySelectorAll(".project-tab-ws-dot");
+    expect(soloDots).toHaveLength(1);
+    unmount();
+  });
 });
