@@ -138,3 +138,33 @@ it('shows saving phase and preserves Keychain timeout errors instead of blaming 
   expect(screen.getByRole('alert')).toHaveTextContent(msg);
   expect(screen.getByRole('alert').textContent).not.toMatch(/Can't reach/);
 });
+
+it('redeems a one-time #pair= link from canopy-host pair and opens the workspace', async () => {
+  const fetcher = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        token: TOKEN,
+        principalId: 'p1',
+        hostName: 'linux-box',
+        workspaces: [ws('work', '/home/alice/work')],
+      }),
+      { status: 200 },
+    ),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  try {
+    const { onOpen, field } = machineTab();
+    fireEvent.change(field, { target: { value: 'http://box.tail1234.ts.net:8787/connect#pair=ABCD-EFGH' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    });
+    expect(onOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'work', name: 'linux-box' }),
+      { endpoint: 'http://box.tail1234.ts.net:8787', token: TOKEN },
+      false,
+      false,
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

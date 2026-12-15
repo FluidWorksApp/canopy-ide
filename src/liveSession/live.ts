@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { liveTeamSessions, subscribeLiveEvents } from "../teamMessaging/session";
 import { onAgentTurnEnd, onAgentTurnStart } from "../agentTurns";
 import { activeWorkspace } from "../remoteExecution/workspace";
+import { remoteRoot } from "../remoteExecution/remoteRoot";
 import type { LiveOp, LiveTurn } from "../teamMessaging/liveEvents";
 import { openShareDialog, repoRefFor } from "../shareCards";
 import { basename } from "../paths";
@@ -70,9 +71,16 @@ export function seedTurns(turns: { n: number; prompt: string; files: string[]; s
     }));
 }
 
-/** The project a cloud workspace terminal runs in, from its directory. */
-export function workspaceProject(cwd: string): string | null {
-  return /^\/workspace\/projects\/([^/]+)/.exec(cwd)?.[1] ?? null;
+/** The project a remote workspace terminal runs in, from its directory. */
+export function workspaceProject(cwd: string, root: string = remoteRoot()): string | null {
+  const dockerMatch = /^\/workspace\/projects\/([^/]+)/.exec(cwd)?.[1];
+  if (dockerMatch) return dockerMatch;
+  const normalized = root.replace(/\/+$/, "");
+  if (normalized && normalized !== "/workspace" && cwd.startsWith(`${normalized}/`)) {
+    const first = cwd.slice(normalized.length + 1).split("/")[0];
+    return first || null;
+  }
+  return null;
 }
 
 /** Shares the agent's terminal in this cloud workspace with the room, view

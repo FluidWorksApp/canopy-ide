@@ -40,7 +40,7 @@ export function LocalProjectImport(){
    await invoke('store_save',{data:JSON.stringify(store)});
   }
   window.location.reload();
- }catch(e){setNotice(`Import stopped: ${String(e)}. Completed projects are saved; any cloned folders remain available in /workspace.`);}finally{setBusy(false);}}
+ }catch(e){setNotice(`Import stopped: ${String(e)}. Completed projects are saved; any cloned folders remain available in ${remoteRoot()}.`);}finally{setBusy(false);}}
  const chosen=sources.filter(s=>s.components.some(c=>selected.includes(c.key))).length;
  return <details className="workspace-import"><summary>Import local projects</summary><p className="workspace-description">Only checked components are cloned; local edits stay here.</p><Button disabled={busy} onClick={()=>void inspect()}>{busy?'Checking projects…':sources.length?'Refresh local projects':'Find local projects'}</Button><div className="workspace-import-list">{sources.map(source=>{
  const available=source.components.filter(c=>!c.error);const count=available.filter(c=>selected.includes(c.key)).length;
