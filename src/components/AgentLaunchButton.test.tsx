@@ -225,6 +225,25 @@ describe("AgentLaunchButton", () => {
       expect(p.onStart).toHaveBeenCalledWith("opencode", expect.objectContaining({ target: { kind: "remote", workspaceId: "w1" } }));
     });
 
+    it("remembers the last selected Run on machine for the next launch without overwriting the agent default", async () => {
+      const p = props();
+      const decide = vi.fn(async () => decision({ target: { kind: "remote", workspaceId: "w1" } }));
+      const targets = [
+        { target: { kind: "local" } as const, name: "This Mac", online: true },
+        { target: { kind: "remote", workspaceId: "w1" } as const, name: "Design Studio", online: true },
+      ];
+      render(<AgentLaunchButton {...p} placement={{ project, targets, decide }} />);
+      fireEvent.click(screen.getByText("Send feedback", { exact: false }).closest("button")!);
+      fireEvent.change(screen.getByRole("combobox", { name: "Run on" }), { target: { value: "remote:w1" } });
+      fireEvent.click(screen.getByRole("button", { name: "Start agent" }));
+      await waitFor(() => expect(decide).toHaveBeenCalledWith("opencode", targetPreference({ kind: "remote", workspaceId: "w1" })));
+
+      // Reopening the launch dialog preselects the last chosen machine instead of resetting to Automatic.
+      fireEvent.click(screen.getByText("Send feedback", { exact: false }).closest("button")!);
+      expect(screen.getByRole("combobox", { name: "Run on" })).toHaveValue("remote:w1");
+      expect(getAgentPreference("opencode")).toEqual({ mode: "inherit" });
+    });
+
     it("offers a named transition instead of launching on the wrong active machine", async () => {
       transitionMocks.active = false;
       const p = props();

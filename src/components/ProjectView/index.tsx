@@ -6,8 +6,7 @@ import {
   type AgentLifeEntry,
 } from "../../agentLifeRegistry";
 import { TELEPORT_CLI_ID } from "../../../shared/agentCliIdentity";
-import { effectivePreference } from "../../placement/balancer";
-import { getAgentPreference, getGlobalPreference, getProjectPreference } from "../../placement/preferences";
+import { initialLaunchPreference, setLastSelectedPreference } from "../../placement/preferences";
 import { remoteComponentFor } from "../../environments/remoteLaunch";
 import { prepareRemoteWorkspace } from "../../environments/remoteWorkspace";
 import { connectedMachines, liveEnvironments } from "../../environments/live";
@@ -1919,10 +1918,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
         }
         const show = (machineTargets?: DisplayTarget[], accounts?: { profiles: { id: string; label: string }[]; initial: string }) => {
           const initialMachine = agentKind
-            ? effectivePreference({
-                preference: getGlobalPreference(),
-                projectPref: getProjectPreference(project.id),
-                agentPref: getAgentPreference(agentKind),
+            ? initialLaunchPreference({
+                projectId: project.id,
+                agentKind,
+                targets: machineTargets,
               })
             : undefined;
           // Choosing an agent is the question "which one", not "in which folder":
@@ -17064,6 +17063,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
             const { resolve } = componentPick;
             setComponentPick(null);
             recordRecentComponent(project.id, component.id);
+            if (machine) setLastSelectedPreference(machine);
             resolve({ component, machine, profileId });
           }}
           onCancel={() => {

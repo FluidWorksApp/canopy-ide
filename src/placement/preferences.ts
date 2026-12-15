@@ -1,10 +1,16 @@
-// Persisted placement preferences: a global default, one per project and one
-// per agent kind. Stored flat in localStorage like src/settings.ts.
+// Persisted placement preferences: a global default, one per project, one per
+// agent kind, and the last machine chosen in a launch picker. Stored flat in
+// localStorage like src/settings.ts.
+import { effectivePreference } from "./balancer";
 import {
   automaticPreference,
   inheritPreference,
+  preferenceKey,
+  sameTarget,
   targetPreference,
+  type DisplayTarget,
   type Preference,
+  type ResolvedPreference,
   type Target,
 } from "./types";
 
@@ -15,6 +21,7 @@ interface Stored {
   global: Preference;
   projects: Record<string, Preference>;
   agents: Record<string, Preference>;
+  lastSelected?: ResolvedPreference;
 }
 
 function target(raw: unknown): Target | null {
@@ -46,6 +53,17 @@ export function parsePreference(raw: unknown, level: Level): Preference {
   return level === "global" ? automaticPreference() : inheritPreference();
 }
 
+function parseLastSelected(raw: unknown): ResolvedPreference | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const value = raw as Record<string, unknown>;
+  if (value.mode === "automatic") return automaticPreference();
+  if (value.mode === "target") {
+    const parsed = target(value.target);
+    if (parsed) return targetPreference(parsed);
+  }
+  return undefined;
+}
+
 export const isPreference = (value: unknown): value is Preference => {
   if (!value || typeof value !== "object") return false;
   const p = value as Record<string, unknown>;
@@ -66,10 +84,12 @@ function clean(raw: unknown): Record<string, Preference> {
 function load(): Stored {
   try {
     const parsed = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    const lastSelected = parseLastSelected(parsed?.lastSelected);
     return {
       global: parsePreference(parsed?.global, "global"),
       projects: clean(parsed?.projects),
       agents: clean(parsed?.agents),
+      ...(lastSelected ? { lastSelected } : {}),
     };
   } catch {
     return { global: automaticPreference(), projects: clean(null), agents: clean(null) };
@@ -87,18 +107,66 @@ function save(stored: Stored) {
 export const getGlobalPreference = (): Preference => load().global;
 export const getProjectPreference = (id: string): Preference => load().projects[id] ?? inheritPreference();
 export const getAgentPreference = (kind: string): Preference => load().agents[kind] ?? inheritPreference();
+export const getLastSelectedPreference = (): ResolvedPreference | null => load().lastSelected ?? null;
 
 export function setGlobalPreference(preference: Preference) {
-  save({ ...load(), global: preference.mode === "inherit" ? automaticPreference() : preference });
+  const stored = load();
+  const next: Stored = {
+    global: preference.mode === "inherit" ? automaticPreference() : preference,
+    projects: stored.projects,
+    agents: stored.agents,
+  };
+  save(next);
 }
 
 function setIn(table: "projects" | "agents", id: string, preference: Preference) {
   const stored = load();
-  const next = { ...stored[table] };
-  if (preference.mode === "inherit") delete next[id];
-  else next[id] = preference;
-  save({ ...stored, [table]: next });
+  const previous = stored[table][id] ?? inheritPreference();
+  const changed = preferenceKey(previous) !== preferenceKey(preference);
+  const nextTable = { ...stored[table] };
+  if (preference.mode === "inherit") delete nextTable[id];
+  else nextTable[id] = preference;
+  const next: Stored = {
+    global: stored.global,
+    projects: table === "projects" ? nextTable : stored.projects,
+    agents: table === "agents" ? nextTable : stored.agents,
+    ...(!changed && stored.lastSelected ? { lastSelected: stored.lastSelected } : {}),
+  };
+  save(next);
 }
 
 export const setProjectPreference = (id: string, preference: Preference) => setIn("projects", id, preference);
 export const setAgentPreference = (kind: string, preference: Preference) => setIn("agents", kind, preference);
+
+export function setLastSelectedPreference(preference: Preference) {
+  const stored = load();
+  const next: Stored = {
+    global: stored.global,
+    projects: stored.projects,
+    agents: stored.agents,
+    ...(preference.mode !== "inherit" ? { lastSelected: preference } : {}),
+  };
+  save(next);
+}
+
+/** Initial "Run on" selection for a launch picker: the last option the user
+ *  picked (when still available online), falling back to the effective saved
+ *  default (agent > project > global > Automatic). */
+export function initialLaunchPreference(input: {
+  projectId: string;
+  agentKind: string;
+  targets?: DisplayTarget[];
+}): ResolvedPreference {
+  const last = getLastSelectedPreference();
+  if (last) {
+    if (last.mode === "automatic" || last.target.kind === "local") return last;
+    if (!input.targets || input.targets.some((item) => item.online && sameTarget(item.target, last.target))) {
+      return last;
+    }
+  }
+  return effectivePreference({
+    preference: getGlobalPreference(),
+    projectPref: getProjectPreference(input.projectId),
+    agentPref: getAgentPreference(input.agentKind),
+  });
+}

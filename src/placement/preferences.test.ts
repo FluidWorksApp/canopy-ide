@@ -58,7 +58,73 @@ describe("placement preferences", () => {
     expect(preferences.getGlobalPreference()).toEqual(automaticPreference());
     localStorage.setItem("canopy:placement:v1", "{nope");
     expect(preferences.getGlobalPreference()).toEqual(automaticPreference());
-    localStorage.setItem("canopy:placement:v1", JSON.stringify({ global: "x", projects: { a: "bogus" } }));
+    localStorage.setItem("canopy:placement:v1", JSON.stringify({ global: "x", projects: { a: "bogus" }, lastSelected: "bogus" }));
     expect(preferences.getProjectPreference("a")).toEqual(inheritPreference());
+    expect(preferences.getLastSelectedPreference()).toBeNull();
+  });
+
+  it("remembers the last selected Run on machine across launches", () => {
+    const local = { kind: "local" as const };
+    const remote = { kind: "remote" as const, workspaceId: "ws-mac-mini" };
+    const targets = [
+      { target: local, name: "This Mac", online: true },
+      { target: remote, name: "CORAAs-Mac-mini.local", online: true },
+    ];
+
+    expect(preferences.initialLaunchPreference({ projectId: "p1", agentKind: "claude", targets })).toEqual(automaticPreference());
+
+    preferences.setLastSelectedPreference(targetPreference(local));
+    expect(preferences.initialLaunchPreference({ projectId: "p1", agentKind: "claude", targets })).toEqual(targetPreference(local));
+    expect(preferences.initialLaunchPreference({ projectId: "p2", agentKind: "codex", targets })).toEqual(targetPreference(local));
+
+    preferences.setLastSelectedPreference(targetPreference(remote));
+    expect(preferences.initialLaunchPreference({ projectId: "p1", agentKind: "claude", targets })).toEqual(targetPreference(remote));
+
+    preferences.setLastSelectedPreference(automaticPreference());
+    expect(preferences.initialLaunchPreference({ projectId: "p1", agentKind: "claude", targets })).toEqual(automaticPreference());
+  });
+
+  it("falls back when the remembered remote machine is offline or removed", () => {
+    const local = { kind: "local" as const };
+    const remote = { kind: "remote" as const, workspaceId: "ws-mac-mini" };
+    preferences.setLastSelectedPreference(targetPreference(remote));
+
+    const offlineTargets = [
+      { target: local, name: "This Mac", online: true },
+      { target: remote, name: "CORAAs-Mac-mini.local", online: false },
+    ];
+    expect(preferences.initialLaunchPreference({ projectId: "p1", agentKind: "claude", targets: offlineTargets })).toEqual(
+      automaticPreference(),
+    );
+
+    const onlineAgain = [
+      { target: local, name: "This Mac", online: true },
+      { target: remote, name: "CORAAs-Mac-mini.local", online: true },
+    ];
+    expect(preferences.initialLaunchPreference({ projectId: "p1", agentKind: "claude", targets: onlineAgain })).toEqual(
+      targetPreference(remote),
+    );
+  });
+
+  it("supersedes the remembered choice only when an explicit default actually changes", () => {
+    const local = { kind: "local" as const };
+    const remote = { kind: "remote" as const, workspaceId: "ws-1" };
+    const targets = [
+      { target: local, name: "This Mac", online: true },
+      { target: remote, name: "Cloud", online: true },
+    ];
+
+    preferences.setLastSelectedPreference(targetPreference(local));
+    // Saving an unchanged project override (e.g., editing a project's name) preserves the remembered choice.
+    preferences.setProjectPreference("p1", inheritPreference());
+    expect(preferences.initialLaunchPreference({ projectId: "p1", agentKind: "claude", targets })).toEqual(targetPreference(local));
+
+    // Explicitly changing the project or global default takes precedence until the user picks again.
+    preferences.setProjectPreference("p1", targetPreference(remote));
+    expect(preferences.initialLaunchPreference({ projectId: "p1", agentKind: "claude", targets })).toEqual(targetPreference(remote));
+
+    preferences.setLastSelectedPreference(targetPreference(local));
+    preferences.setGlobalPreference(targetPreference(remote));
+    expect(preferences.initialLaunchPreference({ projectId: "p2", agentKind: "claude", targets })).toEqual(targetPreference(remote));
   });
 });
