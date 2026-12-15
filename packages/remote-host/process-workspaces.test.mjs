@@ -73,10 +73,12 @@ test('initHost writes a valid single-user setup once and never overwrites it', a
   assert.equal((await readFile(hostPaths(home).token, 'utf8')).trim(), token);
 });
 
-test('the user service runs serve without the harness daemon', () => {
-  const unit = serviceUnit({ node: '/usr/bin/node', script: '/opt/ch/canopy-host.mjs' });
-  assert.match(unit, /^ExecStart=\/usr\/bin\/node \/opt\/ch\/canopy-host\.mjs serve$/m);
+test('the user service runs serve without the harness daemon and carries user CLI PATH', () => {
+  const unit = serviceUnit({ node: '/home/alice/.nvm/versions/node/v22/bin/node', script: '/opt/ch/canopy-host.mjs', home: '/home/alice' });
+  assert.match(unit, /^ExecStart=\/home\/alice\/\.nvm\/versions\/node\/v22\/bin\/node \/opt\/ch\/canopy-host\.mjs serve$/m);
   assert.match(unit, /CANOPY_SERVICE_ADMIN_SOCKET=off/);
+  assert.match(unit, /Environment="PATH=[^"]*\/home\/alice\/\.local\/bin/);
+  assert.match(unit, /Environment="PATH=[^"]*\/home\/alice\/\.nvm\/versions\/node\/v22\/bin/);
   assert.match(unit, /WantedBy=default\.target/);
 });
 

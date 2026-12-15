@@ -84,13 +84,41 @@ export function serviceMemory(total = os.totalmem()) {
   return { max, high: Math.round(max * 0.9) };
 }
 
+/** Standard user + system PATH carried by systemd (Linux) and launchd (macOS)
+ *  so `which_check`, agent hooks, and terminals find CLIs installed under
+ *  ~/.local/bin, nvm/fnm/volta, Homebrew, cargo, bun, etc. */
+export function servicePathEnv({ node = process.execPath, home = os.homedir(), platform = process.platform, currentPath = process.env.PATH ?? '' } = {}) {
+  const safeCurrent = String(currentPath ?? '')
+    .split(':')
+    .map(p => p.trim())
+    .filter(p => p.startsWith('/') && !/[\r\n\0"']/.test(p));
+  return [...new Set([
+    path.dirname(node),
+    path.join(home, '.local/bin'),
+    path.join(home, '.cargo/bin'),
+    path.join(home, '.bun/bin'),
+    path.join(home, '.volta/bin'),
+    path.join(home, '.opencode/bin'),
+    path.join(home, '.antigravity/antigravity/bin'),
+    path.join(home, '.npm-global/bin'),
+    ...(platform === 'darwin' ? ['/opt/homebrew/bin', '/opt/homebrew/sbin'] : []),
+    '/usr/local/bin',
+    '/usr/bin',
+    '/bin',
+    '/usr/sbin',
+    '/sbin',
+    ...safeCurrent,
+  ].filter(Boolean))].join(':');
+}
+
 // OOMPolicy=continue: when the kernel kills one process for memory (a dev
 // server), the rest of the service — the host, its runners, every agent —
 // keeps running; systemd's default stops the whole unit. Delegate=yes gives the
 // service its own cgroup to divide (host-cgroup.mjs): per-terminal memory
 // groups the governor throttles, without root.
-export function serviceUnit({ node = process.execPath, script = path.join(CODE_DIR, 'canopy-host.mjs'), port = DEFAULT_PORT, totalMemory = os.totalmem() } = {}) {
+export function serviceUnit({ node = process.execPath, script = path.join(CODE_DIR, 'canopy-host.mjs'), port = DEFAULT_PORT, home = os.homedir(), totalMemory = os.totalmem() } = {}) {
   const memory = serviceMemory(totalMemory);
+  const servicePath = servicePathEnv({ node, home, platform: 'linux' });
   return `[Unit]
 Description=Canopy host
 After=network-online.target
@@ -98,6 +126,7 @@ After=network-online.target
 [Service]
 ExecStart=${node} ${script} serve
 Environment=PORT=${port} CANOPY_SERVICE_ADMIN_SOCKET=off CANOPY_CGROUP_DELEGATE=1
+Environment="PATH=${servicePath}"
 Restart=always
 RestartSec=3
 OOMPolicy=continue
@@ -114,20 +143,10 @@ WantedBy=default.target
 const xmlEscape = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** macOS LaunchAgent plist (`~/Library/LaunchAgents/dev.canopyide.canopy-host.plist`).
- *  Carries a standard Homebrew + local PATH because launchd starts with only /usr/bin:/bin. */
+ *  Carries Homebrew + user CLI dirs because launchd starts with only /usr/bin:/bin. */
 export function servicePlist({ node = process.execPath, script = path.join(CODE_DIR, 'canopy-host.mjs'), port = DEFAULT_PORT, home = os.homedir() } = {}) {
   const logFile = path.join(hostPaths(home).dir, 'host.log');
-  const servicePath = [...new Set([
-    path.dirname(node),
-    path.join(home, '.local/bin'),
-    '/opt/homebrew/bin',
-    '/opt/homebrew/sbin',
-    '/usr/local/bin',
-    '/usr/bin',
-    '/bin',
-    '/usr/sbin',
-    '/sbin',
-  ].filter(Boolean))].join(':');
+  const servicePath = servicePathEnv({ node, home, platform: 'darwin' });
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

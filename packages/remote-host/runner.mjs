@@ -228,11 +228,32 @@ export function createRunner({ secret, spawnPty, accounts = [], workspaceId = 'w
       // OSC 52 on the terminal recorded here (clipboard-shims.mjs).
       let pty;
       const defaultMemEnv = defaultSpawnMemoryEnv(Math.max(512 * 1024 * 1024, Math.floor(os.totalmem() * 0.3)), environment);
+      const isByomDefaultHome = !args.accountId && accountHome !== '/home/agent';
+      const extraBins = [
+        sharedBin,
+        CLIPBOARD_BIN,
+        `${AGENT_HOME}/.local/bin`,
+        `${AGENT_HOME}/.cargo/bin`,
+        `${AGENT_HOME}/.bun/bin`,
+        `${AGENT_HOME}/.volta/bin`,
+        `${AGENT_HOME}/.opencode/bin`,
+        `${AGENT_HOME}/.antigravity/antigravity/bin`,
+        `${AGENT_HOME}/.npm-global/bin`,
+      ].filter(Boolean).join(':');
+      // On macOS BYOM hosts, users configure their PATH and tools in ~/.zprofile /
+      // ~/.zshrc (zsh) rather than Bash 3.2's ~/.bash_profile. Keep /bin/bash on Linux.
+      const loginShell = process.platform === 'darwin'
+        ? (process.env.SHELL && /\/(?:zsh|bash)$/.test(process.env.SHELL) ? process.env.SHELL : '/bin/zsh')
+        : '/bin/bash';
       try {
-      pty = spawnPty('/bin/bash', ['-lc', 'export PATH="'+(sharedBin?sharedBin+':':'')+CLIPBOARD_BIN+':'+AGENT_HOME+'/.local/bin:$PATH" NPM_CONFIG_PREFIX='+AGENT_HOME+'/.local; canopy_tty=$(tty 2>/dev/null) && export CANOPY_TTY="$canopy_tty"; unset canopy_tty; '+args.command], { name: 'xterm-256color', cols, rows, cwd: ROOT,
+      pty = spawnPty(loginShell, ['-lc', 'export PATH="'+extraBins+':$PATH" NPM_CONFIG_PREFIX='+AGENT_HOME+'/.local; canopy_tty=$(tty 2>/dev/null) && export CANOPY_TTY="$canopy_tty"; unset canopy_tty; '+args.command], { name: 'xterm-256color', cols, rows, cwd: ROOT,
         env: { ...defaultMemEnv, CANOPY:'1', CANOPY_PTY:String(id), CANOPY_INSTANCE:'remote-'+workspaceId, PATH: process.env.PATH, HOME: accountHome, USER: AGENT_USER, NPM_CONFIG_PREFIX:AGENT_HOME+'/.local', TERM: 'xterm-256color',
-          CANOPY_BROWSER_QUEUE:AGENT_HOME+'/.canopy/browser-requests',BROWSER:CANOPY_CODE+'/open-url.mjs',GH_CANOPY_BROWSER_QUEUE:AGENT_HOME+'/.canopy/browser-requests', LANG: process.platform === 'darwin' ? (process.env.LANG || 'en_US.UTF-8') : 'C.UTF-8', ...(process.platform === 'darwin' ? { BASH_SILENCE_DEPRECATION_WARNING: '1' } : {}), DISPLAY: ':99', CODEX_HOME: `${accountHome}/.codex`,
-          CLAUDE_CONFIG_DIR: `${accountHome}/.claude`, CANOPY_WORKSPACE_ID: workspaceId, CANOPY_SESSION_REQUEST_ID:args.requestId,...pinnedCliEnv(environment),...scratchEnv,...gitEnvironment,...relayEnv,...harnessEnv,...ide?.env } });
+          CANOPY_BROWSER_QUEUE:AGENT_HOME+'/.canopy/browser-requests',BROWSER:CANOPY_CODE+'/open-url.mjs',GH_CANOPY_BROWSER_QUEUE:AGENT_HOME+'/.canopy/browser-requests', LANG: process.platform === 'darwin' ? (process.env.LANG || 'en_US.UTF-8') : 'C.UTF-8', ...(process.platform === 'darwin' ? { BASH_SILENCE_DEPRECATION_WARNING: '1' } : { DISPLAY: ':99' }),
+          // Never export CLAUDE_CONFIG_DIR / CODEX_HOME for a BYOM host's default
+          // HOME: on macOS that hashes the Keychain item name and signs Claude out,
+          // and on both Linux/macOS it splits ~/.claude.json away from native logins.
+          ...(!isByomDefaultHome ? { CODEX_HOME: `${accountHome}/.codex`, CLAUDE_CONFIG_DIR: `${accountHome}/.claude` } : {}),
+          CANOPY_WORKSPACE_ID: workspaceId, CANOPY_SESSION_REQUEST_ID:args.requestId,...pinnedCliEnv(environment),...scratchEnv,...gitEnvironment,...relayEnv,...harnessEnv,...ide?.env } });
       } catch (error) { claudeIde.close(id); throw error; }
       const session = { id, pty, kind: args.kind ?? 'terminal', title: args.command.slice(0, 80), cols, rows, accountId: args.accountId ?? null, output: new OutputRing(OUTPUT_CAP), exitCode: null };
       sessions.set(id, session);
