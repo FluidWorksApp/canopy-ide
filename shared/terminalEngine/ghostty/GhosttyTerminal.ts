@@ -1049,7 +1049,7 @@ export class GhosttyTerminal {
       sel.anchor = before ? sel.origin[1] : sel.origin[0];
       sel.head = before ? range[0] : range[1];
     }
-    this.dragMoved = true;
+    if (comparePos(sel.anchor, sel.head) !== 0) this.dragMoved = true;
     this.selectionChanged();
   }
 
@@ -1089,7 +1089,7 @@ export class GhosttyTerminal {
     }
     if (!this.dragMoved && ev.button === 0) {
       const at = this.cellAt(ev);
-      const link = this.hoverLink ?? this.linkAt(ev, { line: this.viewportY() + at.row, col: at.col });
+      const link = this.linkAt(ev, { line: this.viewportY() + at.row, col: at.col }) ?? this.hoverLink;
       link?.activate(ev);
     }
   }

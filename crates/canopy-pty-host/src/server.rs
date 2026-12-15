@@ -83,6 +83,10 @@ struct Ring {
     bytes: VecDeque<u8>,
     /// Absolute offset of `bytes[0]`.
     base: u64,
+    /// Terminal modes active at `base` (accumulated from bytes evicted from
+    /// the front of `bytes`). Replayed before `bytes` on a gapped attach so
+    /// full-screen TUIs (Codex, vim, tmux) keep mouse tracking and alt-screen.
+    evicted_modes: crate::modes::TerminalModeTracker,
     /// Offset the attached client has been sent up to.
     attached: Option<u64>,
     /// Bumped per attach so a replaced connection stops quietly.
@@ -1250,6 +1254,7 @@ fn spawn(host: &Arc<Host>, spec: SpawnSpec) -> Result<(Arc<Session>, bool), Stri
         ring: Mutex::new(Ring {
             bytes: VecDeque::new(),
             base: 0,
+            evicted_modes: crate::modes::TerminalModeTracker::new(),
             attached: None,
             generation: 0,
             conn: None,
@@ -1363,6 +1368,7 @@ fn push_output(ring: &mut Ring, data: &[u8]) {
         over = over.min(sent.saturating_sub(ring.base) as usize);
     }
     if over > 0 {
+        ring.evicted_modes.feed_deque_prefix(&ring.bytes, over);
         ring.bytes.drain(..over);
         ring.base += over as u64;
     }
@@ -1397,6 +1403,10 @@ fn read_ring(
         let limit = max.unwrap_or(RING_CAP as u64).min(RING_CAP as u64);
         let take = (end - start).min(limit) as usize;
         let (cols, rows) = *session.size.lock_ok();
+        let gap = after < ring.base;
+        let mode_preamble = gap
+            .then(|| ring.evicted_modes.preamble_if_nonempty())
+            .flatten();
         (
             AttachReply {
                 ok: true,
@@ -1404,10 +1414,11 @@ fn read_ring(
                 version: PROTOCOL_VERSION,
                 start,
                 end,
-                gap: after < ring.base,
+                gap,
                 cols,
                 rows,
                 len: take as u64,
+                mode_preamble,
             },
             ring_slice(&ring, start, take),
         )
@@ -1546,16 +1557,21 @@ fn attach(
         *session.detached_at.lock_ok() = None;
         session.cv.notify_all();
         let (cols, rows) = *session.size.lock_ok();
+        let gap = after < ring.base;
+        let mode_preamble = gap
+            .then(|| ring.evicted_modes.preamble_if_nonempty())
+            .flatten();
         let reply = AttachReply {
             ok: true,
             error: None,
             version: PROTOCOL_VERSION,
             start,
             end,
-            gap: after < ring.base,
+            gap,
             cols,
             rows,
             len: 0,
+            mode_preamble,
         };
         (start, ring.generation, reply)
     };
@@ -1651,11 +1667,37 @@ mod tests {
         Ring {
             bytes: std::iter::repeat_n(b'x', len).collect(),
             base: 0,
+            evicted_modes: crate::modes::TerminalModeTracker::new(),
             attached,
             generation: 1,
             conn: None,
             eof: false,
         }
+    }
+
+    #[test]
+    fn evicted_startup_modes_are_preserved_in_ring_tracker() {
+        let mut ring = Ring {
+            bytes: VecDeque::new(),
+            base: 0,
+            evicted_modes: crate::modes::TerminalModeTracker::new(),
+            attached: None,
+            generation: 1,
+            conn: None,
+            eof: false,
+        };
+        push_output(
+            &mut ring,
+            b"\x1b[?1049h\x1b[?1007l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h",
+        );
+        assert_eq!(ring.evicted_modes.preamble(), "");
+        // Push past RING_CAP so the startup mode sequences are evicted.
+        push_output(&mut ring, &vec![b'x'; RING_CAP + 64]);
+        assert!(ring.base > 0);
+        assert_eq!(
+            ring.evicted_modes.preamble(),
+            "\x1b[?1049h\x1b[?1007l\x1b[?1003h\x1b[?1006h"
+        );
     }
 
     #[test]

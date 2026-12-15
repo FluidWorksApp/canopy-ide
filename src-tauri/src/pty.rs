@@ -28,6 +28,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::broadcast;
 
 pub(crate) mod handover;
+#[path = "../../crates/canopy-pty-host/src/modes.rs"]
+mod modes;
 
 const FLUSH_INTERVAL: Duration = Duration::from_millis(10);
 const PENDING_ACK_BATCHES_MAX: usize = 256;
@@ -297,6 +299,8 @@ struct SessionParts {
     history: Vec<u8>,
     /// Absolute offset of `history[0]` in the session's output stream.
     history_start: u64,
+    /// Escape sequences restoring terminal modes evicted before `history[0]`.
+    history_mode_preamble: Option<String>,
     /// See `Session::survives_quit`.
     survives_quit: bool,
 }
@@ -345,6 +349,10 @@ pub struct Session {
     /// Recent output kept for remote (Canopy Remote) attach — a catch-up
     /// snapshot only, independent of the WebView's own scrollback.
     scrollback: Mutex<VecDeque<u8>>,
+    /// Terminal modes active at the start of `scrollback` (accumulated from
+    /// bytes evicted from the front of the ring, or carried over from a hosted
+    /// session on adoption). Always locked only while `scrollback` is held.
+    evicted_modes: Mutex<modes::TerminalModeTracker>,
     /// The PTY's current grid, so a remote viewer can size its terminal to match
     /// what the desktop set (the pty is the authority — see PtyGeometry).
     size: Mutex<(u16, u16)>,
@@ -848,6 +856,7 @@ impl PtyManager {
                 rows: taken.rows,
                 history: taken.history,
                 history_start: taken.history_start,
+                history_mode_preamble: taken.mode_preamble,
                 survives_quit: true,
             };
             match self.start_session(app.clone(), parts) {
@@ -1091,6 +1100,7 @@ impl PtyManager {
                 rows,
                 history: Vec::new(),
                 history_start: 0,
+                history_mode_preamble: None,
                 survives_quit: false,
             },
         );
@@ -1316,7 +1326,15 @@ impl PtyManager {
         let session = self.get(id)?;
         let ring = session.scrollback.lock().unwrap();
         let rx = session.subscribers.subscribe();
-        let snapshot = ring.iter().copied().collect();
+        let preamble = session
+            .evicted_modes
+            .lock()
+            .unwrap()
+            .preamble_if_nonempty();
+        let preamble_bytes = preamble.as_deref().map(str::as_bytes).unwrap_or_default();
+        let mut snapshot = Vec::with_capacity(preamble_bytes.len() + ring.len());
+        snapshot.extend_from_slice(preamble_bytes);
+        snapshot.extend(ring.iter().copied());
         drop(ring);
         let (cols, rows) = *session.size.lock().unwrap();
         Some((cols, rows, snapshot, rx))
@@ -1448,6 +1466,11 @@ pub struct DesktopAttachResult {
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct DesktopRead {
     pub start: u64,
+    /// Explicit stream end offset when `bytes` carries a mode-restoration
+    /// preamble before the ring slice (so `start + bytes.len()` would overshoot
+    /// the real PTY output offset).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<u64>,
     pub gap: bool,
     pub bytes: Vec<u8>,
 }
@@ -1487,8 +1510,18 @@ impl Session {
             Some(_) => (ring_start, true),
         };
         let skip = replay_start.saturating_sub(ring_start) as usize;
-        let snapshot = ring.iter().skip(skip).copied().collect::<Vec<_>>();
+        let preamble = if gap {
+            self.evicted_modes.lock().unwrap().preamble_if_nonempty()
+        } else {
+            None
+        };
+        let preamble_bytes = preamble.as_deref().map(str::as_bytes).unwrap_or_default();
+        let mut snapshot =
+            Vec::with_capacity(preamble_bytes.len() + ring.len().saturating_sub(skip));
+        snapshot.extend_from_slice(preamble_bytes);
+        snapshot.extend(ring.iter().skip(skip).copied());
         let snapshot_len = snapshot.len();
+        let replay_end = (!preamble_bytes.is_empty()).then_some(ring_end);
         let mut desktop = self.desktop.lock().unwrap();
         *desktop = Some(DesktopAttachment {
             renderer_generation,
@@ -1496,6 +1529,7 @@ impl Session {
             channel: None,
             replay: Some(DesktopRead {
                 start: replay_start,
+                end: replay_end,
                 gap,
                 bytes: snapshot,
             }),
@@ -1535,6 +1569,7 @@ impl Session {
                 .pop_front()
                 .map(|(start, bytes)| DesktopRead {
                     start,
+                    end: None,
                     gap: false,
                     bytes,
                 })
@@ -1776,6 +1811,10 @@ impl Session {
         ring.extend(data.iter().copied());
         let overflow = ring.len().saturating_sub(SCROLLBACK_CAP);
         if overflow > 0 {
+            self.evicted_modes
+                .lock()
+                .unwrap()
+                .feed_deque_prefix(ring, overflow);
             ring.drain(0..overflow);
             self.dropped_output_bytes
                 .fetch_add(overflow as u64, Ordering::Relaxed);
@@ -2961,6 +3000,7 @@ impl PtyManager {
                 rows,
                 history: Vec::new(),
                 history_start: 0,
+                history_mode_preamble: None,
                 survives_quit,
             },
         )
@@ -2996,6 +3036,7 @@ impl PtyManager {
             rows,
             history,
             history_start,
+            history_mode_preamble,
             survives_quit,
         } = parts;
         // History enters the ring directly: only the newest SCROLLBACK_CAP bytes
@@ -3003,6 +3044,13 @@ impl PtyManager {
         let kept_from = history.len().saturating_sub(SCROLLBACK_CAP);
         let history_total = history_start.saturating_add(history.len() as u64);
         let history_dropped = history_start.saturating_add(kept_from as u64);
+        let mut evicted_modes = modes::TerminalModeTracker::new();
+        if let Some(preamble) = history_mode_preamble {
+            evicted_modes.feed(preamble.as_bytes());
+        }
+        if kept_from > 0 {
+            evicted_modes.feed(&history[..kept_from]);
+        }
         let history_ring: VecDeque<u8> = history[kept_from..].iter().copied().collect();
         // Hands the bridge credential back on the failure paths below, as in
         // `spawn_bound`: nothing watches for an exit before the session is
@@ -3062,6 +3110,7 @@ impl PtyManager {
             next_attachment: AtomicU64::new(generation.unwrap_or(0)),
             high_water: high_water.unwrap_or(DEFAULT_HIGH_WATER),
             scrollback: Mutex::new(history_ring),
+            evicted_modes: Mutex::new(evicted_modes),
             size: Mutex::new((cols, rows)),
             subscribers: broadcast::channel(BROADCAST_CAP).0,
             // Zero means "has never happened", which is why these are not
@@ -4970,6 +5019,66 @@ mod tests {
             .expect("truncated replay");
         assert!(replay.gap);
         assert_eq!(replay.bytes.len(), SCROLLBACK_CAP);
+        let _ = pm.kill(id);
+    }
+
+    #[test]
+    fn evicted_tui_modes_are_restored_on_gapped_desktop_and_remote_attach() {
+        let app = tauri::test::mock_app();
+        let pm = PtyManager::default();
+        let id = pm
+            .spawn(
+                app.handle().clone(),
+                120,
+                40,
+                Some("/tmp".into()),
+                None,
+                None,
+                Some(RunSpec::Argv(vec!["sleep".into(), "20".into()])),
+                SessionKind::Detached,
+                None,
+                None,
+                None,
+            )
+            .expect("spawn")
+            .id;
+        let session = pm.get(id).unwrap();
+        {
+            session.scrollback.lock().unwrap().clear();
+            *session.evicted_modes.lock().unwrap() = modes::TerminalModeTracker::new();
+            session.output_bytes.store(0, Ordering::Relaxed);
+            session.dropped_output_bytes.store(0, Ordering::Relaxed);
+        }
+        // Codex-style alternate screen + SGR mouse capture emitted at startup.
+        session.record_remote(
+            b"\x1b[?2004h\x1b[>7u\x1b[?1004h\x1b[?1049h\x1b[>7u\x1b[?1007l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h",
+        );
+        // Flood past SCROLLBACK_CAP so the startup mode sequences are evicted.
+        session.record_remote(&vec![b'x'; SCROLLBACK_CAP + 64]);
+
+        let expected =
+            b"\x1b[>7u\x1b[?1049h\x1b[>7u\x1b[?1007l\x1b[?1003h\x1b[?1006h\x1b[?2004h\x1b[?1004h";
+        let registration = pm.register_renderer();
+        let attached = pm
+            .attach_desktop(id, registration.generation, None)
+            .expect("attach");
+        let replay = pm
+            .read_desktop(id, registration.generation, attached.generation)
+            .expect("read replay")
+            .expect("truncated replay");
+        assert!(replay.gap);
+        assert_eq!(replay.end, Some(attached.replay_end));
+        assert!(
+            replay.bytes.starts_with(expected),
+            "gapped desktop replay must restore evicted TUI modes"
+        );
+        assert_eq!(replay.bytes.len(), expected.len() + SCROLLBACK_CAP);
+
+        let (_, _, remote_snapshot, _) = pm.attach(id).expect("remote attach");
+        assert!(
+            remote_snapshot.starts_with(expected),
+            "remote snapshot must restore evicted TUI modes"
+        );
         let _ = pm.kill(id);
     }
 

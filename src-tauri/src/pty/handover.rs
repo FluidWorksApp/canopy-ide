@@ -284,6 +284,7 @@ mod hosted {
                 rows: taken.rows,
                 history: taken.history,
                 history_start: taken.history_start,
+                history_mode_preamble: taken.mode_preamble,
                 survives_quit: true,
             };
             self.start_session(app, parts)?;
