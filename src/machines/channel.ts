@@ -254,10 +254,28 @@ const dirname = (path: string): string => path.slice(0, Math.max(0, path.lastInd
 
 /** One slice on the wire. A workspace takes at most 256 KB per upload chunk. */
 const WORKSPACE_CHUNK = 256 * 1024;
-/** Between a workspace and this Mac the reader's own limit (1 MB) is the bound. */
-const DESKTOP_CHUNK = 768 * 1024;
+/** Between a workspace and this Mac, request up to 4 MB (matching desktop
+ *  MAX_SLICE and updated hosts); older hosts clamp to 1 MB and `copyFile`
+ *  automatically adapts its stride to whatever length the host returns. */
+const DESKTOP_CHUNK = 4 * 1024 * 1024;
 /** Nothing larger is copied: a wrong path must not fill a disk. */
 export const MAX_COPY_BYTES = 4 * 1024 ** 3;
+const TRANSIENT_COPY_ERROR = /workspace is busy|\b429\b|timed?\s*out|timeout|network|failed to fetch|econnreset|socket/i;
+const COPY_RETRY_DELAYS_MS = [500, 1500, 3000];
+
+async function withChunkRetry<T>(run: () => Promise<T>, delays: readonly number[] = COPY_RETRY_DELAYS_MS): Promise<T> {
+  let attempt = 0;
+  for (;;) {
+    try {
+      return await run();
+    } catch (error) {
+      const msg = String((error as { message?: string })?.message ?? error);
+      if (attempt >= delays.length || !TRANSIENT_COPY_ERROR.test(msg)) throw error;
+      const delay = delays[attempt++];
+      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
 
 function bytesOf(b64: string): Uint8Array {
   const raw = atob(b64);
@@ -346,27 +364,47 @@ export interface CopyProgress {
 export async function copyFile(
   from: { machine: ChannelMachine; root: string; rel: string },
   to: { machine: ChannelMachine; root: string; rel: string },
-  opts: { mode?: number; onProgress?: CopyProgress; maxBytes?: number } = {},
+  opts: { mode?: number; onProgress?: CopyProgress; maxBytes?: number; retryDelaysMs?: readonly number[] } = {},
 ): Promise<number> {
+  const retryDelays = opts.retryDelaysMs ?? COPY_RETRY_DELAYS_MS;
   // A workspace's upload needs the size before the first byte.
-  const { size } = await readSlice(from.machine, from.root, from.rel, 0, 0);
+  const { size } = await withChunkRetry(() => readSlice(from.machine, from.root, from.rel, 0, 0), retryDelays);
   const limit = opts.maxBytes ?? MAX_COPY_BYTES;
   if (size > limit) throw new ChannelError(`${from.rel} is ${formatBytes(size)}; the channel copies at most ${formatBytes(limit)}.`);
-  const chunk = to.machine.desktop ? DESKTOP_CHUNK : WORKSPACE_CHUNK;
+  let chunk = to.machine.desktop ? DESKTOP_CHUNK : WORKSPACE_CHUNK;
   const writer = await openWriter(to.machine, to.root, to.rel, size, opts.mode ?? 0o644);
+  let pendingRead: Promise<{ b64: string; size: number }> | null = null;
   try {
     let offset = 0;
+    if (size > 0) {
+      pendingRead = withChunkRetry(
+        () => readSlice(from.machine, from.root, from.rel, 0, Math.min(chunk, size)),
+        retryDelays,
+      );
+    }
     while (offset < size) {
-      const slice = await readSlice(from.machine, from.root, from.rel, offset, Math.min(chunk, size - offset));
+      const slice = await pendingRead!;
+      pendingRead = null;
       const length = b64Length(slice.b64);
       if (slice.size !== size || length === 0) throw new ChannelError(`${from.rel} changed on ${from.machine.name} while it was being copied.`);
-      await writer.write(slice.b64, offset);
-      offset += length;
+      // Adapt stride to older hosts that clamp reads below `chunk` (e.g. 1 MB).
+      if (offset === 0 && length < Math.min(chunk, size)) chunk = length;
+      const nextOffset = offset + length;
+      // Double-buffer: overlap downloading the next slice with writing this one.
+      if (nextOffset < size) {
+        pendingRead = withChunkRetry(
+          () => readSlice(from.machine, from.root, from.rel, nextOffset, Math.min(chunk, size - nextOffset)),
+          retryDelays,
+        );
+      }
+      await withChunkRetry(() => writer.write(slice.b64, offset), retryDelays);
+      offset = nextOffset;
       opts.onProgress?.(offset, size);
     }
     await writer.finish();
     return size;
   } catch (error) {
+    if (pendingRead) await pendingRead.catch(() => undefined);
     await writer.abort();
     throw error instanceof ChannelError ? error : new ChannelError(`Copying ${from.rel} to ${to.machine.name} failed: ${String((error as { message?: string })?.message ?? error)}`);
   }

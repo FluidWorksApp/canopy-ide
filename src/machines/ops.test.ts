@@ -374,4 +374,32 @@ describe("machine ops", () => {
     expect(seen.length).toBeGreaterThanOrEqual(2);
     expect(seen.every((args) => args.lane === "machine")).toBe(true);
   });
+
+  it("bounds checkoutsOf during list so a wedged host never hangs canopy_machines", async () => {
+    forgetCheckouts();
+    const baseCtx = from(mac, hereDir);
+    const listed = (await runMachineOp(
+      "list",
+      {},
+      {
+        ...baseCtx,
+        probeTimeoutMs: 25,
+        directory: {
+          list: baseCtx.directory.list,
+          open: async (id) => {
+            if (id === box.id) {
+              return {
+                ...box,
+                invoke: (() => new Promise(() => {})) as typeof box.invoke,
+              };
+            }
+            return baseCtx.directory.open(id);
+          },
+        },
+      },
+    )) as { machines: { id: string; checkout: string | null; note?: string }[] };
+    const hung = listed.machines.find((m) => m.id === box.id);
+    expect(hung?.checkout).toBeNull();
+    expect(hung?.note).toMatch(/could not be reached: no answer/);
+  });
 });

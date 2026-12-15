@@ -50,7 +50,7 @@ export class RemoteExecutionClient {
   private readonly resolveToken?: () => Promise<string>;
   constructor(endpoint: string, token: string, resolveToken?: () => Promise<string>) { this.endpoint = remoteEndpoint(endpoint); this.token = token; this.resolveToken = resolveToken; }
   async request<T>(route: string, args?: unknown, priority=requestPriority(route,args)): Promise<T> {
-    return requestQueue(this.endpoint).run(priority,()=>this.performRequest<T>(route,args,priority===1?ACTION_ADMISSION_WAIT_MS:QUICK_ADMISSION_WAIT_MS));
+    return requestQueue(this.endpoint).run(priority,()=>this.performRequest<T>(route,args,priority===1||priority===-1?ACTION_ADMISSION_WAIT_MS:QUICK_ADMISSION_WAIT_MS));
   }
   private async performRequest<T>(route: string, args: unknown, patienceMs: number, waitedMs=0): Promise<T> {
     const id=route.match(/^\/workspaces\/([a-z][a-z0-9-]*)(?:\/|$)/)?.[1];
