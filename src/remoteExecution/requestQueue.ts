@@ -9,11 +9,12 @@ const BUSY='Workspace is busy. Try again shortly.';
 const BACKGROUND_WAITING=24;
 const TRANSFER_COMMANDS=new Set(['fs_read_range','fs_upload_dir','fs_upload_begin','fs_upload_chunk','fs_upload_finish','fs_upload_abort']);
 export class RequestQueue {
+ private readonly concurrency:number;
  private active=0;
  private inputQueue?:RequestQueue;
  private transferQueue?:RequestQueue;
  private waiting:Array<{start:()=>void;reject:(error:Error)=>void;priority:number;queuedAt:number}>=[];
- constructor(private readonly concurrency=4){}
+ constructor(concurrency=4){this.concurrency=concurrency;}
  async run<T>(priority:number,task:()=>Promise<T>):Promise<T>{
   // Input has a separate bounded lane: slow inspections must not block typing.
   if(priority===2){
