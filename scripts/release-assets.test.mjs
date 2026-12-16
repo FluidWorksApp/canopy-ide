@@ -89,3 +89,31 @@ test('every remote host hook and its checksum are mandatory outside the updater 
   }
  }
 });
+
+test('hook staging checks the target CPU before writing checksums', {skip:process.platform==='win32'}, async t=>{
+ const {mkdtempSync,writeFileSync,readFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {createHash}=await import('node:crypto');
+ const dir=mkdtempSync(join(tmpdir(),'stage-hook-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const source=join(dir,'hook');
+ const stage=target=>execFileSync('bash',['scripts/stage-hook.sh',target,source,dir],{
+  env:{...process.env,PATH:dir+':'+process.env.PATH},stdio:'pipe'
+ });
+ // Match Xcode's syntax: every argument following -verify_arch is an architecture.
+ writeFileSync(join(dir,'lipo'),'#!/bin/bash\n[[ "$*" == "canopy-hook-darwin-x64 -verify_arch x86_64" || "$*" == "canopy-hook-darwin-arm64 -verify_arch arm64" ]]\n',{mode:0o755});
+ writeFileSync(join(dir,'codesign'),'#!/bin/bash\nexit 0\n',{mode:0o755});
+ for(const [cpu,arch,machine] of [['x86_64','x64',62],['aarch64','arm64',183]]){
+  const bytes=Buffer.alloc(64);
+  bytes.set([0x7f,69,76,70,2,1]);
+  bytes.writeUInt16LE(machine,18);
+  writeFileSync(source,bytes);
+  for(const [platform,triple] of [['linux','unknown-linux-gnu'],['darwin','apple-darwin']]){
+   stage(cpu+'-'+triple);
+   const name='canopy-hook-'+platform+'-'+arch;
+   checkSha256File(readFileSync(join(dir,name+'.sha256'),'utf8'),name,'sha256:'+createHash('sha256').update(bytes).digest('hex'));
+  }
+  assert.throws(()=>stage((machine===62?'aarch64':'x86_64')+'-unknown-linux-gnu'),/Expected ELF64/);
+ }
+});
