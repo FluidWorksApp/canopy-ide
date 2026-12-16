@@ -1,6 +1,6 @@
 [package]
 name = "canopy"
-version = "0.5.31"
+version = "0.5.32"
 description = "Local-first, memory-light, vibe-coding-first IDE"
 authors = ["Cause Connect Pte Ltd <sam@fluidwords.app>"]
 license = "MIT"
