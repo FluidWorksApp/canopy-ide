@@ -7,8 +7,8 @@ stage=$3
 case "$target" in
   x86_64-apple-darwin) name=canopy-hook-darwin-x64; cpu=x86_64 ;;
   aarch64-apple-darwin) name=canopy-hook-darwin-arm64; cpu=arm64 ;;
-  x86_64-unknown-linux-gnu) name=canopy-hook-linux-x64; cpu='x86-64' ;;
-  aarch64-unknown-linux-gnu) name=canopy-hook-linux-arm64; cpu='AArch64' ;;
+  x86_64-unknown-linux-gnu) name=canopy-hook-linux-x64; cpu=62 ;;
+  aarch64-unknown-linux-gnu) name=canopy-hook-linux-arm64; cpu=183 ;;
   *) echo "Unsupported hook target: $target" >&2; exit 1 ;;
 esac
 mkdir -p "$stage"
@@ -17,11 +17,18 @@ install -m 755 "$source_file" "$stage/$name"
   cd "$stage"
   case "$target" in
     *-apple-darwin)
-      lipo -verify_arch "$cpu" "$name"
+      lipo "$name" -verify_arch "$cpu"
       codesign --verify --strict -R='anchor apple generic and identifier "canopy-hook"' "$name"
       ;;
     *-linux-gnu)
-      file "$name" | grep -E "ELF 64-bit.*$cpu"
+      # ELF64 little-endian, e_machine at offset 18. Avoid file(1)'s
+      # variable "aarch64"/"AArch64" descriptions across distributions.
+      header=$(od -An -tx1 -N6 "$name" | tr -d '[:space:]')
+      machine=$(od -An -tu2 -j18 -N2 "$name" | tr -d '[:space:]')
+      if [[ "$header" != 7f454c460201 || "$machine" != "$cpu" ]]; then
+        echo "Expected ELF64 $target, got header=$header machine=$machine" >&2
+        exit 1
+      fi
       ;;
   esac
   shasum -a 256 "$name" > "$name.sha256"
