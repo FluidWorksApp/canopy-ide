@@ -53,7 +53,7 @@ const laptop: MachineRead = {
   ],
 };
 
-const ids = (list: { session: { id: number } }[] | undefined) => (list ?? []).map((s) => s.session.id).sort();
+const ids = (list: { session: { id: number } }[] | undefined) => (list ?? []).map((s) => s.session.id).sort((a, b) => a - b);
 
 describe("planAllWorkspaces", () => {
   it("puts a terminal in its own machine's project, then that project's copy", async () => {
@@ -130,5 +130,84 @@ describe("planAllWorkspaces", () => {
       },
     );
     expect(asked).toEqual([]);
+  });
+
+  it("merges git worktrees and branches outside saved project folders into the matching primary project", async () => {
+    const dirRepos: Record<string, RepoId> = {
+      "/Users/dev/.claude/worktrees/fix-scroll": repo("acme/tool"),
+      "/home/ubuntu/.codex/worktrees/feat-x": repo("acme/tool"),
+      "/tmp/scratch": null as never,
+    };
+    const remote: MachineRead = {
+      env: "remote:linux-1",
+      name: "linux-1",
+      openIds: [],
+      projects: [],
+      sessions: [
+        { id: 10, cwd: "/Users/dev/.claude/worktrees/fix-scroll", title: "claude wt" },
+        { id: 11, cwd: "/home/ubuntu/.codex/worktrees/feat-x", title: "codex wt" },
+        { id: 12, cwd: "/tmp/scratch", title: "non-git shell" },
+      ],
+    };
+    const plan = await planAllWorkspaces(
+      box,
+      [remote],
+      reposOf,
+      "primary",
+      async (_env, dir) => dirRepos[dir] ?? null,
+    );
+    expect(ids(plan.joins.get("b-tool"))).toEqual([10, 11]);
+    expect(plan.joinMachines.get("b-tool")?.map((b) => b.env)).toEqual(["remote:linux-1"]);
+    expect(plan.visiting).toEqual([]);
+  });
+
+  it("merges two other machines sharing a parent git repo into one visiting project without mirroredFrom", async () => {
+    const macMini: MachineRead = {
+      env: "remote:mac-mini",
+      name: "Mac mini",
+      openIds: ["m-solo"],
+      projects: [{ id: "m-solo", name: "Solo on mini", components: [{ id: "c", label: "c", path: "/mini/solo" }] }],
+      sessions: [{ id: 21, cwd: "/mini/solo", title: "mini agent" }],
+    };
+    const extendedReposOf = async (_env: string, p: StoreProject) =>
+      p.components.flatMap((c) => {
+        if (c.path === "/mini/solo") return [repo("acme/solo")];
+        return REPOS[c.path] ? [REPOS[c.path]] : [];
+      });
+    const plan = await planAllWorkspaces(box, [laptop, macMini], extendedReposOf);
+    const solos = plan.visiting.filter((v) => v.name === "Solo" || v.name === "Solo on mini");
+    expect(solos).toHaveLength(1);
+    expect(ids(solos[0].sessions)).toEqual([4, 21]);
+    expect(solos[0].machines).toEqual(["This Mac", "Mac mini"]);
+    expect(solos[0].machineBadges?.map((b) => b.env)).toEqual(["local", "remote:mac-mini"]);
+    expect(solos[0].machineBadges?.[0].color).not.toBe(solos[0].machineBadges?.[1].color);
+  });
+
+  it("routes terminals inside a non-git parent wrapper folder to their matching repo projects", async () => {
+    const linux: MachineRead = {
+      env: "remote:aws",
+      name: "aws",
+      openIds: ["aws-ws"],
+      projects: [{ id: "aws-ws", name: "Workspace", components: [{ id: "c", label: "c", path: "/home/ubuntu/workspace" }] }],
+      sessions: [
+        { id: 31, cwd: "/home/ubuntu/workspace/tool-branch", title: "tool work" },
+        { id: 32, cwd: "/home/ubuntu/workspace/new-repo", title: "new repo work" },
+      ],
+    };
+    const dirRepos: Record<string, RepoId> = {
+      "/home/ubuntu/workspace/tool-branch": repo("acme/tool"),
+      "/home/ubuntu/workspace/new-repo": repo("acme/brand-new"),
+    };
+    const plan = await planAllWorkspaces(
+      box,
+      [linux],
+      reposOf,
+      "primary",
+      async (_env, dir) => dirRepos[dir] ?? null,
+    );
+    expect(ids(plan.joins.get("b-tool"))).toEqual([31]);
+    const brandNew = plan.visiting.find((v) => v.name === "brand-new");
+    expect(brandNew).toBeDefined();
+    expect(ids(brandNew?.sessions)).toEqual([32]);
   });
 });

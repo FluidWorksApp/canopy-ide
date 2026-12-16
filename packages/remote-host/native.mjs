@@ -339,7 +339,7 @@ export async function nativeInvoke(command,args={}){
   if(command==='fs_read_file'){const bytes=await boundedRead(await readableFile(target,args.workspaceOnly===true),Math.min(args.maxBytes??1048576,1048576));return {b64:bytes.toString('base64')};}
   // A bounded slice of a file, for reads larger than one answer (a note image).
   if(command==='fs_read_range'){
-   const offset=Number(args.offset??0),length=Math.min(Number(args.length??1048576),1048576);if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(length)||length<0)throw Error('Invalid file range');
+   const offset=Number(args.offset??0),length=Math.min(Number(args.length??1048576),4194304);if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(length)||length<0)throw Error('Invalid file range');
    const handle=await open(await scopedFile(target),'r');try{const size=(await handle.stat()).size;const bytes=Buffer.alloc(Math.max(0,Math.min(length,size-offset)));const {bytesRead}=await handle.read(bytes,0,bytes.length,offset);return {b64:bytes.subarray(0,bytesRead).toString('base64'),size};}finally{await handle.close();}
   }
   if(command==='fs_write_file'||command==='fs_create_file'){const text=command==='fs_create_file'?'':args.content;if(typeof text!=='string'||Buffer.byteLength(text)>1048576)throw Error('Invalid file content');const destination=await scopedFile(target,true);if(command==='fs_create_file')await writeFile(destination,text,{flag:'wx',mode:0o600});else await writeWorkspaceFile(destination,text);return target;}
@@ -423,7 +423,7 @@ export async function nativeInvoke(command,args={}){
   if(command==='git_branches')return (await run('git',['for-each-ref','--format=%(refname:short)\t%(HEAD)\t%(subject)','refs/heads'],target)).trim().split('\n').filter(Boolean).map(line=>{const [name,current,subject]=line.split('\t');return {name,current:current==='*',subject,remote_only:false,synced:false,protected:['main','master'].includes(name)};});
   if(command==='git_worktrees'){const output=await run('git',['worktree','list','--porcelain'],target);return output.trim().split('\n\n').map((block,index)=>{const rows=Object.fromEntries(block.split('\n').map(line=>{const at=line.indexOf(' ');return [at<0?line:line.slice(0,at),at<0?'':line.slice(at+1)];}));return {path:rows.worktree,branch:rows.branch?.replace('refs/heads/','')??null,head:rows.HEAD,is_main:index===0,locked:'locked'in rows,detached:'detached'in rows,prunable:'prunable'in rows};});}
   if(command==='git_diff')return run('git',['diff','--no-ext-diff','--no-textconv',...(args.staged?['--cached']:[]),'--',args.path??args.file??'.'],target);
-  if(command==='git_remote_url'){try{return (await run('git',['remote','get-url','origin'],target)).trim();}catch{return null;}}
+  if(command==='git_remote_url'){try{return (await run('git',['remote','get-url','origin'],target)).trim();}catch{try{const first=(await run('git',['remote'],target)).trim().split('\n').map(s=>s.trim()).find(Boolean);return first?(await run('git',['remote','get-url',first],target)).trim():null;}catch{return null;}}}
   if(command==='git_branch_current')return (await run('git',['branch','--show-current'],target)).trim();
   if(command==='opencode_session_stats')return agentUsage.opencodeSessionStats(args.sessionId??args.session_id);
   if(command==='claude_session_stats')return agentUsage.sessionStats(args.transcriptPath);

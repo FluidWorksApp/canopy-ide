@@ -7,6 +7,7 @@ import {
   useState,
   useRef,
   useSyncExternalStore,
+  type CSSProperties,
   type MouseEvent,
 } from "react";
 import { BellIcon, CameraIcon, ChevronIcon, CloseIcon, FrostIcon, PinIcon, PlusIcon } from "./icons";
@@ -68,9 +69,20 @@ interface TitleBarProps {
   projects: Project[];
   openProjects: Project[];
   activeId: string | null;
+  /** "All workspaces" mode is active in this window. */
+  allMode?: boolean;
+  /** The primary workspace's display name and color dot in "All workspaces". */
+  windowMachine?: { name: string; color: string };
+  /** Primary project id → other machines contributing projects/terminals to it. */
+  joinMachines?: ReadonlyMap<string, readonly { env: string; name: string; color: string }[]>;
   /** "All workspaces": projects only other machines have, shown after this
    *  machine's own. They can be looked at, not closed, pinned or edited here. */
-  visiting?: { id: string; name: string; machines: string[] }[];
+  visiting?: {
+    id: string;
+    name: string;
+    machines: string[];
+    machineBadges?: { env: string; name: string; color: string }[];
+  }[];
   /** Asleep here but running on another machine: not drawn frozen. */
   liveElsewhere?: ReadonlySet<string>;
   /** Count of agent items blocked on the user for a project — drives the pill badge. */
@@ -247,6 +259,9 @@ function BuildBrowserControls({ projectId }: {
 function TitleBarImpl({
   projects,
   openProjects,
+  allMode = false,
+  windowMachine,
+  joinMachines,
   visiting = [],
   liveElsewhere,
   activeId,
@@ -369,6 +384,25 @@ function TitleBarImpl({
             {p.pinned && <span className="tab-pin-mark" title="Pinned" aria-label="Pinned"><PinIcon size={10} /></span>}
             <ProjectTabIcon icon={p.icon} loaded={projectIcons?.[p.id]} />
             <span>{p.name}</span>
+            {allMode && (windowMachine || (joinMachines?.get(p.id)?.length ?? 0) > 0) && (
+              <span className="project-tab-ws-dots" aria-hidden="true">
+                {windowMachine && (
+                  <span
+                    className="project-tab-ws-dot"
+                    style={{ background: windowMachine.color }}
+                    title={windowMachine.name}
+                  />
+                )}
+                {(joinMachines?.get(p.id) ?? []).map((m) => (
+                  <span
+                    key={m.env}
+                    className="project-tab-ws-dot"
+                    style={{ background: m.color }}
+                    title={m.name}
+                  />
+                ))}
+              </span>
+            )}
             {/* Nothing is running in a sleeping project, so nothing there can
                 be waiting on you — its agents' last words are history, not a
                 queue. */}
@@ -391,17 +425,33 @@ function TitleBarImpl({
           </div>
           );
         })}
-        {visiting.map((v) => (
+        {visiting.map((v) => {
+          const primaryBadge = v.machineBadges?.[0];
+          return (
           <div
             key={v.id}
             className={`project-tab project-tab-visiting ${v.id === activeId ? "project-tab-active" : ""}`}
+            style={primaryBadge ? ({ ["--ws-color" as string]: primaryBadge.color } as CSSProperties) : undefined}
             onClick={() => onSelectProject(v.id)}
-            title={`${v.name}\nOn ${v.machines.join(", ")}. Not on this machine.`}
+            title={`${v.name}\nOn ${v.machines.join(", ")}.`}
           >
+            {v.machineBadges && v.machineBadges.length > 0 && (
+              <span className="project-tab-ws-dots" aria-hidden="true">
+                {v.machineBadges.map((m) => (
+                  <span
+                    key={m.env}
+                    className="project-tab-ws-dot"
+                    style={{ background: m.color }}
+                    title={m.name}
+                  />
+                ))}
+              </span>
+            )}
             <span>{v.name}</span>
             <span className="project-tab-machine">{v.machines.join(" · ")}</span>
           </div>
-        ))}
+          );
+        })}
       </div>
         <Button icon className="titlebar-new-project" title="New project" aria-label="New project" onClick={onNewProject}>
           <PlusIcon size={15} />

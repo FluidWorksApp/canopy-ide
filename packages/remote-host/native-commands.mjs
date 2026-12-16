@@ -56,4 +56,4 @@ export const isNativeCommand=command=>typeof command==='string'&&(NATIVE_COMMAND
  *  desktop allows 15 seconds more for the trip itself. */
 const LONG_NATIVE=new Set(['receipt_run_check','git_clone','git_fetch','git_pull','git_push','git_worktree_add','git_worktree_add_pr','git_worktree_bootstrap','git_sync_probe','git_sync_apply','git_pr_merge_probe','git_branch_delete_remote','git_share_context','git_work_audit','cleanup_scan','cleanup_run','provenance_backfill','provenance_observe','session_compact','receipt_isolate']);
 const MCP_CALLS=new Set(['mcp_call_tool','mcp_task_get','mcp_task_update','mcp_task_cancel']);
-export const nativeTimeoutMs=command=>LONG_NATIVE.has(command)?330_000:MCP_CALLS.has(command)?300_000:command==='mcp_connect'?180_000:typeof command==='string'&&command.startsWith('gh_')?135_000:command==='profile_import_git'?45_000:15_000;
+export const nativeTimeoutMs=command=>LONG_NATIVE.has(command)?330_000:MCP_CALLS.has(command)?300_000:command==='mcp_connect'?180_000:typeof command==='string'&&command.startsWith('gh_')?135_000:command==='profile_import_git'||command==='fs_read_range'||command==='fs_upload_chunk'?45_000:15_000;

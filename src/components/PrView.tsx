@@ -33,6 +33,7 @@ import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { AgentsIcon, ChevronIcon, TeamIcon } from "./icons";
 import { Skeleton, SkeletonBox, SkeletonText } from "./Skeleton";
 import { TaskProgress } from "./TaskProgress";
+import { elapsedMs, formatElapsedMs, useLiveNow } from "../elapsedTime";
 import type { AgentTarget } from "./TicketsPanel";
 import {
   MICRO_TASKS,
@@ -306,13 +307,9 @@ type DiffData = {
 /** Self-ticking elapsed counter, so the tick re-renders this span and not the
  *  whole tab. */
 function Elapsed({ startedAt }: { startedAt: number }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-  const s = Math.max(0, Math.round((now - startedAt) / 1000));
-  return <>{s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}</>;
+  const now = useLiveNow(true);
+  const ms = elapsedMs(startedAt, now) ?? 0;
+  return <>{formatElapsedMs(ms)}</>;
 }
 
 export function PrView({

@@ -4726,8 +4726,74 @@ pub async fn gh_auth() -> Result<GhAuth, String> {
     })
 }
 
-/// The repo's browsable web URL, derived from origin. Empty when there is no
-/// origin or it isn't an http/ssh remote we can rewrite (a local path, say).
+fn normalize_remote_url(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+    let url = if let Some(rest) = raw.strip_prefix("git@") {
+        // host:owner/repo -> https://host/owner/repo
+        match rest.split_once(':') {
+            Some((host, path)) => format!("https://{host}/{path}"),
+            None => return String::new(),
+        }
+    } else if let Some(rest) = raw.strip_prefix("https://") {
+        // Strip embedded credentials (e.g. https://token@github.com/org/repo).
+        let clean = rest
+            .split_once('/')
+            .and_then(|(authority, tail)| {
+                authority
+                    .rsplit_once('@')
+                    .map(|(_, host)| format!("{host}/{tail}"))
+            })
+            .unwrap_or_else(|| rest.to_string());
+        format!("https://{clean}")
+    } else if let Some(rest) = raw.strip_prefix("http://") {
+        let clean = rest
+            .split_once('/')
+            .and_then(|(authority, tail)| {
+                authority
+                    .rsplit_once('@')
+                    .map(|(_, host)| format!("{host}/{tail}"))
+            })
+            .unwrap_or_else(|| rest.to_string());
+        format!("http://{clean}")
+    } else if let Some(rest) = raw.strip_prefix("ssh://") {
+        let clean = rest.rsplit_once('@').map(|(_, tail)| tail).unwrap_or(rest);
+        format!("https://{clean}")
+    } else {
+        // file:// or a bare path — nothing to browse.
+        return String::new();
+    };
+    url.trim_end_matches('/')
+        .trim_end_matches(".git")
+        .to_string()
+}
+
+fn read_primary_remote(dir: &Path) -> String {
+    if let Ok(origin) = run(git(dir).args(["remote", "get-url", "origin"])) {
+        let normalized = normalize_remote_url(&origin);
+        if !normalized.is_empty() {
+            return normalized;
+        }
+    }
+    // Fall back to the first configured remote when `origin` is absent.
+    let remotes = run(git(dir).args(["remote"])).unwrap_or_default();
+    for name in remotes.lines().map(str::trim).filter(|n| !n.is_empty()) {
+        if let Ok(url) = run(git(dir).args(["remote", "get-url", name])) {
+            let normalized = normalize_remote_url(&url);
+            if !normalized.is_empty() {
+                return normalized;
+            }
+        }
+    }
+    String::new()
+}
+
+/// The repo's browsable web URL, derived from its primary remote (`origin`, or
+/// the first configured remote). Works for main checkouts, subdirectories,
+/// branches, and linked git worktrees (including worktrees outside open project
+/// roots so All Workspaces can merge tabs by parent repository).
 ///
 /// Both remote spellings normalise to the same https base:
 ///   git@github.com:owner/repo.git  ->  https://github.com/owner/repo
@@ -4737,30 +4803,20 @@ pub async fn git_remote_url(
     state: State<'_, WorkspaceManager>,
     repo: String,
 ) -> Result<String, String> {
-    let top = repo_path(&state, &repo)?;
-    let raw = run(git(&top).args(["remote", "get-url", "origin"])).unwrap_or_default();
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return Ok(String::new());
-    }
-    let url = if let Some(rest) = raw.strip_prefix("git@") {
-        // host:owner/repo -> host/owner/repo
-        match rest.split_once(':') {
-            Some((host, path)) => format!("https://{host}/{path}"),
-            None => return Ok(String::new()),
+    let target = match repo_path(&state, &repo) {
+        Ok(top) => top,
+        Err(_) => {
+            let candidate = PathBuf::from(&repo);
+            if !candidate.is_dir() {
+                return Ok(String::new());
+            }
+            match toplevel_of(&candidate) {
+                Some(top) => top,
+                None => return Ok(String::new()),
+            }
         }
-    } else if raw.starts_with("https://") || raw.starts_with("http://") {
-        raw.to_string()
-    } else if let Some(rest) = raw.strip_prefix("ssh://git@") {
-        format!("https://{rest}")
-    } else {
-        // file:// or a bare path — nothing to browse.
-        return Ok(String::new());
     };
-    Ok(url
-        .trim_end_matches('/')
-        .trim_end_matches(".git")
-        .to_string())
+    Ok(read_primary_remote(&target))
 }
 
 // ---------- work audit: what did the agents leave behind ----------
@@ -7296,5 +7352,22 @@ index 333..444 100644
         .unwrap();
         assert!(detect_pr_template(&dir).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn normalize_remote_url_handles_ssh_https_and_credentials() {
+        assert_eq!(
+            normalize_remote_url("git@github.com:acme/canopy.git"),
+            "https://github.com/acme/canopy"
+        );
+        assert_eq!(
+            normalize_remote_url("https://token@github.com/acme/canopy.git/"),
+            "https://github.com/acme/canopy"
+        );
+        assert_eq!(
+            normalize_remote_url("ssh://git@github.com/acme/canopy.git"),
+            "https://github.com/acme/canopy"
+        );
+        assert_eq!(normalize_remote_url("file:///tmp/local"), "");
     }
 }

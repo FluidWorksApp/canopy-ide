@@ -27,6 +27,7 @@ import {
   type TaskRunStatus,
 } from "../taskHistory";
 import { agentCliFor } from "../projects";
+import { formatElapsedMs } from "../elapsedTime";
 import {
   AgentIcon,
   AgentsIcon,
@@ -66,14 +67,8 @@ function ago(ms: number): string {
   return new Date(ms).toLocaleDateString();
 }
 
-/** A span of milliseconds as work time — seconds matter on a one-liner, so the
- *  short end keeps them and the long end drops them. */
-function dur(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
-}
+/** A span of milliseconds as work time — shares the single formatter in elapsedTime.ts. */
+const dur = formatElapsedMs;
 
 /** The same span for a running total, where the seconds are noise. */
 function durTotal(ms: number): string {

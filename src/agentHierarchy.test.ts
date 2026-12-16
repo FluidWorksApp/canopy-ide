@@ -4,8 +4,12 @@ import {
   buildLineageThreads,
   flattenAgents,
   hiddenChildRootTabId,
+  hiddenLineageDescendants,
   isHiddenLineageTab,
+  lineageStatusForLife,
+  stripTabMembers,
   treeForTab,
+  visualTabIdFor,
 } from "./agentHierarchy";
 import type { TermSubTab } from "./components/ProjectView/helpers";
 
@@ -129,5 +133,49 @@ describe("hidden Lineage helpers", () => {
       { tabId: "parent", active: false },
       { tabId: "c1", active: true },
     ]);
+  });
+
+  it("collects non-exited hidden Lineage descendants so the parent tab reflects active child work", () => {
+    const parent = tab("parent", 10);
+    const runningChild = hiddenChild("c1", 11, 10, 1);
+    const grandChild = hiddenChild("c2", 12, 11, 2);
+    const exitedChild = tab("c3", 13, {
+      exited: true,
+      spawnedTask: { runId: "r3", attemptId: "a3", parentPtyId: 10, depth: 1, hidden: true },
+    });
+    const unrelated = tab("other", 20);
+    const tabs = [parent, runningChild, grandChild, exitedChild, unrelated];
+
+    expect(
+      hiddenLineageDescendants(tabs, new Set(["parent"])).map((t) => t.id),
+    ).toEqual(["c1", "c2"]);
+    expect(hiddenLineageDescendants(tabs, new Set(["other"]))).toEqual([]);
+  });
+
+  it("resolves stripTabMembers and visualTabIdFor across split paneGroups and hidden Lineage children", () => {
+    const p1 = tab("p1", 10, { paneGroup: "grp-1" });
+    const p2 = tab("p2", 11, { paneGroup: "grp-1", command: undefined }); // plain shell in split
+    const c1 = hiddenChild("c1", 12, 10, 1);
+    const tabs = [p1, p2, c1];
+    const stripTabs = [p1];
+
+    // Agent-only membership skips plain shell p2 but keeps hidden child c1.
+    expect(
+      stripTabMembers(tabs, p1, { agentOnly: (t) => Boolean(t.command || t.spawnedTask) }).map((t) => t.id),
+    ).toEqual(["p1", "c1"]);
+    // Full membership includes split shell p2 and hidden child c1.
+    expect(stripTabMembers(tabs, p1).map((t) => t.id)).toEqual(["p1", "p2", "c1"]);
+    // Both p2 and hidden child c1 map visually to strip tab p1.
+    expect(visualTabIdFor(tabs, stripTabs, "c1")).toBe("p1");
+    expect(visualTabIdFor(tabs, stripTabs, "p2")).toBe("p1");
+  });
+
+  it("maps LifeState consistently to LineageThreadStatus", () => {
+    expect(lineageStatusForLife("working")).toBe("running");
+    expect(lineageStatusForLife("starting")).toBe("running");
+    expect(lineageStatusForLife("waiting")).toBe("waiting");
+    expect(lineageStatusForLife("idle")).toBe("idle");
+    expect(lineageStatusForLife("ended", false, 0)).toBe("done");
+    expect(lineageStatusForLife("working", true, 1)).toBe("failed");
   });
 });

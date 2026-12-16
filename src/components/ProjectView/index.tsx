@@ -16,6 +16,7 @@ import { TELEPORT_TO_MAC, TeleportFlow } from "../TeleportFlow";
 import type { ForeignSession } from "../../environments/allProjects";
 import { connectMachine, type ConnectedMachine } from "../../environments/live";
 import { closedKey, rememberableTab, sessionsNeedingTabs, THIS_MAC_ENV, withoutClosed } from "../../environments/allWorkspaceTabs";
+import { aliasOf } from "../../environments/ptyRoute";
 import { routeOf } from "../../environments/ptyRoute";
 import { setPendingLaunch, takePendingLaunch, type PendingLaunch } from "../../placement/pendingLaunch";
 import { canonicalProjectId } from "../../placement/identity";
@@ -32,9 +33,10 @@ import {
 } from "../../tabActivation";
 import {
   buildLineageThreads,
-  hiddenChildRootTabId,
   isHiddenLineageTab,
-  type LineageThreadStatus,
+  lineageStatusForLife,
+  stripTabMembers,
+  visualTabIdFor,
 } from "../../agentHierarchy";
 import {
   hostLiveTerminals,
@@ -2056,7 +2058,30 @@ const ProjectViewBody = memo(function ProjectViewBody({
     });
   }, [allWorkspaces]);
   useEffect(() => {
-    if (!visible || !allSessions?.length) return;
+    if (!allWorkspaces || allSessions === undefined) return;
+    // Prune `viaAll` tabs whose remote session has exited or moved out of this project.
+    const liveKeys = new Set(allSessions.map((s) => closedKey(s.env, s.session.id)));
+    const liveAliases = new Set<number>();
+    for (const s of allSessions) {
+      const alias = aliasOf(s.env, s.session.id);
+      if (alias !== undefined) liveAliases.add(alias);
+    }
+    setTabs((prev) => {
+      const kept = prev.filter((t) => {
+        if (t.type !== "terminal" || !t.viaAll) return true;
+        if (t.reconnect) {
+          const key = closedKey(t.machine ?? "", t.reconnect.sessionId);
+          return liveKeys.has(key) || joiningRef.current.has(key);
+        }
+        return t.ptyId != null && liveAliases.has(t.ptyId);
+      });
+      if (kept.length === prev.length) return prev;
+      for (const t of prev) {
+        if (t.type === "terminal" && t.viaAll && !kept.includes(t)) pendingAllDetach.current.push(t);
+      }
+      return kept;
+    });
+    if (!visible || !allSessions.length) return;
     const byEnv = new Map<string, ForeignSession[]>();
     for (const s of allSessions) byEnv.set(s.env, [...(byEnv.get(s.env) ?? []), s]);
     void (async () => {
@@ -2103,7 +2128,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         }
       }
     })();
-  }, [allSessions, visible]);
+  }, [allWorkspaces, allSessions, visible]);
   const pendingAllDetach = useRef<unknown[]>([]);
 
   const prepareMachineLaunch = useCallback(async (agentKind: string, machine: Preference, resume: false | { label?: string; then?: PendingLaunch["then"] } = false,
@@ -4387,7 +4412,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         hidden: placement.mode === "hidden",
         title,
         subtitle,
-        startedAt: Math.floor(Date.now() / 1000),
+        startedAt: Date.now(),
       };
       const activate = spawnedAgentTakesFocus(
         getSettings().agentAskForAttention,
@@ -11131,17 +11156,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
       // digest, paints constantly and burns CPU, so the ladder calls it
       // "working" — and a `npm run dev` sharing the pane would then pin its
       // neighbour's agent tab under WORKING whatever the agent was doing.
-      const members = t.paneGroup
-        ? tabs.filter(
-            (member): member is TermSubTab =>
-              member.type === "terminal" &&
-              member.paneGroup === t.paneGroup &&
-              isAgentTabRef.current(member),
-          )
-        : [t];
-      const lives = (members.length ? members : [t]).map((member) =>
-        lifeForPty(member.ptyId),
-      );
+      const lives = stripTabMembers(tabs, t, {
+        agentOnly: (member) => isAgentTabRef.current(member),
+      }).map((member) => lifeForPty(member.ptyId));
       const order: LifeState[] = [
         "waiting",
         "working",
@@ -11240,28 +11257,10 @@ const ProjectViewBody = memo(function ProjectViewBody({
     }
     return out;
   }, [visibleTabs, tabs, terminalGroups]);
-  const activeVisualTabId = useMemo(() => {
-    if (activeTab?.type === "terminal" && isHiddenLineageTab(visibleTabs, activeTab)) {
-      const rootId = hiddenChildRootTabId(visibleTabs, activeTab.id);
-      if (rootId) {
-        const rootTab = visibleTabs.find((tab) => tab.id === rootId);
-        if (rootTab?.type === "terminal" && rootTab.paneGroup) {
-          return (
-            stripTabs.find(
-              (tab) => tab.type === "terminal" && tab.paneGroup === rootTab.paneGroup,
-            )?.id ?? rootId
-          );
-        }
-        return rootId;
-      }
-    }
-    if (activeTab?.type !== "terminal" || !activeTab.paneGroup) return activeTabId;
-    return (
-      stripTabs.find(
-        (tab) => tab.type === "terminal" && tab.paneGroup === activeTab.paneGroup,
-      )?.id ?? activeTabId
-    );
-  }, [activeTab, activeTabId, stripTabs, visibleTabs]);
+  const activeVisualTabId = useMemo(
+    () => visualTabIdFor(visibleTabs, stripTabs, activeTabId),
+    [visibleTabs, stripTabs, activeTabId],
+  );
   const shellTabs = useMemo(
     () =>
       stripTabs.filter(
@@ -11311,17 +11310,12 @@ const ProjectViewBody = memo(function ProjectViewBody({
     // unable to leave Working while its own dot said idle — see declaredQuiet.
     const provenIds = new Set<string>();
     for (const t of agentTabs) {
-      // Agent panes only, for the same reason as tabLife above: a shell sharing
-      // the group is not evidence about this agent.
-      const grouped = t.paneGroup
-        ? tabs.filter(
-            (member): member is TermSubTab =>
-              member.type === "terminal" &&
-              member.paneGroup === t.paneGroup &&
-              isAgentTabRef.current(member),
-          )
-        : [];
-      const members = grouped.length ? grouped : [t];
+      // Single source of truth (stripTabMembers): includes split agent panes
+      // AND hidden Lineage children so a parent tab stays in WORKING/WAITING
+      // while any delegated child under it is working or awaiting input.
+      const members = stripTabMembers(tabs, t, {
+        agentOnly: (member) => isAgentTabRef.current(member),
+      });
       const verdicts = members.map((member) => {
         const life = lifeForPty(member.ptyId);
         return {
@@ -13524,14 +13518,9 @@ const ProjectViewBody = memo(function ProjectViewBody({
     const termTabs = visibleTabs.filter(
       (tab): tab is TermSubTab => tab.type === "terminal",
     );
-    return buildLineageThreads(termTabs, activeTab.id, (tab): LineageThreadStatus => {
-      const failed = tab.exitCode != null && tab.exitCode !== 0;
-      if (tab.exited) return failed ? "failed" : "done";
-      const state = lifeForPty(tab.ptyId).state;
-      if (state === "ended") return failed ? "failed" : "done";
-      if (state === "working" || state === "starting") return "running";
-      return "idle";
-    });
+    return buildLineageThreads(termTabs, activeTab.id, (tab) =>
+      lineageStatusForLife(lifeForPty(tab.ptyId).state, tab.exited, tab.exitCode),
+    );
   }, [activeTab, visibleTabs, lifeForPty]);
   const wsDrawerPty = agentTermWs?.ptyId ?? null;
   const wsDrawerOpen = wsDrawerPty != null && wsOpenPtys.has(wsDrawerPty);
@@ -15006,29 +14995,20 @@ const ProjectViewBody = memo(function ProjectViewBody({
         onToggleStack={toggleStack}
         stripTabs={stripTabs}
         activeTabId={activeVisualTabId}
-        flashTabId={
-          tabs.find((t) => t.id === flashTabId)?.type === "terminal" &&
-          (tabs.find((t) => t.id === flashTabId) as TermSubTab | undefined)?.paneGroup
-            ? stripTabs.find(
-                (t) =>
-                  t.type === "terminal" &&
-                  t.paneGroup ===
-                    (tabs.find((x) => x.id === flashTabId) as TermSubTab).paneGroup,
-              )?.id ?? flashTabId
-            : flashTabId
-        }
+        flashTabId={visualTabIdFor(tabs, stripTabs, flashTabId)}
         renamingTabId={renamingTabId}
         renameDraft={renameDraft}
         collabPaths={collabPaths}
         isAgentTab={isAgentTab}
         tabState={tabState}
-        tabMemoryWarning={(tab) => Boolean(terminalMemoryWarning(tab))}
+        tabMemoryWarning={(tab) =>
+          stripTabMembers(tabs, tab).some((member) =>
+            Boolean(terminalMemoryWarning(member)),
+          )
+        }
         tabRing={(t) =>
-          tabs.some(
+          stripTabMembers(tabs, t).some(
             (member) =>
-              member.type === "terminal" &&
-              (member.id === t.id ||
-                (Boolean(t.paneGroup) && member.paneGroup === t.paneGroup)) &&
               member.ptyId != null &&
               ringFor(attention.get(member.ptyId) ?? NO_ATTENTION),
           )

@@ -8,6 +8,13 @@
 :root {
   /* No dialog is taller than this share of the window. */
   --dialog-max-h: 70dvh;
+  /* Single source of truth for agent status colors across tab strip, Lineage,
+     Agents panel, and subagent views. */
+  --status-working: var(--ok, #3fb950);
+  --status-waiting: var(--warn, #f2a93b);
+  --status-idle: var(--text-dim);
+  --status-done: var(--ok, #3fb950);
+  --status-failed: var(--danger, #e5534b);
 }
 
 /* ---------- theme ----------
@@ -1264,12 +1271,12 @@ body,
 }
 
 .tab-status-working {
-  background: var(--ok);
+  background: var(--status-working);
   animation: tab-status-soft 1.5s ease-in-out infinite;
 }
 
 .tab-status-waiting {
-  background: var(--warn);
+  background: var(--status-waiting);
   animation: tab-status-sharp 0.85s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
@@ -7170,13 +7177,16 @@ body.dragging-tab * {
   background: var(--text-dim);
 }
 .agent-card-sub-running .agent-card-sub-dot {
-  background: var(--accent);
+  background: var(--status-working);
+}
+.agent-card-sub-waiting .agent-card-sub-dot {
+  background: var(--status-waiting);
 }
 .agent-card-sub-idle .agent-card-sub-dot {
-  background: var(--ok, #3fb950);
+  background: var(--status-idle);
 }
 .agent-card-sub-failed .agent-card-sub-dot {
-  background: var(--danger, #e5534b);
+  background: var(--status-failed);
 }
 
 /* ---------- Lineage sub-agent conversation viewer ---------- */
@@ -7246,7 +7256,7 @@ body.dragging-tab * {
   font-family: var(--font-mono, monospace), var(--glyph-fallback);
 }
 .subagent-conv-status.is-running {
-  color: var(--accent);
+  color: var(--status-working);
 }
 .subagent-conv-status.is-done {
   color: var(--ok, #3fb950);
@@ -7339,10 +7349,10 @@ body.dragging-tab * {
   padding: 4px 2px;
 }
 .subagent-conv-live .agent-card-sub-dot {
-  background: var(--accent);
+  background: var(--status-working);
 }
 .agent-card-sub-done .agent-card-sub-dot {
-  background: var(--ok, #3fb950);
+  background: var(--status-done);
 }
 .agent-card-sub-name {
   flex: 1 1 auto;
@@ -29384,15 +29394,15 @@ a.btn-sm {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 40%, transparent);
 }
 
-/* A terminal that runs on another machine says so on its tab. */
+/* A terminal that runs on another machine says so on its tab, tinted with its workspace color. */
 .tab-machine {
   margin-left: 4px;
   padding: 0 5px;
   border-radius: 5px;
   font-size: 9px;
   letter-spacing: 0.04em;
-  color: var(--accent, #f4b13d);
-  background: color-mix(in srgb, var(--accent, #f4b13d) 16%, transparent);
+  color: var(--ws-color, var(--accent, #f4b13d));
+  background: color-mix(in srgb, var(--ws-color, var(--accent, #f4b13d)) 16%, transparent);
   flex: none;
   max-width: 90px;
   overflow: hidden;
@@ -29403,12 +29413,9 @@ a.btn-sm {
    and, while its link is down, what is happening and what can be done. */
 .tab-tailnet-glyph{display:inline-flex;flex:none;color:var(--accent, #f4b13d)}
 .tab-tailnet-state{display:inline-flex;align-items:center;gap:8px;flex:none;padding:0 8px;font-size:11px;color:var(--text-dim);white-space:nowrap}
-/* In "All workspaces", a coloured left edge tells the machines apart. */
+/* In "All workspaces", a per-workspace coloured left edge tells every machine apart. */
 :root[data-all-workspaces="on"] .tabs .tab {
-  box-shadow: inset 3px 0 0 #6e9fff;
-}
-:root[data-all-workspaces="on"] .tabs .tab.tab-remote {
-  box-shadow: inset 3px 0 0 #f4b13d;
+  box-shadow: inset 3px 0 0 var(--ws-color, #60a5fa);
 }
 
 /* ---------- Agents panel: a flat, keyboard-first list ----------
@@ -29567,13 +29574,13 @@ a.btn-sm {
   background: var(--text-faint, #6b7480);
 }
 .ap2-dot-working {
-  background: var(--ok, #3fb950);
+  background: var(--status-working);
 }
 .ap2-dot-waiting {
-  background: var(--warn, #d29922);
+  background: var(--status-waiting);
 }
 .ap2-dot-idle {
-  background: var(--text-dim);
+  background: var(--status-idle);
 }
 .ap2-dot-ended,
 .ap2-dot-none {
@@ -30027,9 +30034,17 @@ a.btn-sm {
 .agent-card-dot-failed {
   background: var(--ac-bad);
 }
-.agent-card-dot-running,
-.agent-card-sub-running .agent-card-sub-dot {
+.agent-card-dot-running {
   background: var(--ac-run);
+  animation: agent-card-pulse 1.4s ease-in-out infinite;
+}
+/* Lineage status dots consume the same semantic tokens as the tab strip and Agents panel. */
+.agent-card-sub-running .agent-card-sub-dot {
+  background: var(--status-working);
+  animation: agent-card-running-breathe 1.6s ease-in-out infinite;
+}
+.agent-card-sub-waiting .agent-card-sub-dot {
+  background: var(--status-waiting);
   animation: agent-card-pulse 1.4s ease-in-out infinite;
 }
 .agent-card-dot-queued,
@@ -30037,9 +30052,15 @@ a.btn-sm {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-dim) 80%, transparent);
 }
-.agent-card-sub-done .agent-card-sub-dot,
+.agent-card-sub-done .agent-card-sub-dot {
+  background: var(--status-done);
+}
 .agent-card-sub-idle .agent-card-sub-dot {
-  background: var(--ac-ok);
+  background: var(--status-idle);
+}
+@keyframes agent-card-running-breathe {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
 }
 @keyframes agent-card-pulse {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ac-run) 55%, transparent); }
@@ -30047,7 +30068,8 @@ a.btn-sm {
 }
 @media (prefers-reduced-motion: reduce) {
   .agent-card-dot-running,
-  .agent-card-sub-running .agent-card-sub-dot {
+  .agent-card-sub-running .agent-card-sub-dot,
+  .agent-card-sub-waiting .agent-card-sub-dot {
     animation: none;
   }
 }
@@ -30324,15 +30346,31 @@ a.btn-sm {
   background: color-mix(in srgb, var(--warn, #f5a524) 14%, transparent);
 }
 
-/* "All workspaces": a project only another machine has. Its machine rides
-   beside the name, the way a joined terminal tab carries its machine. */
+/* "All workspaces": workspace color dots on project tabs & visiting tabs. */
+.project-tab-ws-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.project-tab-ws-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
 .project-tab-visiting {
-  border-style: dashed;
+  box-shadow: inset 2px 0 0 var(--ws-color, var(--accent, #f4b13d));
 }
 .project-tab-machine {
-  margin-left: 6px;
-  font-size: 10px;
-  color: var(--text-faint);
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  letter-spacing: 0.03em;
+  color: var(--ws-color, var(--text-faint));
+  background: color-mix(in srgb, var(--ws-color, var(--text-faint)) 14%, transparent);
   max-width: 14ch;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -30372,6 +30410,7 @@ a.btn-sm {
   border-radius: 6px 6px 0 0;
   font-size: 12px;
   color: var(--text-faint);
+  box-shadow: inset 3px 0 0 var(--ws-color, #60a5fa);
   cursor: pointer;
   white-space: nowrap;
 }

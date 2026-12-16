@@ -83,6 +83,8 @@ export interface MachineOpContext {
   consent(request: ConsentRequest): Promise<boolean>;
   /** One line as each step of a long operation starts. */
   onProgress?(line: string): void;
+  /** Test seam: per-machine timeout for `canopy_machines` open + checkout scan. */
+  probeTimeoutMs?: number;
 }
 
 const MAC_NAMES = new Set(["local", "this-mac", "this mac", "mac", "thismac", "desktop"]);
@@ -348,12 +350,22 @@ async function list(ctx: MachineOpContext): Promise<unknown> {
       if (!m.reachable) return { ...base, checkout: null, note: "not running" };
       if (!session.repo) return { ...base, checkout: null };
       try {
-        // Looking is not driving: the list never asks for consent.
-        const machine = await Promise.race([
-          ctx.directory.open(m.id),
-          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("no answer in 10 s")), 10_000)),
-        ]);
-        const tops = await checkoutsOf(machine, session.repo);
+        // Looking is not driving: the list never asks for consent. Bound BOTH
+        // open() and checkoutsOf() so a single busy or wedged host can never
+        // hang `canopy_machines` for the full MCP timeout.
+        const timeoutMs = ctx.probeTimeoutMs ?? 15_000;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const probe = (async () => {
+          const machine = await ctx.directory.open(m.id);
+          const tops = await checkoutsOf(machine, session.repo!);
+          return { machine, tops };
+        })();
+        const { machine, tops } = await Promise.race([
+          probe,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`no answer in ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
+          }),
+        ]).finally(() => clearTimeout(timer));
         return tops.length
           ? { ...base, checkout: tops[0], ...(tops.length > 1 ? { otherCheckouts: tops.slice(1) } : {}), ...(machine.readOnly ? { note: "view-only" } : {}) }
           : { ...base, checkout: null, note: "this repository is not set up there; canopy_machine_run runs in the machine's own folder" };

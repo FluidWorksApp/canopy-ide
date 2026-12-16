@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import {useEscapeLayer} from '../useEscape';
 import {copyReadableLink} from '../readableLinks';
 
-export type WorkspaceMenuRow={id:string;name:string;kind:'local'|'saved'|'managed';detail:string;tone:'running'|'attention'|'quiet'|'danger';active:boolean;disabled?:string};
+export type WorkspaceMenuRow={id:string;name:string;kind:'local'|'saved'|'managed';detail:string;tone:'running'|'attention'|'quiet'|'danger';active:boolean;color?:string;disabled?:string};
 
 /** The header switcher: one row per workspace, one click to switch. Anything
  * that needs more than a click (resume progress, sign-in, errors) surfaces in
@@ -40,7 +40,7 @@ export function WorkspaceMenu({anchor,rows,busyId,error,savedError,savedLoading,
   </button>
   {rows.map(row=>{const busy=busyId===row.id;return <button type="button" role="menuitemradio" aria-checked={row.active} aria-disabled={!!row.disabled||!!busyId} key={row.id} title={row.disabled} className={`workspace-menu-row${row.active?' is-active':''}`} onClick={()=>{if(!row.disabled&&!busyId)onPick(row);}}>
    <span className={`workspace-menu-icon ${row.kind}`} aria-hidden="true">{row.kind==='local'?<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M5.5 13.5h5"/></svg>:<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="2" y="2.5" width="12" height="4.5" rx="1.2"/><rect x="2" y="9" width="12" height="4.5" rx="1.2"/><path d="M4.5 4.75h.01M4.5 11.25h.01"/></svg>}</span>
-   <span className="workspace-menu-text"><span className="workspace-menu-name">{row.name}</span><span className={`workspace-menu-detail ${row.tone}`}>{busy?'Switching…':row.disabled??row.detail}</span></span>
+   <span className="workspace-menu-text"><span className="workspace-menu-name">{row.color&&<span className="workspace-color-dot" style={{background:row.color}} aria-hidden="true"/>}{row.name}</span><span className={`workspace-menu-detail ${row.tone}`}>{busy?'Switching…':row.disabled??row.detail}</span></span>
    <span className="workspace-menu-check" aria-hidden="true">{row.active?'✓':''}</span>
   </button>;})}
   {savedError&&<div className="workspace-menu-error workspace-menu-retry" role="alert"><span>{savedError}</span>{onRetrySaved&&<button type="button" className="workspace-menu-retry-btn" disabled={savedLoading} onClick={onRetrySaved}>{savedLoading?'Retrying…':'Retry'}</button>}</div>}
