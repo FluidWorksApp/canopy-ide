@@ -1032,15 +1032,40 @@ jobs:
               cp "$root"/nsis/*-setup.exe   "$stage/Canopy-windows-x86_64-setup.exe" ;;
             *) echo "::error::unmapped target ${{ matrix.target }} — no stable-name alias"; exit 1 ;;
           esac
+          case "${{ matrix.target }}" in
+            *-apple-darwin)
+              bash scripts/stage-hook.sh "${{ matrix.target }}" "$root/macos/Canopy.app/Contents/MacOS/canopy-hook" "$stage" ;;
+            *-linux-gnu)
+              bash scripts/stage-hook.sh "${{ matrix.target }}" "src-tauri/binaries/canopy-hook-${{ matrix.target }}" "$stage" ;;
+          esac
           ls -l "$stage"
           # The release is still a draft at this point; gh resolves drafts by
           # tag name. --clobber makes a re-run of the workflow idempotent.
           gh release upload "${{ github.ref_name }}" "$stage"/* --clobber
           rm -rf "$stage"
 
+  # The remote host also supports Linux ARM64, which has no desktop build.
+  linux-arm-hook:
+    needs: preflight
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - run: cargo build --release --locked --manifest-path packages/agent-hook/Cargo.toml --target-dir hook-build
+      - name: Upload Linux ARM64 hook and checksum
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          stage="$(mktemp -d)"
+          bash scripts/stage-hook.sh aarch64-unknown-linux-gnu hook-build/release/canopy-hook "$stage"
+          gh release upload "$GITHUB_REF_NAME" "$stage"/* --clobber
+
   finalize:
     name: Verify complete release before publication
-    needs: build
+    needs: [build, linux-arm-hook]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:

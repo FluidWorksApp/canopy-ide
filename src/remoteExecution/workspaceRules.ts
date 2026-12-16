@@ -85,7 +85,7 @@ export async function updateWorkspaceHooks(): Promise<void> {
       lines.push(String(e instanceof Error ? e.message : e));
     }
   }
-  const summary = lines.join(" ");
+  const summary = [...new Set(lines)].join(" ");
   set(failed.length ? { state: "failed", agents: failed, summary } : { state: "updated", summary });
 }
 

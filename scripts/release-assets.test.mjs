@@ -76,3 +76,16 @@ test('the stable-name aliases of the installers stay required (preflight keeps r
  assert.throws(()=>requireDraft({...complete(),draft:false}),/published/);
  assert.throws(()=>requireAssets({...complete(),draft:false},version),/published/);
 });
+
+test('every remote host hook and its checksum are mandatory outside the updater manifest', async () => {
+ const {hookAssetName}=await import('../packages/remote-host/hook-helper.mjs');
+ for(const platform of ['linux','darwin']) for(const arch of ['x64','arm64']){
+  const name=hookAssetName(platform,arch);
+  assert.ok(!Object.values(expectedRelease(version).payloads).includes(name));
+  for(const asset of [name,name+'.sha256']){
+   const release=complete();
+   release.assets=release.assets.filter(a=>a.name!==asset);
+   assert.throws(()=>requireAssets(release,version),/Incomplete release assets/);
+  }
+ }
+});
