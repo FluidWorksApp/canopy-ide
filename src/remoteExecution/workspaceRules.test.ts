@@ -56,6 +56,15 @@ describe("workspace hooks", () => {
     expect(workspaceHooksState()).toEqual({ state: "updated", summary: "Hooks installed." });
   });
 
+  it("shows a shared helper failure once and keeps both agents for retry", async () => {
+    const agents = ["claude", "antigravity"];
+    ipcMock.agentIntegrationHealth.mockResolvedValue(agents.map(agent => ({ agent, cli_installed: true, hooks: "missing" })));
+    await checkWorkspaceHooks();
+    ipcMock.setupAgentHooks.mockRejectedValue(Error("Missing canopy-hook"));
+    await updateWorkspaceHooks();
+    expect(workspaceHooksState()).toEqual({ state: "failed", agents, summary: "Missing canopy-hook" });
+  });
+
   it("reports a failed update with the host's words, and can be dismissed", async () => {
     ipcMock.agentIntegrationHealth.mockResolvedValue([{ agent: "a1", cli_installed: true, hooks: "missing", mcp: "ours" }]);
     await checkWorkspaceHooks();
