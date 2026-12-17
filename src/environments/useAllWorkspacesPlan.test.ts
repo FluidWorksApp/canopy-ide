@@ -12,12 +12,17 @@ describe("MachineReads", () => {
     expect((await reads.get("a", async () => ({ read: read("first"), machine: "m" })))?.read.name).toBe("first");
     // Times out: what it showed last time stays.
     expect((await reads.get("a", async () => Promise.reject(new Error("timed out"))))?.read.name).toBe("first");
-    // Within the wait it is not asked at all.
+    // A transient failure gets another chance on the next poll.
+    t = 15_000;
+    const retry = vi.fn(async () => Promise.reject(new Error("still unavailable")));
+    expect((await reads.get("a", retry))?.read.name).toBe("first");
+    expect(retry).toHaveBeenCalledOnce();
+    // Only repeated failures incur the longer cooldown.
     const run = vi.fn(async () => ({ read: read("second"), machine: "m" }));
     t = 30_000;
     expect((await reads.get("a", run))?.read.name).toBe("first");
     expect(run).not.toHaveBeenCalled();
-    t = 61_000;
+    t = 76_000;
     expect((await reads.get("a", run))?.read.name).toBe("second");
   });
 
@@ -39,6 +44,19 @@ describe("readMachine", () => {
     expect(got.name).toBe("A very long wo");
     expect(got.openIds).toEqual(["p"]);
     expect(got.sessions).toEqual([{ id: 4, cwd: "/w/p", title: "agent" }]);
+  });
+
+  it("keeps previous agents through a partial failure and clears them on a successful empty list", async () => {
+    const previous = { ...read("Mini"), sessions: [{ id: 3, cwd: "/repo" }] };
+    const invoke = vi.fn(async (command: string) => {
+      if (command === "pty_stats") throw new Error("timeout");
+      return { openIds: ["p"] };
+    }) as never;
+    const partial = await readMachine("remote:a", "Mini", invoke, 100, previous);
+    expect(partial.sessions).toEqual(previous.sessions);
+    expect(partial.openIds).toEqual(["p"]);
+    const fresh = await readMachine("remote:a", "Mini", vi.fn(async () => []) as never, 100, partial);
+    expect(fresh.sessions).toEqual([]);
   });
 
   it("keeps live terminals when store_load fails, and throws only when both fail", async () => {
