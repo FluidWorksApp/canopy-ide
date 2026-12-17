@@ -92,6 +92,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { tab: "clipboard", name: "Where it's kept", desc: "Stored unencrypted." },
   { tab: "clipboard", name: "How much to keep" },
   { tab: "clipboard", name: "The history", desc: "Clearing is permanent." },
+  { tab: "dictation", name: "Voice dictation", desc: "Turn off to cancel recording and disable dictation and history shortcuts.", keywords: ["microphone", "speech", "enable", "disable"] },
   { tab: "dictation", name: "Trigger", desc: "How to open the mic. Esc cancels. Runs locally.", keywords: ["hotkey", "push to talk", "voice"] },
   { tab: "dictation", name: "Shortcut", desc: "Press to start dictating, again to insert." },
   { tab: "dictation", name: "Key" },

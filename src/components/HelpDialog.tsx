@@ -16,7 +16,7 @@ interface HelpDialogProps {
 export function HelpDialog({ onClose, onReplayIntro }: HelpDialogProps) {
   useEscape(onClose, true);
   const settings = getSettings();
-  const rows = helpRows().map((row) =>
+  const rows = helpRows().filter((row) => settings.dictationEnabled || row.id !== "dictation").map((row) =>
     row.id === "dictation"
       ? {
           ...row,

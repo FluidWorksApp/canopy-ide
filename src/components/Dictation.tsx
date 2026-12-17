@@ -8,11 +8,12 @@
 //
 // The trigger itself lives in dictationTrigger.ts, because binding a bare
 // modifier without breaking typing is fiddly enough to deserve its own tests.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as ipc from "../ipc";
 import {
   formatHotkey,
   getSettings,
+  subscribeSettings,
   matchesHotkey,
   modKeyLabel,
   type DictationWaveStyle,
@@ -123,6 +124,13 @@ function HistoryPicker({
 }
 
 export function Dictation({ notify }: { notify: Notify }) {
+  const enabled = useSyncExternalStore(subscribeSettings, () => getSettings().dictationEnabled);
+  return enabled ? <ActiveDictation notify={notify} /> : null;
+}
+
+function ActiveDictation({ notify }: { notify: Notify }) {
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
   const [phase, setPhase] = useState<Phase>("idle");
   const [detail, setDetail] = useState("");
   const [partial, setPartial] = useState<ipc.DictationPartial | null>(null);
@@ -161,6 +169,8 @@ export function Dictation({ notify }: { notify: Notify }) {
   useEscapeLayer(picker != null, { keepFocus: true });
 
   useEffect(() => {
+    let disposed = false;
+    let micRequested = false;
     const notice = (msg: string) => {
       window.clearTimeout(noticeTimer.current);
       setPhase("notice");
@@ -204,7 +214,9 @@ export function Dictation({ notify }: { notify: Notify }) {
       try {
         // Read the language hint fresh, so a Settings change applies to the
         // very next transcription without a reload.
+        micRequested = false;
         const text = await ipc.dictationStop(getSettings().dictationLanguage);
+        if (disposed || !getSettings().dictationEnabled) return;
         const field = liveField.current;
         const written = liveWritten.current;
         liveField.current = null;
@@ -229,6 +241,7 @@ export function Dictation({ notify }: { notify: Notify }) {
         pushTranscript(text);
         setPhase("idle");
       } catch (e) {
+        if (disposed) return;
         rollbackLive();
         notice(String(e));
       }
@@ -236,6 +249,7 @@ export function Dictation({ notify }: { notify: Notify }) {
     };
 
     const start = async () => {
+      if (disposed || !getSettings().dictationEnabled) return;
       const p = phaseRef.current;
       if (p !== "idle" && p !== "notice") return;
       // "loading" covers both the one-time model load and mic warm-up; the
@@ -254,13 +268,16 @@ export function Dictation({ notify }: { notify: Notify }) {
         liveField.current = s.dictationStreaming
           ? liveInsertTarget(document.activeElement)
           : null;
+        micRequested = true;
         const r = await ipc.dictationStart(
           s.dictationModel,
           s.dictationStreaming,
           s.dictationLanguage,
           s.dictationMuteOutput,
         );
+        if (disposed) return;
         if (r !== "recording") {
+          micRequested = false;
           setPhase("downloading");
           return;
         }
@@ -271,6 +288,8 @@ export function Dictation({ notify }: { notify: Notify }) {
           void stop();
         }
       } catch (e) {
+        micRequested = false;
+        if (disposed) return;
         const message = String(e);
         notice(message);
         // The pill is the immediate retry surface; the shared attention path
@@ -278,13 +297,14 @@ export function Dictation({ notify }: { notify: Notify }) {
         // is in the background. Detailed launch advice belongs in Rust logs,
         // never in this user-facing copy.
         if (message.includes(ENGINE_LOAD_FAILURE_PREFIX)) {
-          notify(message, "error", { dedupe: "dictation:engine-load" });
+          notifyRef.current(message, "error", { dedupe: "dictation:engine-load" });
         }
       }
     };
 
     const cancel = () => {
       pendingStop.current = false;
+      micRequested = false;
       void ipc.dictationCancel();
       rollbackLive();
       setPartial(null);
@@ -328,6 +348,7 @@ export function Dictation({ notify }: { notify: Notify }) {
     const onKey = (e: KeyboardEvent) => {
       if (!supported.current) return;
       const s = getSettings();
+      if (!s.dictationEnabled) return;
       history.setHotkey(s.dictationHistoryHotkey);
       // The picker owns the keyboard while it is open, and its hotkey has to
       // beat the browser's own paste as well as the terminal's.
@@ -406,6 +427,7 @@ export function Dictation({ notify }: { notify: Notify }) {
       level.current = normalizeLevel(rms);
     });
     const partials = ipc.onDictationPartial((p) => {
+      if (disposed || !micRequested) return;
       const field = liveField.current;
       if (!field) {
         setPartial(p);
@@ -431,6 +453,10 @@ export function Dictation({ notify }: { notify: Notify }) {
     });
 
     return () => {
+      disposed = true;
+      t.reset();
+      if (micRequested) void ipc.dictationCancel();
+      rollbackLive();
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("blur", onBlur);
@@ -439,7 +465,7 @@ export function Dictation({ notify }: { notify: Notify }) {
       void levels.then((fn) => fn());
       void partials.then((fn) => fn());
     };
-  }, [notify]);
+  }, []);
 
   const s = getSettings();
   const how = describeTrigger(
