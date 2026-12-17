@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isVisitingId, planAllWorkspaces, type MachineRead, type StoreProject } from "./allProjects";
-import type { RepoId } from "../machines/repoIdentity";
+import { repoIdFromOrigin, type RepoId } from "../machines/repoIdentity";
 
 // The window is on a workspace ("box"); the desktop ("laptop") is another
 // machine. Names and paths are made up.
@@ -9,6 +9,7 @@ const REPOS: Record<string, RepoId> = {
   "/w/side/alpha": repo("acme/alpha"),
   "/w/side/beta": repo("acme/Beta"),
   "/w/apps": repo("acme/apps"),
+  "/w/main-b": repo("acme/main"),
   "/w/main-a": repo("acme/main"),
   "/w/tool": repo("acme/tool"),
   "/u/dev/alpha": repo("acme/alpha"),
@@ -56,15 +57,13 @@ const laptop: MachineRead = {
 const ids = (list: { session: { id: number } }[] | undefined) => (list ?? []).map((s) => s.session.id).sort((a, b) => a - b);
 
 describe("planAllWorkspaces", () => {
-  it("puts a terminal in its own machine's project, then that project's copy", async () => {
+  it("routes each component by Git even when its project has a mirror", async () => {
     const plan = await planAllWorkspaces(box, [laptop], reposOf);
-    // The agent in apps belongs to the laptop's Side (by folder), and so to the
-    // box's copy of Side, not to the box's Scratch that also has apps checked out.
-    expect(ids(plan.joins.get("b-side"))).toEqual([1]);
-    expect(plan.joins.get("b-ws")).toBeUndefined();
+    expect(ids(plan.joins.get("b-ws"))).toEqual([1]);
+    expect(plan.joins.get("b-side")).toBeUndefined();
   });
 
-  it("matches by identity before name: the copied Main gets the agent, not the other Main", async () => {
+  it("uses the copy to break a tie between two projects with the same origin", async () => {
     const plan = await planAllWorkspaces(box, [laptop], reposOf);
     expect(ids(plan.joins.get("b-main-2"))).toEqual([2]);
     expect(plan.joins.get("b-main-1")).toBeUndefined();
@@ -119,9 +118,9 @@ describe("planAllWorkspaces", () => {
     expect(plan.visiting.find((v) => v.name === "Only there")?.thisMacId).toBeUndefined();
   });
 
-  it("never asks for repositories when identity already decided", async () => {
+  it("keeps a mirrored open project together when no origin is available", async () => {
     const asked: string[] = [];
-    await planAllWorkspaces(
+    const plan = await planAllWorkspaces(
       [{ id: "p", name: "P", components: [{ id: "c", label: "c", path: "/a" }] }],
       [{ env: "remote:x", name: "x", openIds: ["c"], projects: [{ id: "c", name: "P", components: [{ id: "c", label: "c", path: "/b" }], mirroredFrom: "p" }], sessions: [] }],
       async (env, p) => {
@@ -129,7 +128,9 @@ describe("planAllWorkspaces", () => {
         return [];
       },
     );
-    expect(asked).toEqual([]);
+    expect(asked).toEqual(["remote:x:c"]);
+    expect(plan.visiting).toEqual([]);
+    expect(plan.joinMachines.get("p")?.[0].env).toBe("remote:x");
   });
 
   it("merges git worktrees and branches outside saved project folders into the matching primary project", async () => {
@@ -206,8 +207,47 @@ describe("planAllWorkspaces", () => {
       async (_env, dir) => dirRepos[dir] ?? null,
     );
     expect(ids(plan.joins.get("b-tool"))).toEqual([31]);
-    const brandNew = plan.visiting.find((v) => v.name === "brand-new");
-    expect(brandNew).toBeDefined();
+    const brandNew = plan.visiting.find((v) => v.name === "Workspace");
+    expect(brandNew?.machines).toEqual(["aws"]);
+    const matched = await planAllWorkspaces(box, [{ ...linux, sessions: linux.sessions.slice(0, 1) }],
+      reposOf, "primary", async (_env, dir) => dirRepos[dir] ?? null);
+    expect(matched.visiting).toEqual([]);
     expect(ids(brandNew?.sessions)).toEqual([32]);
+  });
+
+  it.each([["local", "remote:mini"], ["remote:mini", "local"]])(
+    "splits incoming agents across the open projects on %s and badges only the unmatched group",
+    async (active, env) => {
+      const incoming: MachineRead = {
+        env, name: "Source", projects: [laptop.projects[0]], openIds: ["l-side"],
+        sessions: [{ id: 1, cwd: "/u/dev/apps" }, { id: 2, cwd: "/u/dev/alpha" },
+          { id: 3, cwd: "/u/dev/beta" }],
+      };
+      const plan = await planAllWorkspaces(box, [incoming], reposOf, active, async (machine, dir) => {
+        expect(machine).toBe(env);
+        return repoIdFromOrigin(dir.endsWith("apps") ? "git@github.com:acme/apps.git" :
+          dir.endsWith("alpha") ? "https://github.com/acme/Alpha.git" : "https://github.com/other/beta");
+      });
+      expect(ids(plan.joins.get("b-ws"))).toEqual([1]);
+      expect(ids(plan.joins.get("b-side"))).toEqual([2]);
+      expect(plan.visiting).toMatchObject([{ name: "Side", machineBadges: [{ env }],
+        sessions: [{ env, session: { id: 3 } }] }]);
+    },
+  );
+
+  it("joins only the shared repo across visitors and keeps identical session IDs on different machines", async () => {
+    const other: MachineRead = {
+      env: "remote:mini", name: "Mini", openIds: ["mixed"],
+      projects: [{ id: "mixed", name: "Mixed", components: [
+        { id: "api", label: "api", path: "/mini/api" },
+        { id: "extra", label: "extra", path: "/mini/extra" },
+      ] }],
+      sessions: [{ id: 4, cwd: "/mini/api" }, { id: 5, cwd: "/mini/extra" }],
+    };
+    const plan = await planAllWorkspaces(box, [laptop, other], reposOf, "primary",
+      async (env, dir) => env === other.env ? repo(dir.endsWith("api") ? "acme/solo" : "acme/extra") : null);
+    expect(plan.visiting.find((v) => v.name === "Solo")?.sessions.map((s) => [s.env, s.session.id]))
+      .toEqual([["local", 4], ["remote:mini", 4]]);
+    expect(ids(plan.visiting.find((v) => v.name === "Mixed")?.sessions)).toEqual([5]);
   });
 });

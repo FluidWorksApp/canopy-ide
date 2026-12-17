@@ -271,14 +271,21 @@ export class NativeWorkspaceHost implements Host {
     if(!pending){pending=this.client.streamUrl(this.connection.workspaceId,`/sessions/${id}/stream`).finally(()=>{if(this.tickets.get(id)===pending)this.tickets.delete(id);});this.tickets.set(id,pending);}
     return pending;
   }
-  private async sessions(priority?: number) {
+  private metadataPending = false;
+  private async sessions(priority?: number, registering = false) {
     const listed=new Set(this.known.keys());
     const sessions=await this.call<RemoteSession[]>('/sessions',undefined,priority);
     // The host resumes agents after a workspace restart. Those terminals were
     // not spawned here, so they are announced like any other new session.
-    const appeared=this.known.size?sessions.filter(session=>session.exitCode==null&&!this.known.has(session.id)):[];
-    if(appeared.length){
-      try{this.metadata={...this.metadata,...await this.native<Record<string,Args>>('pty_metadata_get',{},priority)};}catch{/* Retried on the next poll. */}
+    // All workspaces reads stats without registering a renderer. On the
+    // first listing it needs launch directories too, but no spawn events.
+    const unseen=sessions.filter(session=>session.exitCode==null&&!this.known.has(session.id));
+    const appeared=this.known.size?unseen:[];
+    if(!registering && (unseen.length || this.metadataPending)){
+      try{
+        this.metadata={...this.metadata,...await this.native<Record<string,Args>>('pty_metadata_get',{},priority)};
+        this.metadataPending=false;
+      }catch{this.metadataPending=true;}
     }
     for(const session of appeared.filter(session=>this.metadata[String(session.id)]?.resumedFrom!=null))this.emit('pty:spawned',this.summary(session));
     for(const session of sessions){
@@ -431,7 +438,7 @@ export class NativeWorkspaceHost implements Host {
       const [registration,metadata,sessions,instance]=await Promise.all([
         this.desktop.invoke<{generation:number}>('pty_renderer_register'),
         this.native<Record<string,Args>>('pty_metadata_get',{},INTERACTIVE),
-        this.sessions(INTERACTIVE),
+        this.sessions(INTERACTIVE, true),
         this.instanceId().catch(()=>undefined),
       ]);
       this.rendererGeneration=registration.generation;this.metadata=metadata;this.beginPoll();this.scheduleHostVersionCheck();

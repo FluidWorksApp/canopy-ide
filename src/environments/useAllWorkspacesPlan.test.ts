@@ -58,6 +58,20 @@ describe("readMachine", () => {
 });
 
 describe("readTargetsInParallel", () => {
+  it("keeps slow agents visible during a partial refresh", async () => {
+    const memory = new MachineReads<string>();
+    await memory.get("slow", async () => ({ read: read("Old"), machine: "slow" }));
+    const seen: string[][] = [];
+    await readTargetsInParallel([
+      { key: "fast", env: "local", load: async () => ({ read: read("Mac", "local"), machine: "fast" }) },
+      { key: "slow", env: "remote:a", load: async () => {
+        await Promise.resolve();
+        return { read: read("New"), machine: "slow" };
+      } },
+    ], memory, (reads) => seen.push(reads.map((r) => r.name)));
+    expect(seen).toEqual([["Mac", "Old"], ["Mac", "New"]]);
+  });
+
   it("publishes fast machines immediately without waiting on an offline or hanging host", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const memory = new MachineReads<string>();

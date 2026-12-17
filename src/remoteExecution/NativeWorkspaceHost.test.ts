@@ -158,6 +158,24 @@ it('routes files to the selected VM without invoking local filesystem commands',
   expect(desktop.invoke).not.toHaveBeenCalled();
   host.dispose();
 });
+it('loads launch directories on the first All workspaces stats read without registering a renderer',async()=>{
+ const {host,fetcher,desktop}=setup();
+ let reads=0;
+ fetcher.mockImplementation(async(url:string,options:RequestInit)=>{
+  const {command}=JSON.parse(String(options.body||'{}'));
+  if(url.endsWith('/sessions'))return {ok:true,json:async()=>[{id:7,exitCode:null}]};
+  if(command==='pty_metadata_get') {
+   reads++;
+   return {ok:true,json:async()=>({result:{7:{cwd:'/workspace/api',title:'agent'}}})};
+  }
+  return {ok:true,json:async()=>({result:[{id:7,cwd:'/workspace'}]})};
+ });
+ expect(await host.invoke('pty_stats')).toMatchObject([{id:7,cwd:'/workspace/api',title:'agent'}]);
+ await host.invoke('pty_stats');
+ expect(reads).toBe(1);
+ expect(desktop.invoke).not.toHaveBeenCalled();
+ host.dispose();
+});
 it('supplies remote foreground-agent evidence to the existing agent grouping',async()=>{
  const {host,fetcher,desktop}=setup();
  fetcher.mockImplementation(async(url:string,options:RequestInit)=>{

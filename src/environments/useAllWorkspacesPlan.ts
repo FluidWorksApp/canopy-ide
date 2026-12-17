@@ -83,6 +83,10 @@ export class MachineReads<M> {
     this.now = now;
   }
 
+  peek(key: string) {
+    return this.last.get(key);
+  }
+
   async get(key: string, run: () => Promise<{ read: MachineRead; machine: M }>): Promise<{ read: MachineRead; machine: M } | undefined> {
     if ((this.retryAt.get(key) ?? 0) > this.now()) return this.last.get(key);
     try {
@@ -117,7 +121,7 @@ export async function readTargetsInParallel<M>(
     const reads: MachineRead[] = [];
     const machines = new Map<string, M>();
     for (const target of targets) {
-      const got = results.get(target.env);
+      const got = results.get(target.env) ?? memory.peek(target.key);
       if (!got) continue;
       reads.push(got.read);
       machines.set(target.env, got.machine);
@@ -140,11 +144,11 @@ export async function readTargetsInParallel<M>(
 
 /** Same plan? Compared by what the strip shows, so an unchanged pass does not re-render. */
 function planKey(plan: AllPlan): string {
-  const joins = [...plan.joins].map(([id, list]) => `${id}=${list.map((s) => `${s.env}:${s.session.id}:${s.session.title ?? ""}`).join(",")}`);
+  const joins = [...plan.joins].map(([id, list]) => `${id}=${list.map((s) => `${s.env}:${s.session.id}:${s.session.cwd ?? ""}:${s.session.title ?? ""}`).join(",")}`);
   const joinMachines = [...plan.joinMachines].map(([id, list]) => `${id}:${list.map((b) => `${b.env}:${b.name}:${b.color}`).join(",")}`);
   const visiting = plan.visiting.map(
     (v) =>
-      `${v.id}|${v.name}|${v.machines.join(",")}|${(v.machineBadges ?? []).map((b) => `${b.env}:${b.color}`).join(",")}|${v.sessions.map((s) => `${s.env}:${s.session.id}:${s.session.title ?? ""}`).join(",")}`,
+      `${v.id}|${v.name}|${v.machines.join(",")}|${(v.machineBadges ?? []).map((b) => `${b.env}:${b.color}`).join(",")}|${v.sessions.map((s) => `${s.env}:${s.session.id}:${s.session.cwd ?? ""}:${s.session.title ?? ""}`).join(",")}`,
   );
   return [...joins.sort(), "@", ...joinMachines.sort(), "#", ...visiting].join("\n");
 }
@@ -229,7 +233,7 @@ export function useAllWorkspacesPlan(on: boolean, primary: readonly StoreProject
       }
       await savedMachines();
       if (!live) return;
-      for (const workspace of workspacesToJoin(peekMachines(), activeWorkspace()?.connection.workspaceId)) {
+      for (const workspace of workspacesToJoin(peekMachines(), isWorkspaceHost() ? activeWorkspace()?.connection.workspaceId : undefined)) {
         const env = `remote:${workspace.id}`;
         targets.push({
           key: workspace.id,
