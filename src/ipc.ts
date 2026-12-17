@@ -2530,7 +2530,8 @@ export interface AgentSessionUsage {
 }
 /** Usage for every session Canopy knows, across all supported CLIs. Drives the
  *  Statistics panel and the status-tray grand total. */
-export const agentUsage = () => invoke<AgentSessionUsage[]>("agent_usage");
+export const agentUsage = (codex?: { profile: string; session: string }) =>
+  invoke<AgentSessionUsage[]>("agent_usage", codex ? { codex } : undefined);
 
 /** One rolling subscription window ("5h", "7d") and how much of it is gone. */
 export interface PlanWindow {

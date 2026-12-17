@@ -1485,7 +1485,7 @@ async fn snapshot_msg(
     let sessions = crate::agents::session_digests(Some(scope.roots.clone()))
         .await
         .unwrap_or_default();
-    let usage = crate::agents::agent_usage().await.unwrap_or_default();
+    let usage = crate::agents::agent_usage(None).await.unwrap_or_default();
     let ptys = app
         .state::<PtyManager>()
         .summaries()
