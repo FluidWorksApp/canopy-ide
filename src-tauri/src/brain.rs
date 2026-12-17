@@ -1,6 +1,6 @@
 //! Headless brain calls: one read-only, one-shot run of the person's agent CLI.
 //!
-//! Every intelligent feature (receipts, plan review, awareness, …) asks the
+//! Every intelligent feature (plan review, awareness, …) asks the
 //! connected CLI a question and reads a judgment back. That is a different
 //! process shape from the two runners Canopy already has, and reusing either
 //! would be wrong rather than merely untidy:

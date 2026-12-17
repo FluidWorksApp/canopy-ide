@@ -4,7 +4,7 @@
 // exactly what the turn did — Bash edits, generated files and deletions
 // included — where the edit journal only sees the agent's edit tools.
 //
-// Shared by proof receipts (src/receipts/engine.ts), awareness (src/awareness/engine.ts) and the
+// Shared by awareness (src/awareness/engine.ts) and the
 // builder lens's step summaries (src/lensSteps.ts, lensCheckpoints.ts).
 
 import * as ipc from "./ipc";
@@ -31,12 +31,12 @@ export interface TurnFileChange {
 
 export interface TurnDiffDeps {
   turnList: typeof ipc.turnList;
-  run: typeof ipc.receiptRunCheck;
+  run: typeof ipc.runWorkspaceCommand;
 }
 
 const realDeps: TurnDiffDeps = {
   turnList: (cwd, sessionId) => ipc.turnList(cwd, sessionId),
-  run: (cwd, argv, opts) => ipc.receiptRunCheck(cwd, argv, opts),
+  run: (cwd, argv, opts) => ipc.runWorkspaceCommand(cwd, argv, opts),
 };
 
 /** Every file the turn changed between its start and end snapshots, by
@@ -84,13 +84,13 @@ export interface SnapshotRange {
 
 export interface SnapshotDeps {
   turnList(cwd: string, sessionId: string): Promise<ipc.TurnList>;
-  run(cwd: string, argv: string[], opts: { timeoutMs?: number; keepBytes?: number; head?: boolean }): Promise<ipc.ReceiptCheckRun>;
+  run(cwd: string, argv: string[], opts: { timeoutMs?: number; keepBytes?: number; head?: boolean }): Promise<ipc.WorkspaceCommandResult>;
   sleep(ms: number): Promise<void>;
 }
 
 const defaultDeps: SnapshotDeps = {
   turnList: (cwd, sessionId) => ipc.turnList(cwd, sessionId),
-  run: (cwd, argv, opts) => ipc.receiptRunCheck(cwd, argv, opts),
+  run: (cwd, argv, opts) => ipc.runWorkspaceCommand(cwd, argv, opts),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 };
 

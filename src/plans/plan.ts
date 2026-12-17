@@ -60,8 +60,7 @@ export interface PlanDraft {
 export type PlanStatus = "proposed" | "approved" | "in-progress" | "done" | "dropped";
 export type PlanSource = "task" | "ticket" | "agent" | "build";
 /** one-shot: a task that ends with its run. interactive: a session the person
- *  keeps talking to — done when they mark the ticket done, the session ends,
- *  or a receipt proves every acceptance check. */
+ *  keeps talking to — done when they mark the ticket done or the session ends. */
 export type PlanRunMode = "one-shot" | "interactive";
 
 /** How to launch a waiting plan after a restart: the surface's launch kind
@@ -73,8 +72,7 @@ export interface PlanLaunchSpec {
   request?: string;
 }
 
-/** The `data` of a `plan` ledger entry. `acceptance` is the field the proof
- *  receipts feature checks a run against — keep the name. */
+/** The `data` of a `plan` ledger entry. */
 export interface PlanData extends PlanDraft {
   /** Stable across status changes (ledger ids change on every successor). */
   planId: string;

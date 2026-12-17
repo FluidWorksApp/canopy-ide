@@ -4,7 +4,6 @@ import { createChannel, invoke, invokeDesktop } from "./host";
 import { startRendererHeartbeat } from "./rendererHeartbeat";
 import { peekTeamIdentity } from "./teamIdentity";
 import type { MachineUsage, SessionUsage } from "./resourceAttribution";
-import { settleLocalBrowserOp } from "./browserLocalOps";
 import { isRemoteHost, isWorkspaceHost, listen as hostListen, type UnlistenFn } from "./host";
 import type { HostEvent } from "./host/contract";
 import type { ShortcutProfile } from "./shortcuts";
@@ -877,9 +876,6 @@ export interface AgentBrowserOp {
   lines?: number | null;
   clear?: boolean | null;
   max?: number | null;
-  /** Set only by the workspace's own ops (browserLocalOps.ts): no pip, no
-   *  claiming the tab for an agent. */
-  quiet?: boolean;
 }
 export const onAgentBrowser = (
   cb: (op: AgentBrowserOp) => void,
@@ -887,13 +883,7 @@ export const onAgentBrowser = (
   listen<AgentBrowserOp>("agent:browser", (event) => cb(event.payload));
 /** Answer a browser op: `data` (any JSON value) becomes the tool's result. */
 export const browserResult = (id: number, ok: boolean, data: unknown) =>
-  // A negative id is the workspace asking its own preview (browserLocalOps.ts),
-  // never a bridge request.
-  settleLocalBrowserOp(id, ok, data)
-    ? Promise.resolve()
-    : // Never rejects: a dropped answer would leave the agent's tool call hanging
-      // to its timeout with no trace of why, so failures are logged, not thrown.
-      invoke<void>("browser_result", {
+  invoke<void>("browser_result", {
     id,
     ok,
     data: JSON.stringify(data ?? null),
@@ -5868,12 +5858,12 @@ export type SlackHubItem =
 export const slackHub = <T>(action: string, body: Record<string, unknown> = {}) =>
   invoke<T>("canopy_account_request", { route: "/api/slack", body: { action, ...body } });
 
-// ----------------------------------------------------------- proof receipts
+// ----------------------------------------------------------- workspace commands
 
-/** One verification command's outcome (src-tauri/src/receipt.rs; in a Linux
- *  workspace, packages/remote-host/receipt-check.mjs). A non-zero exit is a
+/** One verification command's outcome (src-tauri/src/command_runner.rs; in a Linux
+ *  workspace, packages/remote-host/command-runner.mjs). A non-zero exit is a
  *  result, not a rejection; `timedOut` runs were killed, never "failed". */
-export interface ReceiptCheckRun {
+export interface WorkspaceCommandResult {
   code: number | null;
   stdout: string;
   stderr: string;
@@ -5886,28 +5876,11 @@ export interface ReceiptCheckRun {
 
 /** Run one command outside every agent's terminal. Output keeps the tail
  *  (the summary line) unless `head` asks for the start (a diff). */
-export const receiptRunCheck = (
+export const runWorkspaceCommand = (
   cwd: string,
   argv: string[],
   opts: { timeoutMs?: number; keepBytes?: number; head?: boolean; env?: [string, string][] } = {},
-) => invoke<ReceiptCheckRun>("receipt_run_check", { cwd, argv, ...opts });
-
-/** A throwaway copy of a checkout for a receipt's checks (receipt.rs
- *  `receipt_isolate`; in a Linux workspace, receipt-check.mjs). */
-export interface ReceiptIsolatedTree {
-  dir: string;
-  tree: string;
-  linked: string[];
-  env: [string, string][];
-}
-
-/** Export `rev` (a turn snapshot), or the working tree as it is now, into a
- *  copy the next agent turn cannot touch. */
-export const receiptIsolate = (cwd: string, rev?: string | null) =>
-  invoke<ReceiptIsolatedTree>("receipt_isolate", { cwd, rev: rev ?? null });
-
-/** Delete a copy `receiptIsolate` made. */
-export const receiptRelease = (dir: string) => invoke<void>("receipt_release", { dir });
+) => invoke<WorkspaceCommandResult>("receipt_run_check", { cwd, argv, ...opts });
 
 // ---- rules compiled into gates (src-tauri/src/gates_commands.rs; in a Linux
 // workspace, packages/remote-host/gates.mjs, because the hook that reads the

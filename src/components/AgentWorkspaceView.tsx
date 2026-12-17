@@ -21,7 +21,6 @@ import { ashFor } from "../ash";
 import { Mascot } from "./Mascot";
 import { AgentRuntime } from "./AgentRuntime";
 import { TurnTimeline } from "./TurnTimeline";
-import { ReceiptBadge } from "./ReceiptBadge";
 import { openSessionDoc } from "../sessionDoc/events";
 import { resolveSessionId } from "../sessionDoc/resolveSession";
 import { SubagentTree } from "./SubagentTree";
@@ -148,7 +147,7 @@ interface DraftComment {
 }
 
 // "intent" is the Intent & evidence view (IntentEvidenceView): plan →
-// deviations → receipt → risk map. It opens first; the diff panes are its
+// deviations → risk map. It opens first; the diff panes are its
 // drill-down.
 type Pane = "intent" | "edits" | "uncommitted" | "diff";
 
@@ -816,7 +815,7 @@ export function AgentWorkspaceView({
   // tree pane has content. Set once, on first load.
   //
   // Intent & evidence comes first whenever there is anything to review: the
-  // reviewer judges plan, deviations and proof before reading lines.
+  // reviewer judges the plan, deviations and risks before reading lines.
   useEffect(() => {
     if (pane) return;
     if (edits.length > 0 || ws) setPane("intent");
@@ -1688,11 +1687,6 @@ export function AgentWorkspaceView({
                 {st.label}
               </span>
             )}
-            {/* Whether that finished turn is *proven*: the workspace's own
-                re-run of the checks, not the agent's account of them. */}
-            {sessionId && lifecycle !== "working" && lifecycle !== "waiting" && (
-              <ReceiptBadge sessionId={sessionId} cwd={cwd} cli={agent} />
-            )}
             {/* Working time, next to what that work cost: how long this run has
                 been going and how much the session has done in total. */}
             <AgentRuntime timing={timing} live={working} variant="stat" />
@@ -1987,7 +1981,7 @@ export function AgentWorkspaceView({
           <Button
             size="sm"
             variant={pane === "intent" ? "accent" : "default"}
-            title="The plan, what changed against it, the proof receipt and a risk map — before the diff"
+            title="The plan, what changed against it, and a risk map — before the diff"
             onClick={() => setPane("intent")}
           >
             Intent & evidence

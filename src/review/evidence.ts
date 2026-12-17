@@ -1,153 +1,7 @@
-// The evidence half of a review: the proof receipt for a run, and the
-// autonomy ledger — how work of this kind has held up in this repo.
-//
-// Receipts are written by the proof-receipts feature as `receipt` ledger
-// entries (ref = the agent's session or turn). This module only reads them,
-// and reads defensively: a missing field is a missing line, an unknown shape
-// is "No receipt yet", never a crash.
-//
-// The autonomy ledger (MVP) is computed, not stored: per repo and task class
-// (the brain files every plan under one), count the receipt verdicts of the
-// runs that executed those plans, and how many of those runs were later
-// reverted (see "reverts" below for the three signs). A class with a strong
-// record is shown as *eligible* for auto-merge. Nothing auto-merges: the
-// graduation is a recommendation on screen, and stays one.
-
-import * as ipc from "../ipc";
 import { queryLedger, type LedgerEntry } from "../ledger";
+import * as ipc from "../ipc";
 import type { PlanData, TaskClass } from "../plans/plan";
 
-export type Verdict = "proven" | "partial" | "unproven" | "contradicted";
-const VERDICTS: readonly Verdict[] = ["proven", "partial", "unproven", "contradicted"];
-
-export interface ReceiptView {
-  verdict: Verdict | null;
-  asked: string;
-  did: string;
-  evidence: string[];
-  gaps: string[];
-  checks: { name: string; ok: boolean | null; detail: string }[];
-  tampered: boolean;
-  /** The plan's acceptance checks as the receipt's verdict judged them, in
-   *  the plan's order. Empty when the run had no plan (or no verdict). */
-  acceptance: { item: string; met: boolean | null; evidence: string }[];
-  ts: number;
-}
-
-const text = (v: unknown): string => {
-  if (typeof v === "string") return v;
-  if (typeof v === "number" || typeof v === "boolean") return String(v);
-  if (v && typeof v === "object") {
-    const o = v as Record<string, unknown>;
-    const t = [o.text, o.what, o.summary, o.claim, o.name, o.description].find((x) => typeof x === "string");
-    if (typeof t === "string") return t;
-    try {
-      return JSON.stringify(v);
-    } catch {
-      return "";
-    }
-  }
-  return "";
-};
-const texts = (v: unknown) =>
-  (Array.isArray(v) ? v : [])
-    .map(text)
-    .map((t) => t.replace(/\s+/g, " ").trim().slice(0, 400))
-    .filter(Boolean)
-    .slice(0, 20);
-
-/** A receipt entry as something the review can show. */
-export function readReceipt(entry: LedgerEntry): ReceiptView {
-  const d = (entry.data && typeof entry.data === "object" ? entry.data : {}) as Record<string, unknown>;
-  // A receipts-feature entry nests the brain's judgement (`verdict: {verdict,
-  // did, …}`) and files the final, evidence-capped `status` beside it; a
-  // flat shape carries it all at the top.
-  const brain = (d.verdict && typeof d.verdict === "object" ? d.verdict : {}) as Record<string, unknown>;
-  const pick = (k: string) => (d[k] !== undefined ? d[k] : brain[k]);
-  const verdict = VERDICTS.includes(d.status as Verdict)
-    ? (d.status as Verdict)
-    : VERDICTS.includes(d.verdict as Verdict)
-      ? (d.verdict as Verdict)
-      : VERDICTS.includes(brain.verdict as Verdict)
-        ? (brain.verdict as Verdict)
-        : null;
-  const rawChecks = Array.isArray(d.checks) ? d.checks : d.checks && typeof d.checks === "object" ? Object.entries(d.checks).map(([name, v]) => ({ name, ...(typeof v === "object" ? v : { value: v }) })) : [];
-  const checks = rawChecks.slice(0, 20).map((c) => {
-    const o = (c && typeof c === "object" ? c : { name: text(c) }) as Record<string, unknown>;
-    const exit = typeof o.exit === "number" ? o.exit : typeof o.exitCode === "number" ? o.exitCode : null;
-    const outcome = typeof o.outcome === "string" ? o.outcome : null;
-    const ok =
-      outcome === "passed" ? true : outcome === "failed" ? false : outcome ? null
-      : typeof o.passed === "boolean" ? o.passed : typeof o.ok === "boolean" ? o.ok : exit != null ? exit === 0 : null;
-    const nums = (o.counts && typeof o.counts === "object" ? o.counts : o) as Record<string, unknown>;
-    const counts = ["passed", "failed", "count", "total"]
-      .filter((k) => typeof nums[k] === "number")
-      .map((k) => `${nums[k]} ${k}`)
-      .join(", ");
-    const detail = [outcome && outcome !== "passed" && outcome !== "failed" ? outcome.replace("-", " ") : "", exit != null ? `exit ${exit}` : "", counts]
-      .filter(Boolean)
-      .join(" · ");
-    return { name: text(o.label ?? o.name ?? o.command ?? o.check ?? "check").slice(0, 200), ok, detail };
-  });
-  const tamper = d.tamper ?? d.tampered ?? d.tamperFlags;
-  const tampered = Array.isArray(tamper) ? tamper.length > 0 : tamper === true || (!!tamper && typeof tamper === "object" && Object.values(tamper).some(Boolean));
-  const rawAcceptance = Array.isArray(brain.acceptance) ? brain.acceptance : Array.isArray(d.acceptance) ? d.acceptance : [];
-  const acceptance = rawAcceptance
-    .filter((a): a is Record<string, unknown> => !!a && typeof a === "object")
-    .slice(0, 12)
-    .map((a) => ({
-      item: text(a.item).slice(0, 300),
-      met: a.met === true ? true : a.met === false ? false : null,
-      evidence: text(a.evidence).slice(0, 300),
-    }))
-    .filter((a) => a.item);
-  return {
-    verdict,
-    asked: text(pick("asked")).slice(0, 600),
-    did: text(pick("did")).slice(0, 800),
-    evidence: texts(pick("evidence")),
-    gaps: texts(pick("gaps")),
-    checks,
-    tampered,
-    acceptance,
-    ts: entry.ts,
-  };
-}
-
-/** Does this receipt belong to the run with `sessionId`? Its ref may be the
- *  session, or a turn (`<sessionId>:<startedAt>`). */
-export function receiptMatches(entry: LedgerEntry, sessionId: string): boolean {
-  const ref = entry.ref?.id ?? "";
-  const d = (entry.data ?? {}) as Record<string, unknown>;
-  return ref === sessionId || ref.startsWith(`${sessionId}:`) || d.sessionId === sessionId;
-}
-
-/** The newest receipt for a session, or null ("No receipt yet"). */
-export async function latestReceipt(dir: string, sessionId: string | null | undefined): Promise<ReceiptView | null> {
-  if (!sessionId) return null;
-  const rows = await queryLedger(dir, { kinds: ["receipt"], limit: 500 }).catch(() => [] as LedgerEntry[]);
-  const hit = rows.find((r) => receiptMatches(r, sessionId));
-  return hit ? readReceipt(hit) : null;
-}
-
-/** One line for the brain's review prompt. */
-export function receiptLine(r: ReceiptView | null): string | undefined {
-  if (!r) return undefined;
-  return [
-    r.verdict ? `verdict ${r.verdict}` : "no verdict",
-    r.gaps.length ? `gaps: ${r.gaps.join("; ")}` : "",
-    r.checks.length ? `checks: ${r.checks.map((c) => `${c.name} ${c.ok === true ? "passed" : c.ok === false ? "failed" : "?"}`).join(", ")}` : "",
-    r.acceptance.length
-      ? `acceptance: ${r.acceptance.map((a, i) => `(${i + 1}) ${a.item} — ${a.met === true ? "met" : a.met === false ? "NOT met" : "not shown"}`).join("; ")}`
-      : "",
-    r.tampered ? "TAMPER FLAGS RAISED" : "",
-  ]
-    .filter(Boolean)
-    .join(" | ");
-}
-
-// --------------------------------------------------------------- reverts
-//
 // Was a run's work later undone? Three independent signs, any one enough:
 //
 //  * a commit whose message carries git's revert trailer, "This reverts
@@ -185,11 +39,11 @@ export interface RevertIndex {
 const revertCache = new Map<string, { at: number; value: Promise<RevertIndex> }>();
 const planCache = new Map<string, { at: number; value: Promise<boolean> }>();
 
-/** git through the receipts runner: works the same on this computer and in a
+/** git through the workspace command runner: works the same on this computer and in a
  *  Linux workspace, and a non-zero exit is an answer, not an exception. */
 async function gitText(dir: string, args: string[], keepBytes = 1024 * 1024): Promise<string | null> {
   try {
-    const r = await ipc.receiptRunCheck(dir, ["git", ...args], { timeoutMs: 30_000, head: true, keepBytes });
+    const r = await ipc.runWorkspaceCommand(dir, ["git", ...args], { timeoutMs: 30_000, head: true, keepBytes });
     return r.code === 0 ? r.stdout : null;
   } catch {
     return null;
@@ -347,47 +201,29 @@ export async function revertedPlans(dir: string, plans: LedgerEntry<PlanData>[])
 export interface TrackRecord {
   taskClass: TaskClass;
   runs: number;
-  proven: number;
-  partial: number;
-  unproven: number;
-  contradicted: number;
   reverted: number;
-  /** A displayed recommendation only. Nothing in Canopy acts on it. */
-  eligible: boolean;
 }
-
-/** Proven runs a class needs, with no reverts or contradictions, before it is
- *  shown as eligible for auto-merge. */
-export const GRADUATE_AFTER = 10;
 
 export function scoreTrackRecord(
   taskClass: TaskClass,
   plans: LedgerEntry<PlanData>[],
-  receipts: LedgerEntry[],
   /** Plan ids whose work was later reverted (`revertedPlans`). */
   reverted: Set<string>,
 ): TrackRecord {
-  const rec: TrackRecord = { taskClass, runs: 0, proven: 0, partial: 0, unproven: 0, contradicted: 0, reverted: 0, eligible: false };
+  const rec: TrackRecord = { taskClass, runs: 0, reverted: 0 };
   for (const p of plans) {
     if (p.data?.taskClass !== taskClass || !p.data.sessionId) continue;
     rec.runs++;
-    const receipt = receipts.find((r) => receiptMatches(r, p.data.sessionId as string));
-    const verdict = receipt ? readReceipt(receipt).verdict : null;
-    if (verdict) rec[verdict]++;
     if (reverted.has(p.data.planId)) rec.reverted++;
   }
-  rec.eligible = rec.proven >= GRADUATE_AFTER && rec.reverted === 0 && rec.contradicted === 0;
   return rec;
 }
 
 export async function trackRecord(dir: string, taskClass: TaskClass): Promise<TrackRecord> {
-  const [plans, receipts] = await Promise.all([
-    queryLedger<PlanData>(dir, { kinds: ["plan"], limit: 2000 }).catch(() => [] as LedgerEntry<PlanData>[]),
-    queryLedger(dir, { kinds: ["receipt"], limit: 2000 }).catch(() => [] as LedgerEntry[]),
-  ]);
+  const plans = await queryLedger<PlanData>(dir, { kinds: ["plan"], limit: 2000 }).catch(() => [] as LedgerEntry<PlanData>[]);
   const ofClass = plans.filter((p) => p.data?.taskClass === taskClass && p.data.sessionId);
   const reverted = await revertedPlans(dir, ofClass).catch(() => new Set<string>());
-  return scoreTrackRecord(taskClass, plans, receipts, reverted);
+  return scoreTrackRecord(taskClass, plans, reverted);
 }
 
 /** Tests only. */

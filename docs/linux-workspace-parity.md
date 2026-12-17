@@ -141,10 +141,6 @@ The workspace image (`packages/remote-host/Dockerfile`) already has `gh` and `gi
   `.canopy` event bus, digests, edit journals, Rules policy, research bindings and
   workflow runs are linked to the workspace's own (`account-homes.mjs`), so turns,
   provenance, awareness and gates see them. Spot search also reads their transcripts.
-- **Proof receipts.** A check runs as a host job (`receipt_check_start`, long-polled with
-  `receipt_check_status`), so it gets the desktop's 10/5-minute limits instead of the
-  gateway's request timeout; an older host falls back to `receipt_run_check`. The turn's
-  start and end snapshots come from the host's `turn_list`.
 - **Agent awareness.** Runs in a workspace: digests, journals, churn (`git_churn`) and
   checkouts from the host, `context_hotspot_claim` and notes (`context_mesh_job_update`,
   `refKind: "awareness"`) through the service. The host tells the service each agent's

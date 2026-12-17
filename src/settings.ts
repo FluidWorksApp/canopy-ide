@@ -519,14 +519,6 @@ export interface Settings {
    *  nothing is downloaded, anything already downloaded is deleted, none of its
    *  features run and the brain dot leaves the status bar. */
   systemOne: boolean;
-  /** Proof receipts (src/receipts/): "auto" re-runs the project's checks after
-   *  every agent turn that changed files and asks the brain for a verdict;
-   *  "manual" only on "Verify now"; "off" hides receipts entirely. */
-  receiptMode: "auto" | "manual" | "off";
-  /** Per-project check commands, keyed by the repo's canonical root (the
-   *  ledger root). A project with an entry runs exactly these, one shell line
-   *  each, instead of what Canopy detects from its manifests. */
-  receiptCommands: Record<string, string[]>;
   /** Session documents (src/sessionDoc): when one opens and has no current
    *  written summary, ask the brain for one on the background tier. Off = the
    *  summary is written only when the person presses the button. */
@@ -778,8 +770,6 @@ export const DEFAULTS: Settings = {
   outcomesInsight: true,
   brainSessionTitles: true,
   systemOne: true,
-  receiptMode: "auto",
-  receiptCommands: {},
   sessionDocAutoSummary: true,
   commitSessionTrailers: false,
   planBeforeDispatch: true,
@@ -881,22 +871,11 @@ const boundedScrollback = (value: unknown): number => {
 const budgetUsd = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 
-/** Hand-edited check commands must stay strings: they reach a shell. */
-function receiptCommands(value: unknown): Record<string, string[]> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const out: Record<string, string[]> = {};
-  for (const [root, lines] of Object.entries(value as Record<string, unknown>)) {
-    if (!Array.isArray(lines)) continue;
-    const kept = lines.filter((l): l is string => typeof l === "string" && !!l.trim()).slice(0, 8);
-    if (kept.length) out[root] = kept;
-  }
-  return out;
-}
-
 const featureBudgets = (value: unknown): Record<string, number> => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const out: Record<string, number> = {};
   for (const [feature, cap] of Object.entries(value)) {
+    if (feature === "receipt") continue;
     const usd = budgetUsd(cap);
     if (usd !== null) out[feature] = usd;
   }
@@ -962,6 +941,10 @@ export function getSettings(): Settings {
   let value: Settings;
   try {
     const stored = JSON.parse(raw ?? "{}") as Partial<Settings>;
+    // Discard obsolete verification preferences, including saved shell commands.
+    const legacy = stored as Record<string, unknown>;
+    delete legacy.receiptMode;
+    delete legacy.receiptCommands;
     value = { ...DEFAULTS, ...stored };
     value.scrollback = boundedScrollback(stored.scrollback);
     if (value.terminalEngine !== "xterm") value.terminalEngine = "ghostty";
@@ -1020,8 +1003,6 @@ export function getSettings(): Settings {
     value.brainFeatureBudgetsUsd = featureBudgets(value.brainFeatureBudgetsUsd);
     value.sessionBudgetUsd = budgetUsd(value.sessionBudgetUsd);
     value.builderSessionCapUsd = budgetUsd(value.builderSessionCapUsd);
-    if (!["auto", "manual", "off"].includes(value.receiptMode)) value.receiptMode = "auto";
-    value.receiptCommands = receiptCommands(value.receiptCommands);
     if (typeof value.brainModel !== "string") value.brainModel = "";
     if (typeof value.brainBackgroundModel !== "string") value.brainBackgroundModel = "";
     // The old Build/Engineer mode setting is now the default *lens*. Keep its

@@ -45,8 +45,8 @@ export const NATIVE_COMMANDS=new Set([
  'build_operation_acquire','build_operation_release','session_forget','profile_setup','pr_watch_now','terminal_governor_incidents','terminal_governor_grant','terminal_governor_stop','terminal_governor_resume','terminal_governor_remember_default','terminal_governor_memory_maxima','terminal_governor_set_memory_maximum','terminal_governor_events',
  // MCP server connections.
  'mcp_connect','mcp_call_tool','mcp_task_get','mcp_task_update','mcp_task_cancel','mcp_disconnect','mcp_connected',
- // Proof receipts, session documents and change churn (agent awareness).
- 'receipt_run_check','receipt_check_start','receipt_check_status','machine_relay_poll','machine_relay_result','receipt_isolate','receipt_release','session_transcript_tail','session_activity','subagent_conversation','session_compact','git_churn',
+ // Workspace commands, session documents and change churn (agent awareness).
+ 'receipt_run_check','receipt_check_start','receipt_check_status','machine_relay_poll','machine_relay_result','session_transcript_tail','session_activity','subagent_conversation','session_compact','git_churn',
  // Spot search index.
  'spot_ingest','spot_search','spot_index_stats','spot_index_clear','spot_save_context_text',
 ]);
@@ -54,6 +54,6 @@ export const isNativeCommand=command=>typeof command==='string'&&(NATIVE_COMMAND
 /** How long the gateway waits for a command's answer: network Git and GitHub
  *  work, worktree setup and disk scans outlast the default 15 seconds. The
  *  desktop allows 15 seconds more for the trip itself. */
-const LONG_NATIVE=new Set(['receipt_run_check','git_clone','git_fetch','git_pull','git_push','git_worktree_add','git_worktree_add_pr','git_worktree_bootstrap','git_sync_probe','git_sync_apply','git_pr_merge_probe','git_branch_delete_remote','git_share_context','git_work_audit','cleanup_scan','cleanup_run','provenance_backfill','provenance_observe','session_compact','receipt_isolate']);
+const LONG_NATIVE=new Set(['receipt_run_check','git_clone','git_fetch','git_pull','git_push','git_worktree_add','git_worktree_add_pr','git_worktree_bootstrap','git_sync_probe','git_sync_apply','git_pr_merge_probe','git_branch_delete_remote','git_share_context','git_work_audit','cleanup_scan','cleanup_run','provenance_backfill','provenance_observe','session_compact']);
 const MCP_CALLS=new Set(['mcp_call_tool','mcp_task_get','mcp_task_update','mcp_task_cancel']);
 export const nativeTimeoutMs=command=>LONG_NATIVE.has(command)?330_000:MCP_CALLS.has(command)?300_000:command==='mcp_connect'?180_000:typeof command==='string'&&command.startsWith('gh_')?135_000:command==='profile_import_git'||command==='fs_read_range'||command==='fs_upload_chunk'?45_000:15_000;

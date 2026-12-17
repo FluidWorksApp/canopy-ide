@@ -65,17 +65,16 @@ beforeEach(() => {
 });
 
 describe("review prompt", () => {
-  it("states the plan, the receipt and every changed file", () => {
+  it("states the plan and every changed file", () => {
     const files = splitDiff([filePatch("src/orders.ts", 3, 1), filePatch("src/util.ts", 1)].join("\n"));
     expect(files.map((f) => [f.path, f.additions, f.deletions])).toEqual([
       ["src/orders.ts", 3, 1],
       ["src/util.ts", 1, 0],
     ]);
-    const p = buildReviewPrompt(plan, files, "verdict proven");
+    const p = buildReviewPrompt(plan, files);
     expect(p).toContain("Goal: Paginate orders");
     expect(p).toContain("Pages or scroll? → Scroll");
     expect(p).toContain("- npm test passes");
-    expect(p).toContain("PROOF RECEIPT: verdict proven");
     expect(p).toContain("- src/orders.ts (+3 -1)");
     expect(p).toContain('"deviations"');
     expect(p).toContain('"sliceSuggestion"');

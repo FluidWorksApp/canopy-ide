@@ -8,7 +8,7 @@ vendor stream, or invent their own store.
 **Two rules:**
 
 1. Every intelligent feature calls `askBrain` with its own feature tag.
-2. Every durable artifact (plan, receipt, awareness note, handoff,
+2. Every durable artifact (plan, awareness note, handoff,
    rule, review, outcome, spend record) goes in the ledger.
 
 | Piece | File | What it gives you |
@@ -26,7 +26,7 @@ vendor stream, or invent their own store.
 import { askBrain } from "./brainCall";
 
 const answer = await askBrain<{ verdict: "pass" | "fail"; why: string }>({
-  feature: "receipt",          // the meter and budgets key on this
+  feature: "plan",          // the meter and budgets key on this
   tier: "background",          // nobody is waiting: cheaper model, shared queue
   cwd: turn.cwd,               // the CLI runs (and may read files) here
   prompt: `Did this turn do what was asked?\n\n${summary}`,

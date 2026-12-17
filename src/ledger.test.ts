@@ -24,12 +24,12 @@ import {
   type LedgerEntry,
 } from "./ledger";
 
-const entry = (root: string, kind = "receipt"): Wire => ({
+const entry = (root: string, kind = "awareness"): Wire => ({
   id: "x",
   kind,
   ts: 1,
   root,
-  author: { kind: "brain", name: "receipt" },
+  author: { kind: "brain", name: "awareness" },
   scope: "project",
   data: {},
 });
@@ -43,15 +43,15 @@ beforeEach(() => {
 describe("ledger wrapper", () => {
   it("passes drafts, queries and status changes through to the store", async () => {
     const stored = await appendLedger<{ verdict: string }>("/repo", {
-      kind: "receipt",
-      author: { kind: "brain", name: "receipt" },
+      kind: "awareness",
+      author: { kind: "brain", name: "awareness" },
       scope: "project",
       ref: { kind: "turn", id: "s:1" },
       data: { verdict: "pass" },
     });
     expect(stored.root).toBe("/repo-canonical");
     expect(stored.data.verdict).toBe("pass");
-    expect(ipc.ledgerAppend).toHaveBeenCalledWith("/repo", expect.objectContaining({ kind: "receipt" }));
+    expect(ipc.ledgerAppend).toHaveBeenCalledWith("/repo", expect.objectContaining({ kind: "awareness" }));
 
     await queryLedger("/repo", { kinds: ["plan"], refKind: "turn", limit: 5 });
     expect(ipc.ledgerQuery).toHaveBeenCalledWith("/repo", { kinds: ["plan"], refKind: "turn", limit: 5 });

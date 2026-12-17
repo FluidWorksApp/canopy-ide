@@ -98,7 +98,7 @@ function checked(machine: ChannelMachine, request: RunRequest): Record<string, u
     ...(request.head ? { head: true } : {}),
     ...(request.env?.length ? { env: request.env } : {}),
     // A shell, not one of the IDE's own checks: hosts run it at once rather
-    // than in the queue their checks take turns in (receipt-check.mjs).
+    // than in the queue their checks take turns in (command-runner.mjs).
     lane: "machine",
   };
 }

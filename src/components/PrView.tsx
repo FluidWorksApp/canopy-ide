@@ -1597,7 +1597,7 @@ export function PrView({
     [files],
   );
   // Intent & evidence (IntentEvidenceView): the sessions that raised this PR,
-  // whose plan and receipt the review opens on; and the risk map's order,
+  // whose plan the review opens on; and the risk map's order,
   // which the file list below follows.
   const [prSessions, setPrSessions] = useState<ipc.ProvenanceEdge[]>([]);
   useEffect(() => {

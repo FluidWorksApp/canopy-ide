@@ -1,5 +1,5 @@
 //! The ledger: one durable, append-only record of what the brain and the
-//! agents produced for a project — plans, proof receipts, awareness
+//! agents produced for a project — plans, awareness
 //! notes, handoffs, review verdicts, spend.
 //!
 //! Ten features write here, so it is deliberately one store with one shape
@@ -33,7 +33,6 @@ pub const LEDGER_APPENDED: &str = "ledger-appended";
 /// silent second store nobody queries.
 pub const KINDS: &[&str] = &[
     "plan",
-    "receipt",
     // Kept after Team memory was removed: the builder lens files its caches under it.
     "memory",
     "awareness",
@@ -429,7 +428,7 @@ mod tests {
             root: String::new(),
             author: LedgerAuthor {
                 kind: "brain".into(),
-                name: "receipt".into(),
+                name: "awareness".into(),
                 session_id: None,
                 cli: None,
                 pty_id: None,
@@ -450,7 +449,7 @@ mod tests {
     #[test]
     fn append_assigns_identity_and_files_under_the_root() {
         let dir = temp("append");
-        let out = append_in(&dir, "/repo", entry("receipt", None)).unwrap();
+        let out = append_in(&dir, "/repo", entry("awareness", None)).unwrap();
         assert!(!out.id.is_empty());
         assert!(out.ts > 0);
         assert_eq!(out.root, "/repo");
@@ -473,7 +472,7 @@ mod tests {
     #[test]
     fn query_filters_and_orders_newest_first() {
         let dir = temp("query");
-        for (i, (kind, r)) in [("plan", "a"), ("receipt", "a"), ("receipt", "b")]
+        for (i, (kind, r)) in [("plan", "a"), ("awareness", "a"), ("awareness", "b")]
             .iter()
             .enumerate()
         {
@@ -486,15 +485,15 @@ mod tests {
             all.iter().map(|e| e.ts).collect::<Vec<_>>(),
             [1002, 1001, 1000]
         );
-        let receipts = query_in(
+        let awarenesss = query_in(
             &dir,
             "/r",
             &LedgerQuery {
-                kinds: Some(vec!["receipt".into()]),
+                kinds: Some(vec!["awareness".into()]),
                 ..Default::default()
             },
         );
-        assert_eq!(receipts.len(), 2);
+        assert_eq!(awarenesss.len(), 2);
         let about_a = query_in(
             &dir,
             "/r",
@@ -506,7 +505,7 @@ mod tests {
             },
         );
         assert_eq!(about_a.len(), 1);
-        assert_eq!(about_a[0].kind, "receipt");
+        assert_eq!(about_a[0].kind, "awareness");
         let one = query_in(
             &dir,
             "/r",
@@ -573,7 +572,7 @@ mod tests {
 
     #[test]
     fn entries_round_trip_the_typescript_shape() {
-        let raw = r#"{"kind":"receipt","author":{"kind":"agent","name":"Ash","sessionId":"s1","ptyId":3},
+        let raw = r#"{"kind":"awareness","author":{"kind":"agent","name":"Ash","sessionId":"s1","ptyId":3},
             "scope":"team","ref":{"kind":"turn","id":"t1"},"data":{"ok":true},"expiresAt":5}"#;
         let e: LedgerEntry = serde_json::from_str(raw).unwrap();
         assert_eq!(e.author.session_id.as_deref(), Some("s1"));

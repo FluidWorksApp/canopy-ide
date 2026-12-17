@@ -198,7 +198,7 @@ describe("the reply's closing words", () => {
     observeAgentTurns([ev("Stop", { lastAssistantMessage: long })], 101_000);
     await flush();
     expect(ends).toHaveLength(1);
-    // lastMessage keeps the start (receipts and live rooms read it).
+    // lastMessage keeps the start (live rooms read it).
     expect(ends[0].lastMessage?.startsWith("I'll start by reading")).toBe(true);
     expect(ends[0].lastMessage).not.toContain("Done: the PRs");
     expect(ends[0].closing?.endsWith("Done: the PRs now point at the release.")).toBe(true);

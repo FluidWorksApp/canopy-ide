@@ -1,8 +1,8 @@
 // The shapes the outcomes feature reads and writes in the ledger.
 //
-// `spend` and `outcome` are ours. `plan` and `receipt` belong to sibling
-// features; we read only the few fields we need and type them as optional so a
-// plan or receipt written by an older or newer build never breaks the join.
+// `spend` and `outcome` are ours. `plan` belongs to the plans
+// feature; we read only the few fields we need and type them as optional so a
+// plan written by an older or newer build never breaks the join.
 
 import type { LedgerEntry } from "../ledger";
 
@@ -82,12 +82,6 @@ export interface PlanLike {
   title?: string;
 }
 
-/** What we read off a receipt entry. */
-export interface ReceiptLike {
-  verdict?: "proven" | "partial" | "unproven" | "contradicted" | string;
-  costUsd?: number;
-}
-
 export type SpendEntry = LedgerEntry<SpendData>;
 export type OutcomeEntry = LedgerEntry<OutcomeData>;
 
@@ -98,18 +92,6 @@ export const UNPLANNED = "unplanned";
 export function planClass(plan: PlanLike | undefined | null): string | undefined {
   const c = plan?.class ?? plan?.taskClass;
   return typeof c === "string" && c.trim() ? c.trim() : undefined;
-}
-
-/** The session a ledger `ref` points at. A turn ref is `<sessionId>:<startedAt>`
- *  (agentTurns.ts), so the session is everything before the last colon. */
-export function sessionOfRef(ref: { kind: string; id: string } | undefined): string | null {
-  if (!ref) return null;
-  if (ref.kind === "session") return ref.id;
-  if (ref.kind === "turn") {
-    const i = ref.id.lastIndexOf(":");
-    return i > 0 ? ref.id.slice(0, i) : ref.id;
-  }
-  return null;
 }
 
 export const isSpend = (e: LedgerEntry): e is SpendEntry => {

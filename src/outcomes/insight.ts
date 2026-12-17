@@ -41,7 +41,6 @@ function rowLine(r: MetricRow): string {
     `spend ${usd(r.costUsd)}`,
     `${r.merged} merged`,
     `cost/merged ${usd(r.costPerMerged)}`,
-    `receipts ${r.receipts.proven} proven / ${r.receipts.partial} partial / ${r.receipts.unproven} unproven / ${r.receipts.contradicted} contradicted`,
     `${r.reverted} reverted (${pct(r.revertRate)})`,
     `${r.reworked} reworked within a week (${pct(r.reworkRate)})`,
     `median review ${r.medianReviewHours == null ? "n/a" : `${r.medianReviewHours.toFixed(1)}h`}`,
@@ -77,12 +76,11 @@ export function buildInsightPrompt(facts: string): string {
     "You are reviewing how well AI coding-agent work is paying off in one repository.",
     "Below are aggregated, local numbers only (no code). Definitions: merged = the session raised a PR that merged;",
     "reverted = a later git revert touched the session's files; reworked = another session re-edited its files within 7 days;",
-    "receipts = automated proof checks of each turn (proven is best).",
     "",
     facts,
     "",
     "Write a short, plain-language weekly insight for the team. Be concrete and cite the numbers.",
-    "Recommend where agents can be trusted with more autonomy (e.g. auto-merge for a class with many proven and no reverts)",
+    "Recommend where agents can be trusted with more autonomy (e.g. auto-merge for a class with many merges and no reverts)",
     "and where they need tighter control (e.g. require plans for a class that is often reworked). Say so when there is too little data.",
     "",
     'Reply with ONE JSON object and nothing else: {"headline": string (max 120 chars), "wins": string[], "concerns": string[], "suggestions": string[]}',
@@ -169,7 +167,7 @@ export async function loadInsight(
   if (!opts.force && cached && (now - cached.at < INSIGHT_MAX_AGE_MS || cached.hash === hash)) {
     return { state: "cached", insight: cached.insight, at: cached.at };
   }
-  if (input.total.sessions === 0 && input.total.receipts.total === 0) {
+  if (input.total.sessions === 0) {
     return { state: "skipped", reason: "no-data", cached };
   }
   const ask = opts.ask ?? askBrain;
