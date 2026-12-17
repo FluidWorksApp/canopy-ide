@@ -6,14 +6,9 @@
 // and independent checkouts of the same parent repository all land in one
 // single project rail:
 //
-//   1. Explicit project identity (a mirrored/linked copy from placement/
-//      identity.ts) wins immediately without querying git remotes.
-//   2. Otherwise, projects and live terminals match by their parent git
-//      repository (`sameRepoId`), regardless of folder name, branch, or
-//      worktree path (`.claude/worktrees`, `~/.codex/worktrees`, `-wt-`, etc.).
-//   3. A project or repo-backed terminal with no match on the primary becomes
-//      a visiting project in the strip, deduplicated across all other machines
-//      by identity OR shared parent git repository.
+// Each agent follows its own Git origin. A linked copy breaks ties or
+// supplies a fallback when Git is unavailable. Only unmatched agents
+// need a visiting project, labelled with their source machine.
 //
 // Nothing here is saved: the plan is rebuilt from the machines every pass.
 import { canonicalProjectId, counterpartOf } from "../placement/identity";
@@ -124,12 +119,10 @@ interface InternalVisiting extends VisitingProject {
 interface OrphanSession {
   machine: MachineRead;
   foreign: ForeignSession;
-  fallbackProject?: StoreProject;
-  resolvedRepo?: RepoId | null;
 }
 
 /** Build the plan. `primary` is the window's open project list; `reposOf`
- *  answers project repositories and is only asked when identity found nothing;
+ *  answers project or individual component repositories;
  *  `repoOfDir` resolves any terminal cwd (worktrees, branches, ad-hoc clones)
  *  to its parent git repository. */
 export async function planAllWorkspaces(
@@ -181,8 +174,9 @@ export async function planAllWorkspaces(
     return primaryRepos;
   };
 
-  const primaryByRepo = async (repo: RepoId): Promise<StoreProject | undefined> => {
+  const primaryByRepo = async (repo: RepoId, preferred?: StoreProject): Promise<StoreProject | undefined> => {
     const repos = await reposOfPrimary();
+    if (preferred && repos.get(preferred.id)?.some((r) => sameRepoId(r, repo))) return preferred;
     for (const candidate of primaryProjects) {
       if ((repos.get(candidate.id) ?? []).some((r) => sameRepoId(r, repo))) return candidate;
     }
@@ -208,9 +202,9 @@ export async function planAllWorkspaces(
     sessions: readonly ForeignSession[],
   ): InternalVisiting => {
     const fresh = sessions.filter(markPlaced);
-    const existing =
-      visiting.find((v) => v.sources.some((s) => s === project || counterpartOf(project, [s]) === s)) ??
-      (mineRepos.length > 0 ? visiting.find((v) => overlap(mineRepos, v.repos) > 0) : undefined);
+    const existing = visiting.find((v) => overlap(mineRepos, v.repos) > 0) ??
+      visiting.find((v) => (!mineRepos.length || !v.repos.length) &&
+        v.sources.some((s) => counterpartOf(project, [s]) === s));
     const thisMac = machine.env === THIS_MAC_ENV ? project.id : undefined;
     if (existing) {
       if (!existing.machines.includes(machine.name)) existing.machines.push(machine.name);
@@ -221,8 +215,9 @@ export async function planAllWorkspaces(
       existing.thisMacId ??= thisMac;
       return existing;
     }
+    const id = `${VISITING_PREFIX}${canonicalProjectId(project)}`;
     const entry: InternalVisiting = {
-      id: `${VISITING_PREFIX}${canonicalProjectId(project)}`,
+      id: visiting.some((v) => v.id === id) ? `${id}:${machine.env}:${project.id}` : id,
       name: project.name,
       machines: [machine.name],
       machineBadges: [{ env: machine.env, name: machine.name, color: workspaceColor(machine.env) }],
@@ -256,60 +251,51 @@ export async function planAllWorkspaces(
     const shown = projects.filter((p) => open.has(p.id) || byProject.has(p.id));
     for (const project of shown) {
       const sessions = byProject.get(project.id) ?? [];
-      // 1. Explicit identity (mirrored/linked copy) wins immediately without querying git.
-      const byIdentity = counterpartOf(project, primaryProjects);
-      if (byIdentity) {
-        addJoinSessions(byIdentity.id, machine, sessions);
+      const copy = counterpartOf(project, primaryProjects);
+      if (!sessions.length) {
+        const repos = await reposOf(machine.env, project).catch(() => []);
+        let matched = false;
+        for (const repo of repos) {
+          const target = await primaryByRepo(repo, copy);
+          if (target) {
+            addJoinMachine(target.id, machine);
+            matched = true;
+          }
+        }
+        if (!repos.length && copy) addJoinMachine(copy.id, machine);
+        else if (!matched) mergeVisitingProject(project, machine, repos, []);
         continue;
-      }
-      // 2. Match by shared parent git repositories.
-      const mine = await reposOf(machine.env, project).catch(() => []);
-      let target: StoreProject | undefined;
-      if (mine.length) {
-        const repos = await reposOfPrimary();
-        let best = 0;
-        for (const candidate of primaryProjects) {
-          const n = overlap(mine, repos.get(candidate.id) ?? []);
-          if (n > best) {
-            best = n;
-            target = candidate;
-          }
-        }
-      }
-      // When a terminal lives inside an unmirrored folder (e.g. a parent
-      // `/workspace` folder holding multiple clones, or a nested checkout),
-      // let its own parent git repository route it directly to the matching
-      // project rail rather than trapping it under the wrapper folder.
-      const remaining: ForeignSession[] = [];
-      if (repoOfDir && sessions.length > 0) {
-        for (const foreign of sessions) {
-          const sRepo = await resolveDirRepo(machine.env, foreign.session.cwd);
-          if (sRepo) {
-            const direct = await primaryByRepo(sRepo);
-            if (direct) {
-              addJoinSessions(direct.id, machine, [foreign]);
-              continue;
-            }
-            if (!target && (mine.length === 0 || !mine.some((r) => sameRepoId(r, sRepo)))) {
-              orphans.push({ machine, foreign, fallbackProject: project, resolvedRepo: sRepo });
-              continue;
-            }
-          }
-          remaining.push(foreign);
-        }
-      } else {
-        remaining.push(...sessions);
       }
 
-      if (target) {
-        addJoinSessions(target.id, machine, remaining);
-        continue;
+      // A terminal can be in a nested checkout. If its cwd lookup fails,
+      // consult only its deepest owning component, never a sibling's origin.
+      const roots = project.components.map((c) => ({ id: c.path, components: [c] }));
+      const origins = await Promise.all(sessions.map(async ({ session }) => {
+        const repo = await resolveDirRepo(machine.env, session.cwd);
+        if (repo || !session.cwd) return repo;
+        const path = projectForTerminalCwd(roots, session.cwd);
+        const root = roots.find((r) => r.id === path);
+        if (!root) return null;
+        const found = await reposOf(machine.env, { ...project, components: root.components }).catch(() => []);
+        return found[0] ?? null;
+      }));
+      const remaining: ForeignSession[] = [];
+      const unmatched: RepoId[] = [];
+      for (const [index, foreign] of sessions.entries()) {
+        const repo = origins[index];
+        const target = repo ? await primaryByRepo(repo, copy) : copy;
+        if (target) {
+          addJoinSessions(target.id, machine, [foreign]);
+        } else if (repo && visiting.some((v) => v.repos.some((r) => sameRepoId(r, repo)))) {
+          // A shared checkout can join an earlier visitor without taking
+          // unrelated agents from this machine along with it.
+          mergeVisitingProject(project, machine, [repo], [foreign]);
+        } else {
+          remaining.push(foreign);
+          if (repo) mergeRepos(unmatched, [repo]);
+        }
       }
-      // Only create/keep a visiting tab if the project is open on that machine
-      // or still has sessions that were not routed directly to another repo.
-      if (open.has(project.id) || remaining.length > 0) {
-        mergeVisitingProject(project, machine, mine, remaining);
-      }
+      if (remaining.length) mergeVisitingProject(project, machine, unmatched, remaining);
     }
   }
 
@@ -317,12 +303,9 @@ export async function planAllWorkspaces(
   // saved project folder by their parent git repository.
   if (repoOfDir && orphans.length > 0) {
     for (const orphan of orphans) {
-      const { machine, foreign, fallbackProject } = orphan;
+      const { machine, foreign } = orphan;
       if (placedSessions.has(sessionKey(foreign.env, foreign.session.id))) continue;
-      const sRepo =
-        orphan.resolvedRepo !== undefined
-          ? orphan.resolvedRepo
-          : await resolveDirRepo(machine.env, foreign.session.cwd);
+      const sRepo = await resolveDirRepo(machine.env, foreign.session.cwd);
       if (sRepo) {
         const direct = await primaryByRepo(sRepo);
         if (direct) {
@@ -350,9 +333,6 @@ export async function planAllWorkspaces(
           });
         }
         continue;
-      }
-      if (fallbackProject) {
-        mergeVisitingProject(fallbackProject, machine, [], [foreign]);
       }
     }
   }

@@ -27,6 +27,21 @@ describe("probeSessions", () => {
     expect(runningSessions(out)).toBe(1);
   });
 
+  it("gives the session request its own deadline after a slow connection", async () => {
+    vi.useFakeTimers();
+    try {
+      const d = deps({
+        connect: () => new Promise((resolve) => setTimeout(() => resolve(conn), 7000)),
+        sessions: () => new Promise((resolve) => setTimeout(() => resolve([]), 2000)),
+      });
+      const pending = probeSessions("w1", d);
+      await vi.advanceTimersByTimeAsync(9000);
+      await expect(pending).resolves.toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reuses a fresh listing and asks again once it is stale", async () => {
     const d = deps();
     await probeSessions("w1", d);

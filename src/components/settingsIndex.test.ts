@@ -45,7 +45,7 @@ const EXPECTED:Record<string,string[]>={
   "browser":["Preview browser"],
   "brain":["Agent awareness", "Automatic brain work", "Brain", "Brain spending", "Features not using your brain", "Memory allowance maximums", "Memory monitoring prompts"],
   "clipboard":["Clipboard history", "How much to keep", "Keep what I copy", "Passwords and keys", "The history", "Where it's kept"],
-  "dictation":["Indicator", "Key", "Language", "Live preview", "Model", "Mute while recording", "Recent dictation", "Shortcut", "Trigger"],
+  "dictation":["Indicator", "Key", "Language", "Live preview", "Model", "Mute while recording", "Recent dictation", "Shortcut", "Trigger", "Voice dictation"],
   "editor":["File associations", "Font and cursor", "Keyboard shortcuts"],
   "mascot":["Mascot"],
   "notifications":["Ask for attention", "Notification pop-ups", "Team messages"],
@@ -70,7 +70,7 @@ describe('the settings index',()=>{
     for(const r of itemsInSource())(found[r.tab]??=[]).push(r.name);
     for(const tab of Object.keys(found))found[tab].sort();
     expect(found).toEqual(EXPECTED);
-    expect(Object.values(found).flat().length).toBe(84);// none lost, none doubled
+    expect(Object.values(found).flat().length).toBe(85);// none lost, none doubled
   });
   it('shows each setting\'s current description, so a reworded one cannot leave search showing the old text',()=>{
     const stale:string[]=[];

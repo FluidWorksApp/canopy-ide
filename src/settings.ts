@@ -630,6 +630,7 @@ export interface Settings {
   clipboardSkipSecrets: boolean;
 
   // ---- Voice dictation ----
+  dictationEnabled: boolean;
   /** Hotkey that toggles dictation (start/insert). Used by "combo" mode. */
   dictationHotkey: Hotkey;
   /** How the mic is armed — see DictationTriggerMode. */
@@ -828,6 +829,7 @@ export const DEFAULTS: Settings = {
   clipboardKeep: 200,
   clipboardRetentionDays: 0,
   clipboardSkipSecrets: true,
+  dictationEnabled: true,
   dictationHotkey: DEFAULT_DICTATION_HOTKEY,
   dictationTriggerMode: "hold",
   dictationModKey: DEFAULT_DICTATION_MOD_KEY,

@@ -89,9 +89,9 @@ const defaultDeps: ProbeDeps = {
   now: () => Date.now(),
 };
 
-const withTimeout = <T>(work: Promise<T>, ms: number): Promise<T> =>
+const withTimeout = <T>(work: Promise<T>, ms: number, stage: string): Promise<T> =>
   new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("The workspace did not answer in time.")), ms);
+    const timer = setTimeout(() => reject(new Error(`The workspace did not answer in time while ${stage}.`)), ms);
     work.then(
       (value) => {
         clearTimeout(timer);
@@ -113,13 +113,11 @@ export function probeSessions(workspaceId: string, deps: ProbeDeps = defaultDeps
   if (failed && deps.now() - failed.at < PROBE_FAILURE_TTL_MS) return Promise.reject(failed.error);
   const pending = inflight.get(workspaceId);
   if (pending) return pending;
-  const run = withTimeout(
-    (async () => {
-      const connection = await deps.connect(workspaceId, deps.clientId(workspaceId));
-      return deps.sessions(connection);
-    })(),
-    PROBE_TIMEOUT_MS,
-  )
+  // A slow credential lookup must not consume the session listing's deadline.
+  const run = (async () => {
+    const connection = await withTimeout(deps.connect(workspaceId, deps.clientId(workspaceId)), PROBE_TIMEOUT_MS, "connecting");
+    return withTimeout(deps.sessions(connection), PROBE_TIMEOUT_MS, "listing sessions");
+  })()
     .then(
       (sessions) => {
         cache.set(workspaceId, { at: deps.now(), sessions });

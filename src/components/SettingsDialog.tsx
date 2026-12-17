@@ -3833,6 +3833,16 @@ function DictationSettings() {
   return (
     <>
       <Item
+        name="Voice dictation"
+        desc="Turn off to cancel recording and disable dictation and history shortcuts."
+      >
+        <Switch
+          aria-label="Voice dictation"
+          checked={s.dictationEnabled}
+          onChange={(dictationEnabled) => patch({ dictationEnabled })}
+        />
+      </Item>
+      <Item
         name="Trigger"
         desc="How to open the mic. Esc cancels. Runs locally."
       >

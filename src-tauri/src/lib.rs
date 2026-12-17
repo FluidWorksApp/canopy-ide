@@ -42,6 +42,7 @@ mod teleport;
 // keeps the command surface identical so the rest of this file is unchanged.
 mod canopy_host_package;
 mod canopy_link;
+mod command_runner;
 #[cfg(not(feature = "dictation"))]
 #[path = "dictation_stub.rs"]
 mod dictation;
@@ -72,7 +73,6 @@ mod prwatch;
 mod pty;
 mod pty_hosted;
 mod punch;
-mod command_runner;
 mod relay;
 mod remind;
 mod remote;
