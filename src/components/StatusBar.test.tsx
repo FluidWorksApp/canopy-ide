@@ -856,5 +856,6 @@ it('shows the exact active Codex session model and totals rather than another ac
  vi.mocked(ipc.agentUsage).mockResolvedValue([{...row,profile:'default',model:'wrong-account'},{...row,session_id:'other',model:'wrong-session'},row]);
  render(<StatusBar {...base} events={[]} agentId="codex" agentProfile="work" activeSessionId="active-rollout" activePtyId={9} modelSwitch={null}/>);
  expect(await screen.findByTitle(/7 turns/)).toBeTruthy();
+ expect(ipc.agentUsage).toHaveBeenCalledWith({profile:'work',session:'active-rollout'});
  expect(screen.queryByText('wrong-account')).toBeNull();expect(screen.queryByText('wrong-session')).toBeNull();
 });

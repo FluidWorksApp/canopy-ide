@@ -12,12 +12,12 @@ const ipcMock = vi.hoisted(() => ({
   gitDiff: vi.fn(async () => ""),
   browserRunOp: vi.fn(async () => null),
   gatesPolicyWrite: vi.fn(async (..._a: unknown[]) => "/policy.json"),
-  receiptRunCheck: vi.fn(),
+  runWorkspaceCommand: vi.fn(),
 }));
 /** The git a restore runs, answered like a clean checkout one version ahead. */
 const gitCalls: string[][] = [];
 function fakeGit() {
-  ipcMock.receiptRunCheck.mockImplementation(async (_cwd: string, argv: string[]) => {
+  ipcMock.runWorkspaceCommand.mockImplementation(async (_cwd: string, argv: string[]) => {
     gitCalls.push(argv);
     const a = argv.slice(1);
     const stdout =

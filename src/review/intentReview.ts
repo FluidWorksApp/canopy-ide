@@ -5,7 +5,6 @@
 //   → the brain's deviation summary: askBrain({feature: "review", tier: "main"})
 //     with the plan and the diff (chunked and capped, small files whole, big
 //     ones by their first hunks, the rest named with their size)
-//   → the proof receipt (from the ledger, written by the receipts feature)
 //   → a risk map: files ordered by the brain's risk, with auth / data /
 //     migrations / money forced to "high — read the lines" whatever it said
 //   → the diff, in that order.
@@ -102,7 +101,7 @@ export function diffSection(files: DiffFile[]): string[] {
   return lines;
 }
 
-export function buildReviewPrompt(plan: PlanData | null, files: DiffFile[], receiptLine?: string): string {
+export function buildReviewPrompt(plan: PlanData | null, files: DiffFile[]): string {
   return [
     "You are reviewing an agent's code change for a human who will NOT read every line.",
     "Compare what was done against the plan. Be concrete and short; plain language a non-engineer can follow.",
@@ -119,7 +118,6 @@ export function buildReviewPrompt(plan: PlanData | null, files: DiffFile[], rece
     "Rate every changed file in risk. Auth, data, migrations and money are always high.",
     "",
     ...planSection(plan),
-    ...(receiptLine ? ["", `PROOF RECEIPT: ${receiptLine}`] : []),
     "",
     ...diffSection(files),
   ].join("\n");
@@ -178,7 +176,7 @@ export function contentHash(text: string): string {
 }
 
 export const reviewCacheKey = (plan: PlanData | null, patch: string) =>
-  contentHash(`${plan ? `${plan.planId}|${plan.goal}|${plan.acceptance.join("|")}` : "no-plan"}\n${patch}`);
+  contentHash(`v2|${plan ? `${plan.planId}|${plan.goal}|${plan.acceptance.join("|")}` : "no-plan"}\n${patch}`);
 
 const CACHE_PREFIX = "canopy:intent-review:";
 const CACHE_INDEX = "canopy:intent-review-index";
@@ -220,7 +218,6 @@ export async function summarizeChange(opts: {
   cwd: string;
   plan: PlanData | null;
   patch: string;
-  receiptLine?: string;
   signal?: AbortSignal;
 }): Promise<BrainAnswer<ReviewSummary> & { cached?: boolean }> {
   const key = reviewCacheKey(opts.plan, opts.patch);
@@ -233,7 +230,7 @@ export async function summarizeChange(opts: {
     tier: "main",
     json: true,
     cwd: opts.cwd,
-    prompt: buildReviewPrompt(opts.plan, splitDiff(opts.patch), opts.receiptLine),
+    prompt: buildReviewPrompt(opts.plan, splitDiff(opts.patch)),
     validate: validateReview,
     timeoutMs: 150_000,
     signal: opts.signal,

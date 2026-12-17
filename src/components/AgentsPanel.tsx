@@ -39,7 +39,6 @@ import {
 import { useEscape } from "../useEscape";
 import type { PendingItem } from "../notifications";
 import { Button } from "./ui";
-import { ReceiptBadge } from "./ReceiptBadge";
 import { format, matchesModifierClick } from "../shortcuts";
 
 /** What shared context actually does, in one hover rather than one paragraph.
@@ -871,9 +870,6 @@ export function AgentsPanel({
         </div>
         <div className="ap2-meta">
           {agent && <AgentRuntime timing={digest} live={shown === "working"} />}
-          {agent && (shown === "idle" || shown === "ended") && (
-            <ReceiptBadge sessionId={digest?.session_id} ptyId={s.id} cwd={s.cwd} cli={agent.id ?? ""} quietWhenUnverified={shown === "ended"} />
-          )}
           {dir && <span className="ap2-chip" title={s.cwd}>{dir}</span>}
           {digest?.branch && <span className="ap2-chip ap2-chip-branch" title={`On branch ${digest.branch}`}>⑂ {digest.branch}</span>}
           {digest?.profile && digest.profile !== "default" && (

@@ -2794,6 +2794,60 @@ pub async fn session_digests(roots: Option<Vec<String>>) -> Result<Vec<serde_jso
     let dir = std::path::PathBuf::from(&home)
         .join(".canopy")
         .join("sessions");
+    // One pulse fans out to several views per open project. Serialize the
+    // machine-wide scan and reuse it briefly, never across a session change.
+    let mut slot = SESSION_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut out, seen) = digest_snapshot(
+        &mut slot,
+        &dir,
+        crate::change::session_revision(),
+        std::time::Instant::now(),
+        || scan_sessions(&dir),
+    );
+    drop(slot);
+    if let Some(roots) = roots.filter(|roots| !roots.is_empty()) {
+        out.extend(crate::stores::digests(&roots, true, &|id| {
+            seen.contains(id)
+        }));
+    }
+    Ok(out)
+}
+
+type SessionRows = (Vec<serde_json::Value>, std::collections::HashSet<String>);
+struct SessionSnapshot {
+    dir: std::path::PathBuf,
+    revision: u64,
+    at: std::time::Instant,
+    rows: SessionRows,
+}
+static SESSION_SNAPSHOT: std::sync::Mutex<Option<SessionSnapshot>> = std::sync::Mutex::new(None);
+
+fn digest_snapshot(
+    slot: &mut Option<SessionSnapshot>,
+    dir: &std::path::Path,
+    revision: u64,
+    now: std::time::Instant,
+    scan: impl FnOnce() -> SessionRows,
+) -> SessionRows {
+    if let Some(previous) = slot {
+        if previous.dir == dir
+            && previous.revision == revision
+            && now.saturating_duration_since(previous.at) < Duration::from_secs(2)
+        {
+            return previous.rows.clone();
+        }
+    }
+    let rows = scan();
+    *slot = Some(SessionSnapshot {
+        dir: dir.to_owned(),
+        revision,
+        at: now,
+        rows: rows.clone(),
+    });
+    rows
+}
+
+fn scan_sessions(dir: &std::path::Path) -> SessionRows {
     let mut out = Vec::new();
     let mut seen: std::collections::HashSet<String> = Default::default();
     {
@@ -2803,7 +2857,7 @@ pub async fn session_digests(roots: Option<Vec<String>>) -> Result<Vec<serde_jso
         let cache = guard.get_or_insert_with(Default::default);
         let now = std::time::Instant::now();
         let mut present: std::collections::HashSet<std::path::PathBuf> = Default::default();
-        if let Ok(entries) = std::fs::read_dir(&dir) {
+        if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.extension().and_then(|e| e.to_str()) != Some("json") {
@@ -2834,11 +2888,8 @@ pub async fn session_digests(roots: Option<Vec<String>>) -> Result<Vec<serde_jso
         }
         cache.retain_present(&present);
     }
-    let roots = roots.unwrap_or_default();
-    out.extend(crate::stores::digests(&roots, &|_| true, &|id| {
-        seen.contains(id)
-    }));
-    Ok(out)
+    out.extend(crate::stores::digests(&[], false, &|id| seen.contains(id)));
+    (out, seen)
 }
 
 /// How long a digest's resume check is trusted; a changed file is re-read at once.
@@ -4871,33 +4922,73 @@ fn upsert(map: &mut HashMap<(String, String), Candidate>, c: Candidate) {
     }
 }
 
+#[derive(serde::Deserialize)]
+pub struct CodexUsageRequest {
+    profile: String,
+    session: String,
+}
+
+// The active tab polls every eight seconds. Resolve its rollout once, then
+// let fold_usage read only the newly appended bytes. Never build a path from
+// an IPC-supplied session ID or accept a hit from a different profile.
+fn active_codex(cfg: &str, session: &str) -> Option<Candidate> {
+    static LAST: std::sync::Mutex<Option<(String, Candidate)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((root, c)) = last.as_ref() {
+        if root == cfg && c.session_id == session {
+            if let Some(meta) = c.path.as_ref().and_then(|p| p.metadata().ok()) {
+                let mut current = c.clone();
+                current.updated = secs_mtime(&meta);
+                return Some(current);
+            }
+        }
+    }
+    let found = codex_sessions(cfg)
+        .into_iter()
+        .find(|c| c.session_id == session)?;
+    *last = Some((cfg.to_owned(), found.clone()));
+    Some(found)
+}
+
 /// Token + cost usage for every session Canopy currently knows, across all
 /// supported CLIs. Powers the Statistics panel and the status-tray grand total.
 /// "Known" = hook digests (Claude and any hook-reporting CLI) plus the most
 /// recent sessions in omp's, Codex's, and opencode's own stores — not a
 /// full-history scan.
 #[tauri::command]
-pub async fn agent_usage() -> Result<Vec<AgentSessionUsage>, String> {
+pub async fn agent_usage(
+    codex: Option<CodexUsageRequest>,
+) -> Result<Vec<AgentSessionUsage>, String> {
     let home = std::env::var("HOME").map_err(|_| "no home dir".to_string())?;
     let mut by_key: HashMap<(String, String), Candidate> = HashMap::new();
-    for c in canopy_digest_candidates(&home) {
-        upsert(&mut by_key, c);
-    }
-    for c in omp_sessions(&home) {
-        upsert(&mut by_key, c);
-    }
-    // Codex files rollouts under CODEX_HOME and opencode its SQLite store
-    // under XDG_DATA_HOME, so each profile has its own.
-    for (_, root) in crate::profiles::roots(&home) {
-        let root = root.to_string_lossy();
-        for c in codex_sessions(&root) {
+    if let Some(request) = codex {
+        if let Some((_, root)) = crate::profiles::roots(&home)
+            .into_iter()
+            .find(|(id, _)| id == &request.profile)
+        {
+            if let Some(c) = active_codex(&root.to_string_lossy(), &request.session) {
+                upsert(&mut by_key, c);
+            }
+        }
+    } else {
+        for c in canopy_digest_candidates(&home) {
             upsert(&mut by_key, c);
         }
-        for c in opencode_sessions(&root) {
+        for c in omp_sessions(&home) {
             upsert(&mut by_key, c);
         }
+        // Codex files rollouts under CODEX_HOME and opencode its SQLite store
+        // under XDG_DATA_HOME, so each profile has its own.
+        for (_, root) in crate::profiles::roots(&home) {
+            let root = root.to_string_lossy();
+            for c in codex_sessions(&root) {
+                upsert(&mut by_key, c);
+            }
+            for c in opencode_sessions(&root) {
+                upsert(&mut by_key, c);
+            }
+        }
     }
-
     let mut out = Vec::new();
     for c in by_key.into_values() {
         let supported = matches!(c.agent.as_str(), "claude" | "codex" | "omp" | "opencode");
@@ -8435,6 +8526,63 @@ mod digest_cache_tests {
             len,
             Some(SystemTime::UNIX_EPOCH + Duration::from_secs(secs)),
         )
+    }
+
+    #[test]
+    fn active_rollout_is_scoped_to_profile_and_removed_files_are_evicted() {
+        let root = std::env::temp_dir().join(format!(
+            "canopy-usage-{}",
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let session = "active";
+        for name in ["home", "work"] {
+            let cfg = root.join(name);
+            let dir = cfg.join(".codex/sessions");
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("rollout.jsonl");
+            std::fs::write(
+                &path,
+                json!({"type":"session_meta","payload":{"id":session,"cwd":name}}).to_string(),
+            )
+            .unwrap();
+            let cfg = cfg.to_string_lossy();
+            assert_eq!(active_codex(&cfg, session).unwrap().cwd, name);
+            assert_eq!(active_codex(&cfg, session).unwrap().cwd, name);
+            assert!(active_codex(&cfg, "other").is_none());
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(active_codex(&root.join("work").to_string_lossy(), session).is_none());
+    }
+
+    #[test]
+    fn concurrent_views_share_a_scan_until_change_or_expiry() {
+        let mut slot = None;
+        let now = Instant::now();
+        let mut scans = 0;
+        for (dir, revision, ms, expected) in [
+            ("a", 1, 0, 1),
+            ("a", 1, 250, 1),
+            ("a", 1, 1999, 1),
+            ("a", 2, 1999, 2),
+            ("a", 2, 3999, 3),
+            ("b", 2, 4000, 4),
+        ] {
+            let (rows, _) = digest_snapshot(
+                &mut slot,
+                Path::new(dir),
+                revision,
+                now + Duration::from_millis(ms),
+                || {
+                    scans += 1;
+                    (vec![json!(scans)], Default::default())
+                },
+            );
+            assert_eq!(rows, vec![json!(expected)]);
+            assert_eq!(scans, expected);
+        }
     }
 
     #[test]

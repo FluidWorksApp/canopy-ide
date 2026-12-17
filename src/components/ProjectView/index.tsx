@@ -3770,7 +3770,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
       let proceed = false;
       let planId: string | undefined;
       // An interactive session: its plan stays in progress across turns and
-      // is done when the ticket is, the session ends, or a receipt proves it.
+      // is done when the ticket closes or the session ends.
       // `resume` lets an approval that arrives after a restart still start it.
       await dispatchWithPlan(
         {
@@ -4663,8 +4663,6 @@ const ProjectViewBody = memo(function ProjectViewBody({
       // the path when the task was not isolated here, so a task launched in a
       // workspace that already existed is granted it too.
       const sandbox = unattendedContextFor(dir, isolatedFrom);
-      // Whatever the (synchronous) brief reads from storage, loaded first.
-      if (def.prepare) await def.prepare(payload).catch(() => {});
       const brief = def.buildContext(payload, userQuery, env);
       const seed = oneLine(
         `${brief} ${progressBrief(def, payload)} ${microTaskProtocol()}`,
@@ -7105,18 +7103,7 @@ const ProjectViewBody = memo(function ProjectViewBody({
         projectId: string;
         op: ipc.AgentBrowserOp;
       };
-      // projectId null: the workspace's own op (browserLocalOps.ts), routed
-      // by folder — answered by the project that holds it.
-      const route = (d?.op?.route ?? "").replace(/\\/g, "/");
-      const ours =
-        d?.projectId === project.id ||
-        (d?.projectId == null &&
-          !!route &&
-          project.components.some((c) => {
-            const p = c.path.replace(/\\/g, "/").replace(/\/+$/, "");
-            return route === p || route.startsWith(`${p}/`);
-          }));
-      if (!ours) return;
+      if (d?.projectId !== project.id) return;
       const op = d.op;
       const previews = tabsRef.current.filter(
         (t): t is PreviewSubTab => t.type === "preview",
@@ -7142,12 +7129,12 @@ const ProjectViewBody = memo(function ProjectViewBody({
         // An agent navigating an empty picker is creating the session just as
         // surely as open_preview does. Never overwrite an existing preview's
         // provenance merely because another agent later drives its page.
-        if (!op.quiet && tab.initiatorPtyId == null && op.ptyId != null) {
+        if (tab.initiatorPtyId == null && op.ptyId != null) {
           patchTabRaw(tab.id, { initiatorPtyId: op.ptyId } as Partial<SubTab>);
         }
-        if (!op.quiet && op.ptyId != null) showBrowserPip(tab.id, op.ptyId);
+        if (op.ptyId != null) showBrowserPip(tab.id, op.ptyId);
         dispatchBrowserOp(tab.id, op);
-      } else if (!op.quiet && attemptTabId === undefined && op.op === "navigate" && op.url) {
+      } else if (attemptTabId === undefined && op.op === "navigate" && op.url) {
         const id = openPreview(op.url, op.ptyId, false);
         if (op.ptyId != null) showBrowserPip(id, op.ptyId);
         dispatchBrowserOp(id, op);

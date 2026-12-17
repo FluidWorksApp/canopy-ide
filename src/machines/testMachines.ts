@@ -142,7 +142,7 @@ export async function workspaceMachine(name = "Build Box", id = "work-0a1b2c3d")
   const hostDir = path.resolve(__dirname, "../../packages/remote-host");
   const load = (file: string) => import(/* @vite-ignore */ path.join(hostDir, file));
   const { WorkspaceUploads } = await load("file-upload.mjs");
-  const { receiptCheckStart, receiptCheckStatus } = await load("receipt-check.mjs");
+  const { commandStart, commandStatus } = await load("command-runner.mjs");
   const uploads = new WorkspaceUploads(home);
   const scoped = async (value: string) => {
     const real = realpathSync(value);
@@ -157,15 +157,15 @@ export async function workspaceMachine(name = "Build Box", id = "work-0a1b2c3d")
     }
     if (command === "receipt_run_check") {
       // What NativeWorkspaceHost does with it: start a job, long-poll its answer.
-      const { id: job } = receiptCheckStart(args, { scoped, home: process.env.HOME });
+      const { id: job } = commandStart(args, { scoped, home: process.env.HOME });
       for (;;) {
-        const status = await receiptCheckStatus({ id: job, wait: 8000 });
+        const status = await commandStatus({ id: job, wait: 8000 });
         if (status.state === "done") return status.result;
         if (status.state === "failed") throw new Error(status.error);
       }
     }
-    if (command === "receipt_check_start") return receiptCheckStart(args, { scoped, home: process.env.HOME });
-    if (command === "receipt_check_status") return receiptCheckStatus(args);
+    if (command === "receipt_check_start") return commandStart(args, { scoped, home: process.env.HOME });
+    if (command === "receipt_check_status") return commandStatus(args);
     if (command === "fs_read_range") {
       return readRange(await scoped(String(args.path)), Number(args.offset ?? 0), Math.min(Number(args.length ?? 1048576), 1048576));
     }

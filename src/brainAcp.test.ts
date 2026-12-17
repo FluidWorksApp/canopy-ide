@@ -109,7 +109,7 @@ afterEach(() => {
 describe("askBrain over ACP", () => {
   it("runs one read-only prompt, returns the reply and reaps the process", async () => {
     const a = fakeAgent();
-    const answer = await askBrain({ feature: "receipt", prompt: "hello", cwd: "/repo" });
+    const answer = await askBrain({ feature: "plan", prompt: "hello", cwd: "/repo" });
     expect(answer).toMatchObject({ ok: true, text: "OK", costUsd: null, inputTokens: null, outputTokens: null });
 
     expect(a.spawned[0]).toMatchObject({ command: kiro.bin, cwd: "/repo", keepStdin: true });
@@ -120,7 +120,7 @@ describe("askBrain over ACP", () => {
     expect(prompt.prompt[0].text).toMatch(/^You are answering one question for Canopy/);
     expect(prompt.prompt[0].text).toMatch(/hello$/);
     // Metered and reflected in the connection state, like a headless call.
-    expect(brainSpend({ feature: "receipt" })).toMatchObject({ calls: 1, failures: 0 });
+    expect(brainSpend({ feature: "plan" })).toMatchObject({ calls: 1, failures: 0 });
     expect(brainConnection().state).toBe("connected");
     // The process is reaped after the transport has cancelled and closed the session.
     await vi.waitFor(() => expect(killMock).toHaveBeenCalled());

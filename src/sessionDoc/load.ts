@@ -79,7 +79,7 @@ export async function loadSessionDoc(
   const repo = src.repo ?? null;
 
   // The ledger is queried twice: what was filed against the session itself,
-  // and the recent receipts/plans/notes that point at one of its turns or
+  // and the recent plans/notes that point at one of its turns or
   // were written by it (siblings choose their own `ref`).
   const [turns, edits, bySession, recent, provenance, transcript] = await Promise.all([
     soft("turn timeline", deps.turns(cwd, src.sessionId), null as ipc.TurnList | null),
@@ -87,7 +87,7 @@ export async function loadSessionDoc(
     soft("ledger", deps.ledger(cwd, { refKind: "session", refId: src.sessionId, limit: 500 }), [] as LedgerEntry[]),
     soft(
       "ledger",
-      deps.ledger(cwd, { kinds: ["receipt", "plan", "awareness", "handoff"], limit: 1000 }),
+      deps.ledger(cwd, { kinds: ["plan", "awareness", "handoff"], limit: 1000 }),
       [] as LedgerEntry[],
     ),
     soft("pull request links", deps.provenance(src.sessionId), [] as ipc.ProvenanceEdge[]),

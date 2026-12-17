@@ -45,7 +45,6 @@ import { BRAIN_DISALLOWED_TOOLS, brainArgs } from "./structuredRunners";
  *  — the meter and budgets are keyed on this string. */
 export type BrainFeature =
   | "connect-probe"
-  | "receipt"
   | "plan"
   | "review"
   | "awareness"
@@ -104,7 +103,7 @@ type BrainFailure = Extract<BrainAnswer<unknown>, { ok: false }>;
 
 export const BRAIN_DEFAULT_TIMEOUT_MS = 120_000;
 /** Background calls in flight at once. Two keeps a burst of turn-end features
- *  (receipt + awareness + memory) moving without turning one finished agent
+ *  (awareness + memory) moving without turning one finished agent
  *  turn into a wall of concurrent requests against the person's plan. */
 export const BRAIN_BACKGROUND_CONCURRENCY = 2;
 

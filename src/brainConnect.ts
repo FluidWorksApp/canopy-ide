@@ -463,7 +463,6 @@ const FEATURE_LABELS: Record<string, string> = {
   "connect-probe": "Connection checks",
   "commit-message": "Commit messages",
   "session-title": "Session names",
-  receipt: "Proof receipts",
   plan: "Plans",
   review: "Reviews",
   awareness: "Awareness",

@@ -16,7 +16,6 @@
 import * as ipc from "../ipc";
 import { appendLedger, queryLedger, type LedgerEntry } from "../ledger";
 import { onAgentSessionEnd, onAgentTurnEnd, onAgentTurnStart, type AgentTurnStart } from "../agentTurns";
-import { receiptFor, subscribeReceipts } from "../receipts/store";
 import {
   PLAN_ID,
   planIdInPrompt,
@@ -77,7 +76,7 @@ export async function createPlan(data: PlanData, status: PlanStatus): Promise<Pl
     scope: "project",
     subject: data.goal,
     // Until a session runs it, the plan is its own subject; linking re-points
-    // `ref` at the session so receipts (ref = session) and plans meet.
+    // `ref` at the session.
     ref: { kind: "plan", id: data.planId },
     data,
     status,
@@ -130,7 +129,7 @@ export function revisePlan(
 export const setPlanStatus = (dir: string, planId: string, status: PlanStatus, data?: Partial<PlanData>) =>
   revisePlan(dir, planId, () => ({ status, data }));
 
-/** Plans linked to an agent session (the receipts feature uses the same ref). */
+/** Plans linked to an agent session. */
 export async function plansForSession(dir: string, sessionId: string): Promise<PlanEntry[]> {
   return queryLedger<PlanData>(dir, { kinds: ["plan"], refKind: "session", refId: sessionId }).catch(() => []);
 }
@@ -148,8 +147,8 @@ export async function plansForSession(dir: string, sessionId: string): Promise<P
 //
 // A run ends one of two ways. A one-shot task is done when its turn ends. An
 // interactive session (a ticket's terminal, Build chat) keeps the plan in
-// progress across turns, and is done when the person marks the ticket done,
-// the session ends, or a receipt proves every acceptance check.
+// progress across turns, and is done when the person marks the ticket done
+// or the session ends.
 
 interface RunInfo {
   dir: string;
@@ -161,7 +160,7 @@ interface RunInfo {
   ptyId?: number | null;
 }
 /** planId → its run, for plans dispatched from this machine. Persisted, so
- *  a ticket marked done or a receipt after a restart still finds the plan. */
+ *  a ticket marked done after a restart still finds the plan. */
 const RUNS_KEY = "canopy:plan-runs";
 function readRuns(): Record<string, RunInfo> {
   try {
@@ -350,30 +349,8 @@ export async function completeSessionPlan(sessionId: string, planId?: string | n
   await completePlanRun(id, "the agent session ended");
 }
 
-/** A receipt arrived for a session running an interactive plan: if it is
- *  Proven and the brain found every acceptance check met, the work is done. */
-export async function notePlanReceipt(r: {
-  sessionId: string;
-  status: string;
-  verdict?: { acceptance?: { met: boolean | null }[] } | null;
-}): Promise<void> {
-  const id = planForSession(r.sessionId);
-  if (!id) return;
-  const run = runOf(id);
-  if (!run || run.sessionId !== r.sessionId || run.mode !== "interactive") return;
-  if (r.status !== "proven") return;
-  const current = await findPlan(run.dir, id);
-  if (!current) return;
-  const checks = r.verdict?.acceptance ?? [];
-  // A plan with acceptance checks needs each one judged met; one without any
-  // is proven by the receipt itself.
-  if (current.data.acceptance.length && (checks.length < current.data.acceptance.length || !checks.every((c) => c.met === true)))
-    return;
-  await completePlanRun(id, "a proof receipt showed every acceptance check met");
-}
-
 let armed = false;
-/** Start following agent turns, session ends, closed terminals and receipts.
+/** Start following agent turns, session ends and closed terminals.
  *  Idempotent; called on first dispatch and by App on start. */
 export function armPlanTracking(): void {
   if (armed) return;
@@ -391,15 +368,6 @@ export function armPlanTracking(): void {
       }),
     )
     .catch(() => {});
-  const seen = new Map<string, string>();
-  subscribeReceipts(() => {
-    for (const [sessionId] of bySession) {
-      const state = receiptFor(sessionId);
-      if (state?.state !== "done" || seen.get(sessionId) === state.record.id) continue;
-      seen.set(sessionId, state.record.id);
-      void notePlanReceipt(state.record).catch(() => {});
-    }
-  });
 }
 
 // ------------------------------------------------------ mid-run decisions

@@ -25,9 +25,7 @@ import {
   UNPLANNED,
   isOutcome,
   isSpend,
-  sessionOfRef,
   type OutcomeData,
-  type ReceiptLike,
   type SpendData,
 } from "./types";
 
@@ -36,10 +34,6 @@ export * from "./types";
 // ------------------------------------------------------------ outcomesFor
 
 export interface OutcomeCounts {
-  proven: number;
-  partial: number;
-  unproven: number;
-  contradicted: number;
   reverted: number;
   reworked: number;
   merged: number;
@@ -54,10 +48,6 @@ export interface OutcomesFor {
 }
 
 const zero = (): OutcomeCounts => ({
-  proven: 0,
-  partial: 0,
-  unproven: 0,
-  contradicted: 0,
   reverted: 0,
   reworked: 0,
   merged: 0,
@@ -68,7 +58,7 @@ const zero = (): OutcomeCounts => ({
 type Query = typeof queryLedger;
 
 /** Per-class outcome counts since `sinceMs`, from the ledger only (no git, no
- *  network): receipts' verdicts, the reconciler's merged/reverted/reworked
+ *  network): the reconciler's merged/reverted/reworked
  *  flags, and spend. A session with spend but no outcome entry yet counts its
  *  cost and nothing else. Pass `taskClass` to get only that class. */
 export async function outcomesFor(
@@ -76,9 +66,9 @@ export async function outcomesFor(
   opts: { taskClass?: string; sinceMs: number },
   query: Query = queryLedger,
 ): Promise<OutcomesFor> {
-  const q = (kinds: ("spend" | "outcome" | "receipt")[]) =>
+  const q = (kinds: ("spend" | "outcome")[]) =>
     query(root, { kinds, sinceTs: opts.sinceMs, limit: 5000 }).catch(() => []);
-  const [spends, outcomes, receipts] = await Promise.all([q(["spend"]), q(["outcome"]), q(["receipt"])]);
+  const [spends, outcomes] = await Promise.all([q(["spend"]), q(["outcome"])]);
 
   const sessionClass = new Map<string, string>();
   const outcomeBy = new Map<string, OutcomeData>();
@@ -113,16 +103,6 @@ export async function outcomesFor(
       if (o?.reverted) c.reverted += 1;
       if (o?.reworked) c.reworked += 1;
     });
-  }
-  for (const e of receipts) {
-    const data = e.data as ReceiptLike | null;
-    if (typeof data?.verdict !== "string") continue;
-    const sid = sessionOfRef(e.ref);
-    const cls = (sid && sessionClass.get(sid)) || UNPLANNED;
-    const v = data.verdict;
-    if (v === "proven" || v === "partial" || v === "unproven" || v === "contradicted") {
-      add(cls, (c) => (c[v] += 1));
-    }
   }
   return { byClass, total };
 }

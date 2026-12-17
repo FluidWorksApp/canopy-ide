@@ -6,7 +6,7 @@
 // prompt and the times it started and ended), the agent's change journal
 // (which file each edit tool touched, and whether that text is still in the
 // tree), the session->PR provenance edges, the ledger entries other features
-// filed against the session (plans, receipts, awareness notes,
+// filed against the session (plans, awareness notes,
 // handoffs), and the tail of the CLI's own transcript.
 //
 // This module is pure: `assembleSessionDoc` takes those inputs and returns the
@@ -16,7 +16,7 @@
 // is optional and every section has an honest empty state.
 //
 // Ledger entries come from sibling features that own their own `data` shapes
-// (receipt, plan, awareness). They are read defensively: a field that
+// (plan, awareness). They are read defensively: a field that
 // is missing or of the wrong type is skipped, never trusted.
 
 import type { AgentEdit, ProvenanceEdge, SessionDigest, TurnList } from "../ipc";
@@ -30,17 +30,6 @@ export interface TranscriptMessage {
   text: string;
 }
 
-export type ReceiptVerdict = "pass" | "fail" | "partial" | "unknown";
-
-/** The proof-of-work badge a turn shows, from a sibling's `receipt` entry. */
-export interface ReceiptBadge {
-  id: string;
-  verdict: ReceiptVerdict;
-  /** One line: the receipt's own summary when it has one. */
-  label: string;
-  ts: number;
-}
-
 export interface DocTurn {
   n: number;
   prompt: string;
@@ -48,7 +37,6 @@ export interface DocTurn {
   startedAt: number | null;
   endedAt: number | null;
   files: string[];
-  receipt?: ReceiptBadge;
 }
 
 export interface DocFile {
@@ -86,7 +74,6 @@ export interface SessionDocument {
   prs: { number: number; url: string }[];
   /** Hunks this session wrote that are still in the tree. */
   survivingEdits: number;
-  latestReceipt?: ReceiptBadge;
   /** Awareness notes other features filed about this session. */
   notes: DocNote[];
   /** Earlier handoffs of this session, newest first. */
@@ -134,49 +121,6 @@ const firstLine = (text: string, max = 120) => {
   const t = line.trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
-
-/** A receipt's verdict, whatever its writer called the field. */
-export function receiptVerdict(entry: LedgerEntry): ReceiptVerdict {
-  const d = isObj(entry.data) ? entry.data : {};
-  const raw = (firstStr(d, ["verdict", "outcome", "result", "status"]) ?? entry.status ?? "").toLowerCase();
-  if (typeof d.passed === "boolean") return d.passed ? "pass" : "fail";
-  if (/^(pass|passed|ok|done|verified|success|green|proven)$/.test(raw)) return "pass";
-  if (/^(fail|failed|failure|red|broken|refuted|error)$/.test(raw)) return "fail";
-  if (/^(partial|mixed|unverified|incomplete|warn|warning)$/.test(raw)) return "partial";
-  return "unknown";
-}
-
-function receiptBadge(entry: LedgerEntry): ReceiptBadge {
-  const d = isObj(entry.data) ? entry.data : {};
-  const verdict = receiptVerdict(entry);
-  const said = firstStr(d, ["summary", "headline", "why", "title"]) ?? entry.subject;
-  return {
-    id: entry.id,
-    verdict,
-    label: said ? firstLine(said, 160) : VERDICT_LABEL[verdict],
-    ts: entry.ts,
-  };
-}
-
-export const VERDICT_LABEL: Record<ReceiptVerdict, string> = {
-  pass: "Checked: did what was asked",
-  fail: "Checked: did not do what was asked",
-  partial: "Checked: partly done",
-  unknown: "Receipt filed",
-};
-
-/** When the turn a receipt is about started, if its writer said: a `turnId`
- *  (`<sessionId>:<startedAt>`, agentTurns.ts) in data or in `ref`. */
-function receiptTurnStart(entry: LedgerEntry, sessionId: string): number | null {
-  const d = isObj(entry.data) ? entry.data : {};
-  const ids = [str(d.turnId), entry.ref?.kind === "turn" ? entry.ref.id : undefined];
-  for (const id of ids) {
-    if (!id || !id.startsWith(`${sessionId}:`)) continue;
-    const at = Number(id.slice(sessionId.length + 1));
-    if (Number.isFinite(at) && at > 0) return at;
-  }
-  return null;
-}
 
 /** Whether a ledger entry is about this session: filed against it, against
  *  one of its turns, or written by it. */
@@ -245,22 +189,6 @@ export function assembleSessionDoc(input: SessionDocInputs): SessionDocument {
         files: [],
       }));
 
-  // ---- receipts onto turns: by the turn id the receipt names, else by when
-  // it was filed (a receipt is written as its turn ends, so it belongs to the
-  // last turn that had started by then).
-  const receipts = ledger.filter((e) => e.kind === "receipt").sort((a, b) => a.ts - b.ts);
-  for (const r of receipts) {
-    const at = receiptTurnStart(r, sessionId) ?? r.ts;
-    let target: DocTurn | undefined;
-    for (const t of turns) {
-      if (t.startedAt != null && t.startedAt <= at + 2000) target = t;
-    }
-    target ??= turns.length && turns.every((t) => t.startedAt == null) ? turns[turns.length - 1] : undefined;
-    // Later receipts for the same turn replace earlier ones (a re-check).
-    if (target) target.receipt = receiptBadge(r);
-  }
-  const latestReceipt = receipts.length ? receiptBadge(receipts[receipts.length - 1]) : undefined;
-
   // ---- files: the journal is authoritative (attributed even on a shared
   // checkout); the digest's own report fills in for hookless journals.
   const byPath = new Map<string, DocFile>();
@@ -310,7 +238,6 @@ export function assembleSessionDoc(input: SessionDocInputs): SessionDocument {
     files,
     prs: [...prs].map(([number, url]) => ({ number, url })).sort((a, b) => a.number - b.number),
     survivingEdits: edits.filter((e) => e.present).length,
-    latestReceipt,
     notes,
     handoffs,
     transcript: input.transcript ?? [],
@@ -343,8 +270,7 @@ export function turnLines(doc: SessionDocument, maxTurns = 40): string {
   return turns
     .map((t) => {
       const files = t.files.length ? ` — changed ${t.files.slice(0, 8).join(", ")}${t.files.length > 8 ? ` (+${t.files.length - 8})` : ""}` : "";
-      const receipt = t.receipt ? ` — receipt: ${t.receipt.verdict} (${t.receipt.label})` : "";
-      return `${t.n}. ${firstLine(t.prompt || "(no prompt captured)", 300)}${files}${receipt}`;
+      return `${t.n}. ${firstLine(t.prompt || "(no prompt captured)", 300)}${files}`;
     })
     .join("\n");
 }

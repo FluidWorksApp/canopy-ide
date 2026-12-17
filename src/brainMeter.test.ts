@@ -29,13 +29,13 @@ beforeEach(() => {
 describe("brain meter", () => {
   it("totals spend per feature and window", () => {
     const now = Date.now();
-    recordBrainCall(call("receipt", now - 1000, 0.5), now);
-    recordBrainCall(call("receipt", now - 500, null, false), now);
+    recordBrainCall(call("plan", now - 1000, 0.5), now);
+    recordBrainCall(call("plan", now - 500, null, false), now);
     recordBrainCall(call("review", now - 100, 0.25), now);
     expect(brainSpend()).toEqual({ calls: 3, failures: 1, costUsd: 0.75, inputTokens: 30, outputTokens: 6 });
-    expect(brainSpend({ feature: "receipt" })).toMatchObject({ calls: 2, costUsd: 0.5 });
+    expect(brainSpend({ feature: "plan" })).toMatchObject({ calls: 2, costUsd: 0.5 });
     expect(brainSpend({ sinceMs: now - 600 })).toMatchObject({ calls: 2 });
-    expect(Object.keys(brainSpendByFeature()).sort()).toEqual(["receipt", "review"]);
+    expect(Object.keys(brainSpendByFeature()).sort()).toEqual(["plan", "review"]);
     expect(brainSpendByFeature(now - 200)).toEqual({
       review: { calls: 1, failures: 0, costUsd: 0.25, inputTokens: 10, outputTokens: 2 },
     });
@@ -68,13 +68,13 @@ describe("brain meter", () => {
     const now = new Date(2026, 9, 27, 15).getTime();
     const yesterday = startOfToday(now) - 1000;
     updateSettings({ brainDailyBudgetUsd: 1, brainFeatureBudgetsUsd: { review: 0.3 } });
-    recordBrainCall(call("receipt", yesterday, 5), now);
-    expect(overBudget("receipt", now)).toBe(false);
+    recordBrainCall(call("plan", yesterday, 5), now);
+    expect(overBudget("plan", now)).toBe(false);
     recordBrainCall(call("review", now - 10, 0.3), now);
     expect(overBudget("review", now)).toBe(true);
-    expect(overBudget("receipt", now)).toBe(false);
-    recordBrainCall(call("receipt", now - 5, 0.7), now);
-    expect(overBudget("receipt", now)).toBe(true);
+    expect(overBudget("plan", now)).toBe(false);
+    recordBrainCall(call("plan", now - 5, 0.7), now);
+    expect(overBudget("plan", now)).toBe(true);
     // The connection probe is never gated.
     expect(overBudget("connect-probe", now)).toBe(false);
   });
@@ -105,7 +105,7 @@ describe("brain spend per project", () => {
     const m = await import("./brainMeter");
     m.resetBrainMeterForTests();
     m.setBrainProjectResolver((cwd) => (cwd.startsWith("/shop") ? { id: "p1", name: "Shop" } : null));
-    m.recordBrainCall({ feature: "receipts", ts: 10, costUsd: 0.2, inputTokens: 1, outputTokens: 1, ok: true, cwd: "/shop/web" }, 10);
+    m.recordBrainCall({ feature: "plans", ts: 10, costUsd: 0.2, inputTokens: 1, outputTokens: 1, ok: true, cwd: "/shop/web" }, 10);
     m.recordBrainCall({ feature: "lens", ts: 11, costUsd: 0.1, inputTokens: 1, outputTokens: 1, ok: true, cwd: "/shop-wt-fix" }, 11);
     m.recordBrainCall({ feature: "lens", ts: 12, costUsd: 0.05, inputTokens: 1, outputTokens: 1, ok: true, cwd: "/blog" }, 12);
     m.recordBrainCall({ feature: "commit-message", ts: 13, costUsd: 0.01, inputTokens: 1, outputTokens: 1, ok: true }, 13);
@@ -119,7 +119,7 @@ describe("brain spend per project", () => {
     expect(by[0].costUsd).toBeCloseTo(0.3);
     // The Outcomes panel's view: calls made in this repository (and its Canopy worktrees).
     const here = m.brainSpendByFeatureUnder("/shop", 0);
-    expect(Object.keys(here).sort()).toEqual(["lens", "receipts"]);
+    expect(Object.keys(here).sort()).toEqual(["lens", "plans"]);
     expect(m.callUnder("/shopping", "/shop")).toBe(false);
   });
 });

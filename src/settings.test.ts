@@ -33,6 +33,21 @@ describe("getSettings / updateSettings", () => {
     expect(s.dictationModKey).toBe("ShiftLeft");
   });
 
+  it("discards obsolete verification commands and caps without touching chat preferences", () => {
+    localStorage.setItem("canopy.settings", JSON.stringify({
+      receiptMode: "auto",
+      receiptCommands: { "/repo": ["npm test"] },
+      brainFeatureBudgetsUsd: { receipt: 2, review: 3 },
+      teamReadReceipts: false,
+    }));
+    updateSettings({ fontSize: 14 });
+    const saved = JSON.parse(localStorage.getItem("canopy.settings")!);
+    expect(saved).not.toHaveProperty("receiptMode");
+    expect(saved).not.toHaveProperty("receiptCommands");
+    expect(saved.brainFeatureBudgetsUsd).toEqual({ review: 3 });
+    expect(saved.teamReadReceipts).toBe(false);
+  });
+
   it("overlays stored values and clamps scrollback to its renderer bound", () => {
     updateSettings({ scrollback: 500 });
     const s = getSettings();

@@ -2,11 +2,11 @@
 // any CLI — needs to pick a session up without a rediscovery pass.
 //
 // Structured context is the point (state, decisions with their reasons,
-// constraints, open questions, next steps, files, the latest proof receipt,
+// constraints, open questions, next steps, files,
 // how to resume): successors handed that do measurably less re-work than ones
 // handed only the repository. The judgment parts are the brain's, on the main
 // tier because a person pressed "Hand off…" and is waiting; the factual parts
-// (files, receipt, session identity) are filled in here from the document, so
+// (files, session identity) are filled in here from the document, so
 // the brain cannot misremember them.
 //
 // A packet is a durable artifact, so it goes in the ledger as a `handoff`
@@ -16,7 +16,7 @@
 
 import { askBrain, type BrainAnswer } from "../brainCall";
 import { appendLedger, type LedgerEntry } from "../ledger";
-import { transcriptTail, turnLines, type ReceiptVerdict, type SessionDocument } from "./assemble";
+import { transcriptTail, turnLines, type SessionDocument } from "./assemble";
 import { askInSession, validateNarrative, type Decision, type SessionNarrative } from "./narrative";
 
 export interface HandoffPacket {
@@ -33,7 +33,6 @@ export interface HandoffPacket {
   nextSteps: string[];
   risks: string[];
   files: string[];
-  latestReceipt?: { verdict: ReceiptVerdict; label: string };
   /** The brain's advice on how to resume, plus what Canopy knows (the CLI's
    *  own resume, when it has one). */
   howToResume: string;
@@ -95,12 +94,11 @@ export function handoffPrompt(doc: SessionDocument, narrative?: SessionNarrative
     `Goal: ${doc.goal.text || "(none captured)"}`,
     doc.goal.steps.length ? `Plan steps:\n${doc.goal.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}` : "",
     "",
-    "Turns (prompt — files changed — proof receipt):",
+    "Turns (prompt — files changed):",
     turnLines(doc) || "(no turns recorded)",
     "",
     "Files changed:",
     files || "(none recorded)",
-    doc.latestReceipt ? `\nLatest proof receipt: ${doc.latestReceipt.verdict} — ${doc.latestReceipt.label}` : "",
     prior,
     "End of the conversation transcript (oldest first, may be cut at the start):",
     transcriptTail(doc.transcript, 30_000) || "(transcript not available)",
@@ -146,9 +144,6 @@ export function buildPacket(
     nextSteps: brain.nextSteps,
     risks: brain.risks,
     files: doc.files.map((f) => f.path).slice(0, 60),
-    ...(doc.latestReceipt
-      ? { latestReceipt: { verdict: doc.latestReceipt.verdict, label: doc.latestReceipt.label } }
-      : {}),
     howToResume: resume || "Start from the next steps; check the files listed above first.",
     session: { id: doc.sessionId, agent: doc.agent, dir, ...(extra.branch ? { branch: extra.branch } : {}) },
     createdAt: extra.now ?? Date.now(),
@@ -156,13 +151,6 @@ export function buildPacket(
 }
 
 const list = (items: readonly string[]) => items.map((s) => `- ${s.replace(/\n+/g, " ")}`).join("\n");
-const RECEIPT_WORD: Record<ReceiptVerdict, string> = {
-  pass: "passed",
-  fail: "failed",
-  partial: "partly passed",
-  unknown: "filed",
-};
-
 /** The packet as markdown — the one form every target carries. Sections with
  *  nothing in them are left out rather than padded with "none". */
 export function packetMarkdown(p: HandoffPacket): string {
@@ -191,7 +179,6 @@ export function packetMarkdown(p: HandoffPacket): string {
   section("Next steps", p.nextSteps.map((s, i) => `${i + 1}. ${s.replace(/\n+/g, " ")}`).join("\n"));
   section("Risks", list(p.risks));
   section("Files changed", p.files.map((f) => `- \`${f}\``).join("\n"));
-  section("Latest receipt", p.latestReceipt ? `${RECEIPT_WORD[p.latestReceipt.verdict]}: ${p.latestReceipt.label}` : "");
   section("How to resume", p.howToResume);
   return out.join("\n");
 }

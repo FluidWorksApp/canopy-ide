@@ -1,10 +1,9 @@
 // Intent & evidence: the review surface's first view. It answers "was the
-// right thing done, and is it proven?" before anyone reads a line:
+// right thing done?" before anyone reads a line:
 //
 //   1. The plan — goal and the decisions that were made.
 //   2. What changed against it — the brain's deviation summary (plan + diff).
-//   3. The proof receipt — from the ledger, when the receipts feature wrote one.
-//   4. The risk map — files by risk; auth / data / migrations / money are
+//   3. The risk map — files by risk; auth / data / migrations / money are
 //      always "high, read the lines". A click drills into that file's diff.
 //
 // Plus the slice budget (too big to review at once → ask the agent to split
@@ -15,7 +14,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getSettings, subscribeSettings } from "../settings";
 import { plansForSession, type PlanEntry } from "../plans/planStore";
-import { subscribeLedger } from "../ledger";
 import {
   riskOrder,
   sliceStatus,
@@ -26,7 +24,7 @@ import {
   reviewCacheKey,
   type ReviewSummary,
 } from "../review/intentReview";
-import { latestReceipt, receiptLine, trackRecord, type ReceiptView, type TrackRecord } from "../review/evidence";
+import { trackRecord, type TrackRecord } from "../review/evidence";
 import { statusLabel } from "../plans/plan";
 import { AgentsIcon } from "./icons";
 import { Button } from "./ui";
@@ -60,7 +58,7 @@ type SummaryState =
   | { kind: "error"; message: string };
 
 const BRAIN_REASON: Record<string, string> = {
-  "no-brain": "No brain is connected, so there is no summary. The plan, receipt and path-based risk still apply.",
+  "no-brain": "No brain is connected, so there is no summary. The plan and path-based risk still apply.",
   "signed-out": "The brain is signed out. Sign in to get the summary.",
   "rate-limited": "The brain is rate-limited right now. Try again in a bit.",
   "over-budget": "Review summaries are over today's brain budget.",
@@ -72,13 +70,6 @@ const BRAIN_REASON: Record<string, string> = {
 const NO_RISK: ReviewSummary["risk"] = [];
 /** How long a changed diff must sit still before it is summarised again. */
 const SETTLE_MS = 10_000;
-
-const VERDICT_LABEL: Record<string, string> = {
-  proven: "Proven",
-  partial: "Partly proven",
-  unproven: "Not proven",
-  contradicted: "Contradicted by the evidence",
-};
 
 export function IntentEvidenceView({ cwd, sessionIds, patch, paused = false, onOpenFile, onRiskOrder, onAskAgent }: IntentEvidenceViewProps) {
   const settings = useSyncExternalStore(subscribeSettings, getSettings, getSettings);
@@ -102,29 +93,6 @@ export function IntentEvidenceView({ cwd, sessionIds, patch, paused = false, onO
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cwd, sessionsKey]);
 
-  // 3. The receipt for the run (the plan's session, else the newest one).
-  const runSession = plan?.data.sessionId ?? sessionIds[0] ?? null;
-  const [receipt, setReceipt] = useState<ReceiptView | null | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    setReceipt(undefined);
-    const read = () => void latestReceipt(cwd, runSession).then((r) => live && setReceipt(r));
-    read();
-    // The receipts feature writes after the run: show it the moment it lands.
-    let off = () => {};
-    try {
-      off = subscribeLedger(cwd, (e) => {
-        if (e.kind === "receipt") read();
-      });
-    } catch {
-      // No ledger events here (a host without them): the first read stands.
-    }
-    return () => {
-      live = false;
-      off();
-    };
-  }, [cwd, runSession]);
-
   const files = useMemo(() => (patch ? splitDiff(patch) : []), [patch]);
 
   // 2. The brain's summary. Cached by plan + diff: the same pair is never
@@ -139,8 +107,8 @@ export function IntentEvidenceView({ cwd, sessionIds, patch, paused = false, onO
   //    agent is mid-turn) turns automatic summaries into a button.
   const planData = plan?.data ?? null;
   const key = patch && plan !== undefined ? reviewCacheKey(planData, patch) : null;
-  const inputs = useRef({ key, patch, planData, receipt });
-  inputs.current = { key, patch, planData, receipt };
+  const inputs = useRef({ key, patch, planData });
+  inputs.current = { key, patch, planData };
   const [stableKey, setStableKey] = useState<string | null>(null);
   useEffect(() => {
     if (!key || key === stableKey) return;
@@ -167,7 +135,7 @@ export function IntentEvidenceView({ cwd, sessionIds, patch, paused = false, onO
   }, []);
   const auto = settings.reviewAutoSummary && !paused;
   useEffect(() => {
-    if (!stableKey || receipt === undefined || !files.length) return;
+    if (!stableKey || !files.length) return;
     const hit = cachedReview(stableKey);
     if (hit) {
       setSummary({ kind: "ok", value: hit, cached: true });
@@ -186,7 +154,6 @@ export function IntentEvidenceView({ cwd, sessionIds, patch, paused = false, onO
       cwd,
       plan: inp.planData,
       patch: inp.patch,
-      receiptLine: receiptLine(inp.receipt ?? null),
       signal: unmount.current?.signal,
     }).then((a) => {
       const asFor = running.current;
@@ -200,9 +167,9 @@ export function IntentEvidenceView({ cwd, sessionIds, patch, paused = false, onO
       else setSummary({ kind: "error", message: a.ok ? BRAIN_REASON["invalid-output"] : (BRAIN_REASON[a.reason] ?? BRAIN_REASON.failed) });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stableKey, asked, auto, recheck, receipt === undefined]);
+  }, [stableKey, asked, auto, recheck]);
 
-  // 4. Risk map, and the order the host's diff should follow.
+  // 3. Risk map, and the order the host's diff should follow.
   const brainRisk = summary.kind === "ok" ? summary.value.risk : NO_RISK;
   const rows = useMemo(() => riskOrder(files, brainRisk), [files, brainRisk]);
   const order = rows.map((r) => r.path).join("\n");
@@ -237,7 +204,7 @@ export function IntentEvidenceView({ cwd, sessionIds, patch, paused = false, onO
         {plan === undefined ? (
           <p className="intent-muted">Looking for the plan…</p>
         ) : !plan ? (
-          <p className="intent-muted">No plan was recorded for this work. Judge it by the summary and the receipt.</p>
+          <p className="intent-muted">No plan was recorded for this work. Judge it by the summary and the diff.</p>
         ) : (
           <>
             <p className="intent-summary">
@@ -254,7 +221,9 @@ export function IntentEvidenceView({ cwd, sessionIds, patch, paused = false, onO
               </ul>
             )}
             {plan.data.acceptance.length > 0 && (
-              <AcceptanceList items={plan.data.acceptance} receipt={receipt ?? null} />
+              <ul className="intent-list" aria-label="What counts as done">
+                {plan.data.acceptance.map((item, i) => <li key={i}>{item}</li>)}
+              </ul>
             )}
           </>
         )}
@@ -291,19 +260,7 @@ export function IntentEvidenceView({ cwd, sessionIds, patch, paused = false, onO
         )}
       </section>
 
-      {/* 3. Evidence */}
-      <section className="intent-step">
-        <h3>Proof receipt</h3>
-        {receipt === undefined ? (
-          <p className="intent-muted">Looking for a receipt…</p>
-        ) : !receipt ? (
-          <p className="intent-muted">No receipt yet.</p>
-        ) : (
-          <ReceiptBody r={receipt} />
-        )}
-      </section>
-
-      {/* 4. Risk map */}
+      {/* 3. Risk map */}
       {rows.length > 0 && (
         <section className="intent-step">
           <h3>Risk map · read in this order</h3>
@@ -352,13 +309,8 @@ export function IntentEvidenceView({ cwd, sessionIds, patch, paused = false, onO
         <section className="intent-step">
           <h3>Track record</h3>
           <p className="intent-record">
-            Track record for <strong>{record.taskClass}</strong> in this repo: {record.proven} proven,{" "}
-            {record.reverted} reverted
-            {record.contradicted ? `, ${record.contradicted} contradicted` : ""}
-            {record.partial + record.unproven ? `, ${record.partial + record.unproven} not fully proven` : ""}.
-            {record.eligible ? (
-              <span className="intent-eligible"> Eligible for auto-merge (a recommendation; nothing merges on its own).</span>
-            ) : null}
+            Track record for <strong>{record.taskClass}</strong> in this repo: {record.runs} {record.runs === 1 ? "run" : "runs"},{" "}
+            {record.reverted} reverted.
           </p>
         </section>
       )}
@@ -392,72 +344,5 @@ function SummaryBody({ value }: { value: ReviewSummary }) {
         </p>
       )}
     </>
-  );
-}
-
-/** The plan's acceptance checks, each with what the receipt proved about it:
- *  the review starts from what was agreed counts as done. */
-function AcceptanceList({ items, receipt }: { items: string[]; receipt: ReceiptView | null }) {
-  const judged = receipt?.acceptance ?? [];
-  const rows = items.map((item, i) => {
-    const hit = judged.find((a) => a.item.trim() === item.trim()) ?? judged[i];
-    return { item, met: hit ? hit.met : undefined, evidence: hit?.evidence ?? "" };
-  });
-  return (
-    <ul className="intent-list" aria-label="What counts as done">
-      {rows.map((r, i) => (
-        <li key={i}>
-          <span
-            className={`intent-accept ${r.met === true ? "is-met" : r.met === false ? "is-unmet" : "is-unknown"}`}
-            aria-label={r.met === true ? "Met" : r.met === false ? "Not met" : r.met === null ? "Not shown either way" : "Not checked yet"}
-          >
-            {r.met === true ? "✓" : r.met === false ? "✗" : "?"}
-          </span>{" "}
-          {r.item}
-          {r.evidence && <span className="intent-muted"> — {r.evidence}</span>}
-          {r.met === undefined && <span className="intent-muted"> — not checked by a receipt yet</span>}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function ReceiptBody({ r }: { r: ReceiptView }) {
-  const met = r.acceptance.filter((a) => a.met === true).length;
-  return (
-    <div className="intent-receipt">
-      <span className={`intent-verdict is-${r.verdict ?? "unproven"}`}>
-        {r.verdict ? VERDICT_LABEL[r.verdict] : "No verdict"}
-        {r.tampered && <span className="intent-sev is-high"> tamper flags raised</span>}
-      </span>
-      {r.did && <span>{r.did}</span>}
-      {r.acceptance.length > 0 && (
-        <span className={met === r.acceptance.length ? "" : "intent-muted"}>
-          {met} of {r.acceptance.length} acceptance {r.acceptance.length === 1 ? "check" : "checks"} met
-        </span>
-      )}
-      {r.checks.length > 0 && (
-        <ul className="intent-list" aria-label="Checks">
-          {r.checks.map((c, i) => (
-            <li key={i}>
-              {c.ok === true ? "✓" : c.ok === false ? "✗" : "·"} {c.name}
-              {c.detail && <span className="intent-muted"> ({c.detail})</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {r.evidence.length > 0 && (
-        <ul className="intent-list" aria-label="Evidence">
-          {r.evidence.map((e, i) => (
-            <li key={i}>{e}</li>
-          ))}
-        </ul>
-      )}
-      {r.gaps.length > 0 && (
-        <p className="intent-muted">
-          <strong>Gaps:</strong> {r.gaps.join("; ")}
-        </p>
-      )}
-    </div>
   );
 }

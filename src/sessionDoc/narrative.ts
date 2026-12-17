@@ -1,5 +1,5 @@
 // The brain's reading of a session: what happened, what was decided and why,
-// what is still open. The session document's facts (turns, files, receipts)
+// what is still open. The session document's facts (turns, files)
 // come from Canopy's stores; this is the part only judgment can write.
 //
 // One background-tier call per session *state*: the answer is cached against
@@ -120,7 +120,7 @@ export function narrativePrompt(doc: SessionDocument): string {
     doc.goal.text || "(none captured)",
     plan,
     "",
-    "Turns (prompt — files changed — proof receipt):",
+    "Turns (prompt — files changed):",
     turnLines(doc) || "(no turns recorded)",
     "",
     "Files changed:",

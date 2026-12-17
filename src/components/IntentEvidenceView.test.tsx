@@ -65,13 +65,6 @@ async function seed() {
     data: planData,
     status: "done",
   });
-  await ledger.appendLedger("/repo", {
-    kind: "receipt",
-    author: { kind: "brain", name: "receipt" },
-    scope: "project",
-    ref: { kind: "turn", id: "s1:100" },
-    data: { verdict: "proven", did: "Added a pager to the orders list", checks: [{ name: "npm test", exit: 0 }], evidence: ["41 tests passed"], gaps: [] },
-  });
 }
 
 beforeEach(() => {
@@ -87,7 +80,7 @@ afterEach(cleanup);
 configure({ asyncUtilTimeout: 8000 });
 
 describe("IntentEvidenceView", () => {
-  it("opens on the plan, the brain's deviation summary, the receipt and a risk map", async () => {
+  it("opens on the plan, the brain's deviation summary and a risk map", async () => {
     await seed();
     askBrain.mockResolvedValue({
       ok: true,
@@ -111,15 +104,10 @@ describe("IntentEvidenceView", () => {
     expect(screen.getByText("Paginate the orders list", { exact: false })).toBeInTheDocument();
     expect(screen.getByText(/Touched the session token check/)).toBeInTheDocument();
     expect(screen.getByText(/Not in the plan:/).parentElement).toHaveTextContent("src/auth/session.ts");
-    // The receipt the sibling feature wrote, matched by the run's session.
-    expect(screen.getByText("Proven")).toBeInTheDocument();
-    expect(screen.getByText("Added a pager to the orders list")).toBeInTheDocument();
-    expect(screen.getByText("41 tests passed")).toBeInTheDocument();
-    // The brain was asked with the plan and the receipt in the prompt.
+    expect(screen.queryByRole("heading", { name: "Proof receipt" })).toBeNull();
     const req = askBrain.mock.calls[0][0];
     expect(req).toMatchObject({ feature: "review", tier: "main" });
     expect(req.prompt).toContain("Goal: Paginate the orders list");
-    expect(req.prompt).toContain("verdict proven");
     // Auth is forced high and leads the risk map; the host hears the order.
     const rows = within(screen.getByRole("list", { name: "" })).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("high · read lines");
@@ -128,13 +116,12 @@ describe("IntentEvidenceView", () => {
     await userEvent.click(rows[1]);
     expect(onOpenFile).toHaveBeenCalledWith("src/orders.ts");
     // The autonomy ledger's line for this kind of work.
-    expect(await screen.findByText(/Track record for/)).toHaveTextContent("Track record for feature in this repo: 1 proven, 0 reverted");
+    expect(await screen.findByText(/Track record for/)).toHaveTextContent("Track record for feature in this repo: 1 run, 0 reverted");
   }, 30_000);
 
-  it("says No receipt yet and degrades quietly without a brain", async () => {
+  it("degrades quietly without a brain", async () => {
     askBrain.mockResolvedValue({ ok: false, reason: "no-brain", message: "" });
     render(<IntentEvidenceView cwd="/repo" sessionIds={[]} patch={patch} />);
-    expect(await screen.findByText("No receipt yet.")).toBeInTheDocument();
     expect(await screen.findByText(/No brain is connected/)).toBeInTheDocument();
     expect(screen.getByText(/No plan was recorded/)).toBeInTheDocument();
     // Path-based risk still works.
