@@ -1,7 +1,7 @@
 // Gather what happened to each session's work and file it as `outcome`
 // ledger entries.
 //
-// Everything here is local: the ledger (spend, receipts, plans), the
+// Everything here is local: the ledger (spend, plans), the
 // checkout's own git history (reverts, merge commits) and the provenance
 // store (which session raised which PR). No GitHub round trip and nothing
 // leaves the machine — "local-first, no telemetry" is the point of the panel —
@@ -29,21 +29,17 @@ import {
   latestSpends,
   mergedPrOf,
   parseMergedPrs,
-  receiptFacts,
   sessionOutcomes,
   type GroupBy,
   type MetricRow,
   type PrEdge,
-  type ReceiptFact,
   type RevertCommit,
 } from "./metrics";
 import {
   isOutcome,
   isSpend,
-  sessionOfRef,
   type OutcomeData,
   type PlanLike,
-  type ReceiptLike,
   type SpendData,
 } from "./types";
 
@@ -127,7 +123,6 @@ export interface OutcomesReport {
   generatedAt: number;
   spends: SpendData[];
   outcomes: OutcomeData[];
-  receipts: ReceiptFact[];
   /** Merge commits in history over the window (not only agent-made). */
   mergedInWindow: number;
   /** git could not be read — merges and reverts are unknown, not zero. */
@@ -145,9 +140,8 @@ export async function gatherOutcomes(
   // A session edited before the window can still be reworked inside it, so
   // spend is read a rework window further back than what is reported.
   const lookback = sinceMs - 7 * 24 * 60 * 60 * 1000;
-  const [spendRows, receiptRows, planRows] = await Promise.all([
+  const [spendRows, planRows] = await Promise.all([
     deps.query<SpendData>(root, { kinds: ["spend"], sinceTs: lookback, limit: 5000 }).catch(() => []),
-    deps.query<ReceiptLike>(root, { kinds: ["receipt"], sinceTs: sinceMs, limit: 5000 }).catch(() => []),
     deps.query<PlanLike>(root, { kinds: ["plan"], sinceTs: lookback, limit: 1000 }).catch(() => []),
   ]);
   // A spend record keeps the plan id it first saw; a status change gives the
@@ -250,7 +244,6 @@ export async function gatherOutcomes(
     generatedAt: Date.now(),
     spends: allSpends.filter((s) => inWindow.has(s.sessionId)),
     outcomes,
-    receipts: receiptFacts(receiptRows, sessionOfRef),
     mergedInWindow: [...merged.values()].filter((t) => t >= sinceMs).length,
     gitUnavailable,
     planTitles,
@@ -315,5 +308,5 @@ export async function reconcileOutcomes(
 }
 
 export function groupReport(report: OutcomesReport, by: GroupBy): { rows: MetricRow[]; total: MetricRow } {
-  return aggregate(report.outcomes, report.receipts, by);
+  return aggregate(report.outcomes, by);
 }

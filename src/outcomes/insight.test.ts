@@ -16,8 +16,6 @@ const row = (key: string, over: Partial<MetricRow> = {}): MetricRow => ({
   costUsd: 7,
   merged: 14,
   costPerMerged: 0.5,
-  receipts: { proven: 14, partial: 0, unproven: 0, contradicted: 0, total: 14 },
-  passRate: 1,
   reverted: 0,
   reworked: 0,
   revertRate: 0,
@@ -38,7 +36,7 @@ const input = (over: Partial<InsightInput> = {}): InsightInput => ({
 
 const good = {
   headline: "Dependency bumps are reliable; UI work is often redone",
-  wins: ["Dependency bumps: 14 proven, 0 reverted — consider auto-merge"],
+  wins: ["Dependency bumps: 14 merged, 0 reverted — consider auto-merge"],
   concerns: ["UI features: 40% reworked within a week"],
   suggestions: ["Require plans for UI features"],
 };
@@ -117,7 +115,7 @@ describe("loadInsight", () => {
 
   it("skips with no data and reports failures with the last good answer", async () => {
     const ask = vi.fn();
-    const empty = row("all", { sessions: 0, receipts: { proven: 0, partial: 0, unproven: 0, contradicted: 0, total: 0 } });
+    const empty = row("all", { sessions: 0 });
     const skipped = await loadInsight("/repo", input({ total: empty }), { ask: ask as never });
     expect(skipped.state).toBe("skipped");
     expect(ask).not.toHaveBeenCalled();

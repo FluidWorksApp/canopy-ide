@@ -42,6 +42,7 @@ mod teleport;
 // keeps the command surface identical so the rest of this file is unchanged.
 mod canopy_host_package;
 mod canopy_link;
+mod command_runner;
 #[cfg(not(feature = "dictation"))]
 #[path = "dictation_stub.rs"]
 mod dictation;
@@ -72,7 +73,6 @@ mod prwatch;
 mod pty;
 mod pty_hosted;
 mod punch;
-mod receipt;
 mod relay;
 mod remind;
 mod remote;
@@ -870,11 +870,9 @@ pub fn run() {
             ledger::ledger_query,
             ledger::ledger_root,
             ledger::ledger_update_status,
-            receipt::receipt_run_check,
+            command_runner::receipt_run_check,
             machine_channel::machine_file_read,
             machine_channel::machine_file_write,
-            receipt::receipt_isolate,
-            receipt::receipt_release,
             session_doc::session_transcript_tail,
             session_activity::session_activity,
             session_activity::subagent_conversation,

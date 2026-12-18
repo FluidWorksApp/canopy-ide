@@ -733,7 +733,9 @@ export const StatusBar = memo(function StatusBar({
     const refresh = () => {
       const pending = storeSessionId
         ? ipc.opencodeSessionStats(storeSessionId)
-        : ipc.agentUsage().then(rows => rows.find(row =>
+        : ipc.agentUsage(agentCliFor(agentId)?.capabilities?.planUsageRequiresSession && usageSessionId
+          ? { profile: agentProfile || "default", session: usageSessionId }
+          : undefined).then(rows => rows.find(row =>
           row.session_id === usageSessionId && row.agent === agentId &&
           row.profile === (agentProfile || "default") && row.supported) ?? null);
       void pending.then(s => {

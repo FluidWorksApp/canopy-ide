@@ -40,12 +40,12 @@ function itemsInSource(){
 /** Where every setting is meant to live. Moving one is a deliberate act: change it here too. */
 const EXPECTED:Record<string,string[]>={
   "account":["Accounts"],
-  "agents":["Accounts", "Agent delegation", "CLI commands", "CLI updates", "Claude Code editor link", "Default agent", "Fleet readiness", "Intent & evidence review", "Other CLIs", "Plan before an agent starts", "Proof receipts", "Session documents", "Skip permission prompts", "Tools available", "Turn rollback", "Use ACP"],
+  "agents":["Accounts", "Agent delegation", "CLI commands", "CLI updates", "Claude Code editor link", "Default agent", "Fleet readiness", "Intent & evidence review", "Other CLIs", "Plan before an agent starts", "Session documents", "Skip permission prompts", "Tools available", "Turn rollback", "Use ACP"],
   "appearance":["Accent color", "Side panel", "Skin"],
   "browser":["Preview browser"],
   "brain":["Agent awareness", "Automatic brain work", "Brain", "Brain spending", "Features not using your brain", "Memory allowance maximums", "Memory monitoring prompts"],
   "clipboard":["Clipboard history", "How much to keep", "Keep what I copy", "Passwords and keys", "The history", "Where it's kept"],
-  "dictation":["Indicator", "Key", "Language", "Live preview", "Model", "Mute while recording", "Recent dictation", "Shortcut", "Trigger"],
+  "dictation":["Indicator", "Key", "Language", "Live preview", "Model", "Mute while recording", "Recent dictation", "Shortcut", "Trigger", "Voice dictation"],
   "editor":["File associations", "Font and cursor", "Keyboard shortcuts"],
   "mascot":["Mascot"],
   "notifications":["Ask for attention", "Notification pop-ups", "Team messages"],

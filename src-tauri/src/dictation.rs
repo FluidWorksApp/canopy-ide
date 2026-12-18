@@ -180,9 +180,10 @@ fn can_idle_evict(
     scheduled_epoch == current_epoch && !recording && !streaming
 }
 
-fn begin_model_use(state: &DictationManager) {
+fn begin_model_use(state: &DictationManager) -> u64 {
     let mut inner = state.0.lock().unwrap();
     inner.model_use_epoch = inner.model_use_epoch.wrapping_add(1);
+    inner.model_use_epoch
 }
 
 fn schedule_idle_model_evict(state: &DictationManager) {
@@ -950,7 +951,7 @@ pub async fn dictation_start(
     // loading state, so an error, timeout, or cancelled command all return the
     // manager to a retryable state.
     let load_attempt = EngineLoadAttempt::begin(&state, def.id)?;
-    begin_model_use(&state);
+    let epoch = begin_model_use(&state);
     if let Some(attempt) = load_attempt {
         // Loading a multi-hundred-MB ONNX model is the one genuinely slow step
         // on the start path. Announce it so the pill distinguishes slow work
@@ -985,6 +986,10 @@ pub async fn dictation_start(
         };
         attempt.install(engine);
     }
+    // A cancellation during a cold load must never open the mic afterwards.
+    if state.0.lock().unwrap().model_use_epoch != epoch {
+        return Err("Dictation cancelled".into());
+    }
     // Only after the model is resident: muting during a 30s first-use download
     // would leave the speakers off for the whole wait.
     if mute_output.unwrap_or(false) {
@@ -999,16 +1004,25 @@ pub async fn dictation_start(
             return Err(e);
         }
     };
-    let (engine, samples, rate) = {
-        let mut inner = state.0.lock().unwrap();
-        let shared = (inner.engine.clone(), rec.samples.clone(), rec.sample_rate);
-        inner.recording = Some(rec);
-        shared
-    };
-    if streaming.unwrap_or(false) {
-        let handle = spawn_streaming(app, engine, samples, rate, language);
-        state.0.lock().unwrap().streaming = Some(handle);
+    // Cancellation can also race device startup. Publish both handles together
+    // so cancel never misses the preview worker or leaves the device running.
+    let mut inner = state.0.lock().unwrap();
+    if inner.model_use_epoch != epoch {
+        rec.stop.store(true, Ordering::Relaxed);
+        drop(inner);
+        crate::sysaudio::restore();
+        return Err("Dictation cancelled".into());
     }
+    if streaming.unwrap_or(false) {
+        inner.streaming = Some(spawn_streaming(
+            app,
+            inner.engine.clone(),
+            rec.samples.clone(),
+            rec.sample_rate,
+            language,
+        ));
+    }
+    inner.recording = Some(rec);
     Ok("recording".into())
 }
 
@@ -1193,14 +1207,16 @@ pub async fn dictation_stop(
 /// Abandon the current recording without transcribing.
 #[tauri::command]
 pub fn dictation_cancel(state: tauri::State<'_, DictationManager>) {
+    let streaming = {
+        let mut inner = state.0.lock().unwrap();
+        inner.model_use_epoch = inner.model_use_epoch.wrapping_add(1);
+        if let Some(rec) = inner.recording.take() {
+            rec.stop.store(true, Ordering::Relaxed);
+        }
+        inner.streaming.take()
+    };
     crate::sysaudio::restore();
-    let streaming = state.0.lock().unwrap().streaming.take();
     halt_streaming(streaming);
-    if let Some(rec) = state.0.lock().unwrap().recording.take() {
-        rec.stop.store(true, Ordering::Relaxed);
-        // The capture thread notices within one 30ms tick and exits; nothing
-        // to join for — the samples are dropped with the handle.
-    }
     schedule_idle_model_evict(&state);
 }
 

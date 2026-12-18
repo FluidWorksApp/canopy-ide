@@ -1,8 +1,8 @@
 // An agent session as a readable document, and the hand-off flow built on it.
 //
 // Sections: the brain's written summary (decisions and why, open questions,
-// next steps, risks), the goal, the timeline of turns (prompt → files changed
-// → proof receipt), files changed with how much of each survives, and what
+// next steps, risks), the goal, the timeline of turns (prompt → files changed),
+// files changed with how much of each survives, and what
 // other tools filed about the session. Facts come from Canopy's stores
 // (load.ts); the summary is the brain's (narrative.ts), cached per turn.
 //
@@ -22,7 +22,7 @@ import { useEscape } from "../useEscape";
 import { activeWorkspace } from "../remoteExecution/workspace";
 import { Button, Select } from "../components/ui";
 import { basename } from "../paths";
-import { VERDICT_LABEL, type ReceiptBadge, type SessionDocument } from "./assemble";
+import { type SessionDocument } from "./assemble";
 import { buildHandoffCard } from "./card";
 import { OPEN_SESSION_DOC_EVENT, type SessionDocRequest } from "./events";
 import { generateHandoff, takeoverBrief } from "./handoff";
@@ -82,15 +82,6 @@ const brainCwd = (cwd: string) => (activeWorkspace() ? "" : cwd);
 
 const clock = (ms: number | null) =>
   ms ? new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
-
-function Badge({ receipt }: { receipt: ReceiptBadge }) {
-  return (
-    <span className={`sdoc-receipt is-${receipt.verdict}`} title={receipt.label}>
-      {receipt.verdict === "pass" ? "✓" : receipt.verdict === "fail" ? "✗" : receipt.verdict === "partial" ? "◐" : "•"}{" "}
-      {VERDICT_LABEL[receipt.verdict]}
-    </span>
-  );
-}
 
 function List({ items, empty }: { items: string[]; empty: string }) {
   if (!items.length) return <p className="sdoc-empty">{empty}</p>;
@@ -252,7 +243,7 @@ function HandOffPanel({
       <section className="sdoc-handoff" aria-label="Hand off">
         <h3>Hand off this session</h3>
         <p className="sdoc-note">
-          Your brain reads this session — the goal, every turn's prompt, the files changed, the latest receipt and the
+          Your brain reads this session — the goal, every turn's prompt, the files changed, and the
           end of the conversation — on this computer, and writes a packet someone else can continue from. Nothing is
           sent anywhere until you choose where it goes, and you can edit the packet first.
         </p>
@@ -563,7 +554,6 @@ export function SessionDocView({
                       <div className="sdoc-turn-head">
                         <span className="sdoc-turn-n">{t.n}</span>
                         <span className="sdoc-turn-when">{clock(t.startedAt)}</span>
-                        {t.receipt && <Badge receipt={t.receipt} />}
                       </div>
                       <p className="sdoc-turn-prompt">{t.prompt || <em>(no prompt captured)</em>}</p>
                       {t.files.length > 0 && (

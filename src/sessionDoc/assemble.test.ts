@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEdit, ProvenanceEdge, SessionDigest, TurnList } from "../ipc";
 import type { LedgerEntry } from "../ledger";
-import { aboutSession, assembleSessionDoc, receiptVerdict, transcriptTail, turnLines } from "./assemble";
+import { aboutSession, assembleSessionDoc, transcriptTail, turnLines } from "./assemble";
 import { loadSessionDoc, type SessionDocDeps } from "./load";
 import { isNativeCommand } from "../../packages/remote-host/native-commands.mjs";
 import { BRAIN_DESKTOP_COMMANDS } from "../remoteExecution/NativeWorkspaceHost";
@@ -64,7 +64,7 @@ const edits: AgentEdit[] = [
 
 const entry = (over: Partial<LedgerEntry>): LedgerEntry => ({
   id: Math.random().toString(36).slice(2),
-  kind: "receipt",
+  kind: "plan",
   ts: T0,
   root: "/repo/app",
   author: { kind: "brain", name: "test" },
@@ -74,10 +74,6 @@ const entry = (over: Partial<LedgerEntry>): LedgerEntry => ({
 });
 
 const ledger: LedgerEntry[] = [
-  // Receipt naming its turn explicitly.
-  entry({ kind: "receipt", ts: T0 + 210_000, ref: { kind: "turn", id: `${SID}:${T0}` }, data: { verdict: "pass", summary: "Login renders and sends a link" } }),
-  // Receipt with only a session ref and a status word, filed as turn 2 ended.
-  entry({ kind: "receipt", ts: T0 + 505_000, ref: { kind: "session", id: SID }, status: "failed", data: {} }),
   entry({ kind: "plan", ts: T0 - 1000, ref: { kind: "session", id: SID }, data: { goal: "Passwordless login", steps: ["Page", { title: "Tests" }, 42] } }),
   entry({ kind: "awareness", ts: T0 + 1000, author: { kind: "agent", name: "x", sessionId: SID }, data: { text: "Auth uses Supabase" } }),
   entry({ kind: "awareness", ts: T0 + 2000, ref: { kind: "session", id: "someone-else" }, data: { text: "Not ours" } }),
@@ -114,13 +110,6 @@ describe("assembleSessionDoc", () => {
       ["src/auth.ts", "src/login.tsx"],
       ["src/login.test.tsx", "src/login.tsx"],
     ]);
-  });
-
-  it("badges turns with receipts by turn id, else by when they were filed", () => {
-    expect(doc.turns[0].receipt?.verdict).toBe("pass");
-    expect(doc.turns[0].receipt?.label).toBe("Login renders and sends a link");
-    expect(doc.turns[1].receipt?.verdict).toBe("fail");
-    expect(doc.latestReceipt?.verdict).toBe("fail");
   });
 
   it("counts the session's surviving edits per file, plus files only the digest reported", () => {
@@ -165,18 +154,12 @@ describe("assembleSessionDoc", () => {
 
   it("renders bounded prompt material", () => {
     expect(turnLines(doc)).toContain("1. Add a login page with email magic links — changed");
-    expect(turnLines(doc)).toContain("receipt: fail");
     const tail = transcriptTail([{ role: "user", text: "a".repeat(100) }, { role: "assistant", text: "keep me" }], 40);
     expect(tail).toBe("[AGENT]\nkeep me");
   });
 });
 
 describe("ledger reads are defensive", () => {
-  it("reads verdicts under any reasonable field name", () => {
-    expect(receiptVerdict(entry({ data: { passed: true } }))).toBe("pass");
-    expect(receiptVerdict(entry({ data: { outcome: "Partial" } }))).toBe("partial");
-    expect(receiptVerdict(entry({ data: "garbage" as unknown as object }))).toBe("unknown");
-  });
   it("matches entries by session ref, turn ref, author or data", () => {
     expect(aboutSession(entry({ data: { turnId: `${SID}:1` } }), SID)).toBe(true);
     expect(aboutSession(entry({ ref: { kind: "pr", id: SID } }), SID)).toBe(false);

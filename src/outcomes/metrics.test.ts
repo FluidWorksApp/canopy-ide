@@ -116,34 +116,24 @@ describe("session outcomes and aggregation", () => {
     expect(u1).toMatchObject({ merged: false, reworked: true });
   });
 
-  it("aggregates by class with cost per merged change, pass rate and rates", () => {
+  it("aggregates by class with cost per merged change, and rework rate", () => {
     const { rows, total } = aggregate(
       outcomes,
-      [
-        { sessionId: "deps1", verdict: "proven", ts: T0 },
-        { sessionId: "deps2", verdict: "proven", ts: T0 },
-        { sessionId: "ui1", verdict: "partial", ts: T0 },
-        { sessionId: null, verdict: "contradicted", ts: T0 },
-      ],
       "class",
     );
     const deps = rows.find((r) => r.key === "deps")!;
     expect(deps.merged).toBe(2);
     expect(deps.costPerMerged).toBeCloseTo(0.6);
-    expect(deps.passRate).toBe(1);
     expect(deps.medianReviewHours).toBe(14.5);
     const ui = rows.find((r) => r.key === "ui")!;
     expect(ui.reworkRate).toBe(0.5);
     expect(ui.costPerMerged).toBeNull();
-    expect(rows.find((r) => r.key === "unplanned")?.receipts.contradicted).toBe(1);
     expect(total.sessions).toBe(4);
-    expect(total.receipts.total).toBe(4);
-    expect(total.passRate).toBe(0.5);
   });
 
   it("groups by CLI and by week", () => {
-    expect(aggregate(outcomes, [], "cli").rows.map((r) => r.key)).toEqual(["cli-b", "cli-a"]);
-    expect(aggregate(outcomes, [], "week").rows.map((r) => r.key)).toEqual([weekKey(T0), weekKey(T0 + DAY)].filter((v, i, a) => a.indexOf(v) === i));
+    expect(aggregate(outcomes, "cli").rows.map((r) => r.key)).toEqual(["cli-b", "cli-a"]);
+    expect(aggregate(outcomes, "week").rows.map((r) => r.key)).toEqual([weekKey(T0), weekKey(T0 + DAY)].filter((v, i, a) => a.indexOf(v) === i));
   });
 
   it("week keys start on Monday", () => {

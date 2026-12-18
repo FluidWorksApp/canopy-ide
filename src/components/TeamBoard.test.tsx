@@ -124,22 +124,11 @@ function seed() {
         delivered: true,
       },
     },
-    {
-      id: "r1",
-      kind: "receipt",
-      ts: Date.now() - 30_000,
-      root: "/w/shop",
-      author: { kind: "brain", name: "receipt" },
-      scope: "project",
-      ref: { kind: "session", id: "s-ana" },
-      status: "verified",
-      data: {},
-    },
   ];
 }
 
 describe("TeamBoard", () => {
-  it("shows every agent in flight with its task, claims, receipt and the brain-written note", async () => {
+  it("shows every agent in flight with its task, claims and the brain-written note", async () => {
     seed();
     render(<TeamBoard active allProjects={[{ name: "shop", roots: ["/w/shop"] }]} />);
 
@@ -147,10 +136,9 @@ describe("TeamBoard", () => {
     await waitFor(() => expect(within(table).getByText("renaming the pricing API")).toBeTruthy());
     expect(within(table).getByText("cart discounts")).toBeTruthy();
     expect(within(table).getByText("routes.ts")).toBeTruthy();
-    await waitFor(() => expect(within(table).getByText("verified")).toBeTruthy());
     // The note sits on the row of the agent it was sent to.
     const benRow = within(table).getByText("cart discounts").closest("tr")!;
-    expect(within(benRow).getByText(NOTE)).toBeTruthy();
+    expect(await within(benRow).findByText(NOTE)).toBeTruthy();
 
     // And in the feed, attributed both ways, flagged as a possible conflict.
     const feed = screen.getByRole("heading", { name: "What agents were told" }).closest("section")!;

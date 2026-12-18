@@ -43,7 +43,7 @@ pub struct SpotIndex(Mutex<Option<Connection>>);
 /// is derived from a file that still exists, so a rebuild costs one ingest.
 const SCHEMA_VERSION: i64 = 2;
 
-/// Transcript bytes parsed per ingest call. Keeps the palette-open call quick;
+/// Normal transcript budget. One oversized record may exceed it. Keeps the palette-open call quick;
 /// a cold index (every transcript unread) catches up over a few calls instead
 /// of stalling the first one for seconds.
 const INGEST_BUDGET: u64 = 4 * 1024 * 1024;
@@ -244,6 +244,70 @@ fn age_penalty(ts: i64, now: i64) -> f64 {
     (1.0 + days).ln() * 0.35
 }
 
+// Only other connections can introduce old-format rows. Keep this marker
+// connection-local and transactional so a rollback or reopen forces a check.
+fn external_changes(conn: &Connection) -> Result<bool, String> {
+    conn.execute_batch("CREATE TEMP TABLE IF NOT EXISTS spot_checked(version INTEGER)")
+        .map_err(|e| e.to_string())?;
+    let version: i64 = conn
+        .query_row("PRAGMA data_version", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    let seen: Option<i64> = conn
+        .query_row("SELECT max(version) FROM spot_checked", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if seen == Some(version) {
+        return Ok(false);
+    }
+    conn.execute(
+        "INSERT OR REPLACE INTO spot_checked(rowid,version) VALUES(1,?1)",
+        [version],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+// Append bookmarks use stamp = 0 at a line boundary, positive for an
+// incomplete EOF (retry on growth), and -1 while skipping a >16 MiB line.
+// Never split a JSON record into independently parsed fragments.
+const MAX_RECORD: u64 = 4 * INGEST_BUDGET;
+fn append_chunk(
+    reader: impl std::io::Read,
+    available: u64,
+    budget: &mut u64,
+    skipping: bool,
+) -> std::io::Result<(Vec<u8>, u64, i64)> {
+    use std::io::{BufRead, BufReader, Read};
+    let limit = available.min(*budget);
+    let mut reader = BufReader::new(reader.take(available));
+    let mut raw = Vec::with_capacity(limit as usize);
+    reader.by_ref().take(limit).read_to_end(&mut raw)?;
+    *budget -= raw.len() as u64;
+    if skipping {
+        let Some(end) = raw.iter().position(|b| *b == b'\n') else {
+            return Ok((vec![], raw.len() as u64, -1));
+        };
+        return Ok((vec![], (end + 1) as u64, 0));
+    }
+    if let Some(end) = raw.iter().rposition(|b| *b == b'\n') {
+        raw.truncate(end + 1);
+        return Ok((raw, (end + 1) as u64, 0));
+    }
+    // A short remaining budget is no evidence of an oversized record.
+    if limit == INGEST_BUDGET {
+        reader
+            .take(MAX_RECORD - limit)
+            .read_until(b'\n', &mut raw)?;
+    }
+    let n = raw.len() as u64;
+    if raw.last() == Some(&b'\n') {
+        return Ok((raw, n, 0));
+    }
+    if n == MAX_RECORD {
+        return Ok((vec![], n, -1));
+    }
+    Ok((vec![], 0, if n == available { n as i64 } else { 0 }))
+}
+
 /// Drop documents left in the pre-agent-column shape, and unbookmark the files
 /// they came from. Returns how many rows went.
 ///
@@ -268,7 +332,10 @@ fn purge_legacy_shape(conn: &Connection) -> Result<usize, String> {
     drop(stmt);
     for path in legacy {
         pruned += conn
-            .execute("DELETE FROM docs WHERE meta = ?1", [&path])
+            .execute(
+                "DELETE FROM docs WHERE kind = 'transcript' AND meta = ?1",
+                [&path],
+            )
             .map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM sources WHERE path = ?1", [&path])
             .map_err(|e| e.to_string())?;
@@ -316,7 +383,17 @@ fn doc_stamp(d: &SyncDoc) -> i64 {
 
 /// Sync the index to exactly `docs` for `kind`, writing only changes; returns rows written.
 /// Rows are found via `doc_stamps` rowids (FTS has no `key` index); any mismatch rebuilds the kind.
+#[cfg(test)]
 fn sync_docs(conn: &Connection, kind: &str, docs: Vec<SyncDoc>) -> Result<usize, String> {
+    sync_checked(conn, kind, docs, true)
+}
+
+fn sync_checked(
+    conn: &Connection,
+    kind: &str,
+    docs: Vec<SyncDoc>,
+    validate: bool,
+) -> Result<usize, String> {
     use std::collections::HashMap;
     let err = |e: rusqlite::Error| e.to_string();
 
@@ -339,29 +416,31 @@ fn sync_docs(conn: &Connection, kind: &str, docs: Vec<SyncDoc>) -> Result<usize,
             .collect();
         rows
     };
-    let stored: i64 = conn
-        .query_row("SELECT count(*) FROM docs WHERE kind = ?1", [kind], |r| {
-            r.get(0)
-        })
-        .map_err(err)?;
+    let mut kept = stamped;
+    if validate {
+        let stored: i64 = conn
+            .query_row("SELECT count(*) FROM docs WHERE kind = ?1", [kind], |r| {
+                r.get(0)
+            })
+            .map_err(err)?;
 
-    // Each stamp must point at its own document: an older build can rewrite rows under the same
-    // count, and stale rowids would delete the wrong row.
-    let pointing: i64 = conn
-        .query_row(
-            "SELECT count(*) FROM doc_stamps s JOIN docs d ON d.rowid = s.rowid_in_docs
+        // Each stamp must point at its own document: an older build can rewrite rows under the same
+        // count, and stale rowids would delete the wrong row.
+        let pointing: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM doc_stamps s JOIN docs d ON d.rowid = s.rowid_in_docs
              WHERE s.kind = ?1 AND d.kind = s.kind AND d.key = s.key",
-            [kind],
-            |r| r.get(0),
-        )
-        .map_err(err)?;
-    let mut kept: HashMap<String, (i64, i64)> = stamped;
-    if stored != kept.len() as i64 || pointing != kept.len() as i64 {
-        conn.execute("DELETE FROM docs WHERE kind = ?1", [kind])
+                [kind],
+                |r| r.get(0),
+            )
             .map_err(err)?;
-        conn.execute("DELETE FROM doc_stamps WHERE kind = ?1", [kind])
-            .map_err(err)?;
-        kept.clear();
+        if stored != kept.len() as i64 || pointing != kept.len() as i64 {
+            conn.execute("DELETE FROM docs WHERE kind = ?1", [kind])
+                .map_err(err)?;
+            conn.execute("DELETE FROM doc_stamps WHERE kind = ?1", [kind])
+                .map_err(err)?;
+            kept.clear();
+        }
     }
 
     let gone: Vec<String> = kept
@@ -431,9 +510,7 @@ pub struct SpotIngestReport {
     pub pruned: usize,
 }
 
-/// Bring the index up to date. Called by the frontend when the palette opens
-/// (and again while `more`), never on a timer — an index nobody is about to
-/// search is not worth a disk walk.
+/// Bring the index up to date on palette open and during background maintenance.
 ///
 /// `agents` is the list the user left switched on in Settings → SpotSearch, and
 /// an agent missing from it is purged rather than skipped: "stop indexing my
@@ -497,11 +574,19 @@ pub async fn spot_ingest(
         let mut budget = INGEST_BUDGET;
         let now = now_secs();
 
+        let validate = external_changes(conn)?;
+        if validate {
+            pruned += purge_legacy_shape(conn)?;
+        }
         // ---- purges, before anything is read ----
         // An agent the user switched off, and everything it ever contributed.
         {
             let mut stmt = conn
-                .prepare("SELECT DISTINCT agent FROM docs WHERE kind = 'transcript'")
+                .prepare(if validate {
+                    "SELECT DISTINCT agent FROM docs WHERE kind = 'transcript' UNION SELECT agent FROM sources WHERE agent NOT IN ('terminal', '')"
+                } else {
+                    "SELECT DISTINCT agent FROM sources WHERE agent NOT IN ('terminal', '')"
+                })
                 .map_err(|e| e.to_string())?;
             let indexed: Vec<String> = stmt
                 .query_map([], |r| r.get::<_, String>(0))
@@ -523,7 +608,16 @@ pub async fn spot_ingest(
                     .map_err(|e| e.to_string())?;
             }
         }
-        if !want_terminals {
+        if !want_terminals
+            && (validate
+                || conn
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sources WHERE agent = 'terminal')",
+                        [],
+                        |r| r.get::<_, bool>(0),
+                    )
+                    .map_err(|e| e.to_string())?)
+        {
             pruned += conn
                 .execute("DELETE FROM docs WHERE kind = 'terminal'", [])
                 .map_err(|e| e.to_string())?;
@@ -549,13 +643,15 @@ pub async fn spot_ingest(
                     continue;
                 }
                 pruned += conn
-                    .execute("DELETE FROM docs WHERE meta = ?1", [&path])
+                    .execute(
+                        "DELETE FROM docs WHERE kind = 'transcript' AND meta = ?1",
+                        [&path],
+                    )
                     .map_err(|e| e.to_string())?;
                 conn.execute("DELETE FROM sources WHERE path = ?1", [&path])
                     .map_err(|e| e.to_string())?;
             }
         }
-        pruned += purge_legacy_shape(conn)?;
         // Retention: 0 means keep everything, which is the default — this is a
         // search index over the user's own work, not a log to be rotated.
         if retention > 0 {
@@ -612,8 +708,11 @@ pub async fn spot_ingest(
                         continue;
                     }
                     budget = budget.saturating_sub(len.min(budget));
-                    conn.execute("DELETE FROM docs WHERE meta = ?1", [&path_str])
-                        .map_err(|e| e.to_string())?;
+                    conn.execute(
+                        "DELETE FROM docs WHERE kind = 'transcript' AND meta = ?1",
+                        [&path_str],
+                    )
+                    .map_err(|e| e.to_string())?;
                     let mut written = 0usize;
                     for session in stores::whole_sessions(f.agent, &f.path, &roots) {
                         let mut stmt =
@@ -647,78 +746,76 @@ pub async fn spot_ingest(
                     .map_err(|e| e.to_string())?;
                 }
                 Layout::Append => {
-                    let mut offset: u64 = conn
+                    let (mut offset, mut stamp) = conn
                         .query_row(
-                            "SELECT offset FROM sources WHERE path = ?1",
+                            "SELECT offset, stamp FROM sources WHERE path = ?1",
                             [&path_str],
-                            |r| r.get::<_, i64>(0),
+                            |r| Ok((r.get::<_, u64>(0)?, r.get::<_, i64>(1)?)),
                         )
-                        .map(|v| v as u64)
-                        .unwrap_or(0);
+                        .unwrap_or_default();
                     if len < offset {
-                        // Truncated or rewritten (compaction) — drop what we
-                        // had and start the file over.
-                        conn.execute("DELETE FROM docs WHERE meta = ?1", [&path_str])
+                        conn.execute(
+                            "DELETE FROM docs WHERE kind = 'transcript' AND meta = ?1",
+                            [&path_str],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        conn.execute("DELETE FROM sources WHERE path = ?1", [&path_str])
                             .map_err(|e| e.to_string())?;
                         offset = 0;
+                        stamp = 0;
                     }
-                    if len == offset {
+                    let available = len - offset;
+                    if available == 0 || stamp == available as i64 {
                         continue;
                     }
                     if budget == 0 {
                         more = true;
-                        pending += len - offset;
+                        pending += available;
                         continue;
                     }
-                    use std::io::{Read, Seek, SeekFrom};
+                    use std::io::{Seek, SeekFrom};
                     let Ok(mut fh) = std::fs::File::open(&f.path) else {
                         continue;
                     };
                     if fh.seek(SeekFrom::Start(offset)).is_err() {
                         continue;
                     }
-                    let want = (len - offset).min(budget);
-                    let mut raw = vec![0u8; want as usize];
-                    let Ok(read) = fh.read(&mut raw) else {
+                    let Ok((raw, consumed, next_stamp)) =
+                        append_chunk(fh, available, &mut budget, stamp < 0)
+                    else {
                         continue;
                     };
-                    raw.truncate(read);
-                    budget = budget.saturating_sub(read as u64);
-                    if (read as u64) < len - offset {
+                    if consumed < available && next_stamp <= 0 {
                         more = true;
-                        pending += len - offset - read as u64;
+                        pending += available - consumed;
                     }
-                    let text = String::from_utf8_lossy(&raw);
-                    // Only complete lines: the writer may be mid-append, and a
-                    // half line parsed now would be lost to the offset bump.
-                    let consumed = match text.rfind('\n') {
-                        Some(i) => i + 1,
-                        None => 0,
-                    };
-                    if consumed == 0 {
+                    if consumed == 0 && next_stamp == 0 {
                         continue;
                     }
-                    let (session_id, cwd) = stores::append_meta(f.agent, &f.path);
-                    if session_id.is_empty() {
-                        continue;
-                    }
-                    let mut stmt = conn.prepare_cached(INSERT_DOC).map_err(|e| e.to_string())?;
-                    for line in text[..consumed].lines() {
-                        let Some(body) = stores::append_line_text(f.agent, line) else {
+                    if !raw.is_empty() {
+                        let text = String::from_utf8_lossy(&raw);
+                        let (session_id, cwd) = stores::append_meta(f.agent, &f.path);
+                        if session_id.is_empty() {
                             continue;
-                        };
-                        stmt.execute(rusqlite::params![
-                            session_id, f.agent, cwd, body, path_str, mtime
-                        ])
-                        .map_err(|e| e.to_string())?;
-                        messages += 1;
+                        }
+                        let mut stmt =
+                            conn.prepare_cached(INSERT_DOC).map_err(|e| e.to_string())?;
+                        for line in text.lines() {
+                            let Some(body) = stores::append_line_text(f.agent, line) else {
+                                continue;
+                            };
+                            stmt.execute(rusqlite::params![
+                                session_id, f.agent, cwd, body, path_str, mtime
+                            ])
+                            .map_err(|e| e.to_string())?;
+                            messages += 1;
+                        }
                     }
-                    drop(stmt);
                     conn.execute(
                         "INSERT INTO sources (path, agent, offset, stamp)
-                         VALUES (?1, ?2, ?3, 0)
-                         ON CONFLICT(path) DO UPDATE SET agent = ?2, offset = ?3",
-                        rusqlite::params![path_str, f.agent, (offset + consumed as u64) as i64],
+                         VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT(path) DO UPDATE SET agent = ?2, offset = ?3, stamp = ?4",
+                        rusqlite::params![path_str, f.agent, offset + consumed, next_stamp],
                     )
                     .map_err(|e| e.to_string())?;
                 }
@@ -732,7 +829,11 @@ pub async fn spot_ingest(
         if want_terminals {
             let live_keys: Vec<String> = tails.iter().map(|(id, ..)| format!("pty:{id}")).collect();
             let mut stale = conn
-                .prepare("SELECT key FROM docs WHERE kind = 'terminal'")
+                .prepare(if validate {
+                    "SELECT key FROM docs WHERE kind = 'terminal' UNION SELECT path FROM sources WHERE agent = 'terminal'"
+                } else {
+                    "SELECT path FROM sources WHERE agent = 'terminal'"
+                })
                 .map_err(|e| e.to_string())?;
             let existing: Vec<String> = stale
                 .query_map([], |r| r.get::<_, String>(0))
@@ -812,7 +913,7 @@ pub async fn spot_ingest(
             })
             .collect();
         let research = research_docs.len();
-        sync_docs(conn, "research", research_docs)?;
+        sync_checked(conn, "research", research_docs, validate)?;
 
         let note_docs: Vec<SyncDoc> = crate::notes::index_docs()
             .into_iter()
@@ -827,7 +928,7 @@ pub async fn spot_ingest(
             })
             .collect();
         let notes = note_docs.len();
-        sync_docs(conn, "note", note_docs)?;
+        sync_checked(conn, "note", note_docs, validate)?;
 
         let report = SpotIngestReport {
             more,
@@ -1003,7 +1104,7 @@ pub async fn spot_index_stats(state: State<'_, SpotIndex>) -> Result<SpotIndexSt
 #[tauri::command]
 pub async fn spot_index_clear(state: State<'_, SpotIndex>) -> Result<(), String> {
     with_db(&state, |conn| {
-        conn.execute_batch("DELETE FROM docs; DELETE FROM sources; VACUUM;")
+        conn.execute_batch("DELETE FROM docs; DELETE FROM sources; DELETE FROM doc_stamps; VACUUM;")
             .map_err(|e| e.to_string())
     })
 }
@@ -1196,6 +1297,86 @@ fn free_path(dir: &std::path::Path, stamp: i64, prefix: &str, ext: &str) -> Path
 mod tests {
     use super::*;
 
+    #[test]
+    fn oversized_message_advances_to_the_next_record() {
+        let mut data = br#"{"type":"user","message":{"content":"hello"},"padding":""#.to_vec();
+        data.resize(4_331_844, b'x');
+        data.extend_from_slice(b"\"}\nnext\n");
+        let mut budget = INGEST_BUDGET;
+        let (first, consumed, stamp) =
+            append_chunk(&data[..], data.len() as u64, &mut budget, false).unwrap();
+        assert_eq!((budget, consumed, stamp), (0, 4_331_847, 0));
+        assert_eq!(
+            stores::append_line_text("claude", std::str::from_utf8(&first).unwrap()).as_deref(),
+            Some("hello")
+        );
+        let mut budget = INGEST_BUDGET;
+        let (rest, n, _) = append_chunk(&data[consumed as usize..], 5, &mut budget, false).unwrap();
+        assert_eq!((rest, n), (b"next\n".to_vec(), 5));
+    }
+
+    #[test]
+    fn append_bookmarks_preserve_partial_lines_and_count_original_bytes() {
+        let mut budget = 4;
+        assert_eq!(
+            append_chunk(&b"unfinished"[..], 10, &mut budget, false).unwrap(),
+            (vec![], 0, 0)
+        );
+        let mut budget = INGEST_BUDGET;
+        assert_eq!(
+            append_chunk(&b"tail"[..], 4, &mut budget, false).unwrap(),
+            (vec![], 0, 4)
+        );
+        assert_eq!(
+            append_chunk(&b"tail!\n"[..], 6, &mut budget, false).unwrap(),
+            (b"tail!\n".to_vec(), 6, 0)
+        );
+        assert_eq!(
+            append_chunk(&b"\xff\na"[..], 3, &mut budget, false).unwrap(),
+            (vec![255, 10], 2, 0)
+        );
+    }
+
+    #[test]
+    fn corrupt_unbounded_record_cannot_block_later_messages() {
+        let mut budget = INGEST_BUDGET;
+        assert_eq!(
+            append_chunk(std::io::repeat(b'x'), MAX_RECORD + 20, &mut budget, false).unwrap(),
+            (vec![], MAX_RECORD, -1)
+        );
+        let mut budget = INGEST_BUDGET;
+        assert_eq!(
+            append_chunk(&b"tail\nok\n"[..], 8, &mut budget, true).unwrap(),
+            (vec![], 5, 0)
+        );
+    }
+
+    #[test]
+    fn validation_runs_on_open_rollback_and_external_commit_only() {
+        let path = std::env::temp_dir().join(format!("spot-version-{}.sqlite", std::process::id()));
+        let conn = Connection::open(&path).unwrap();
+        create(&conn).unwrap();
+        let tx = conn.unchecked_transaction().unwrap();
+        assert!(external_changes(&tx).unwrap());
+        tx.rollback().unwrap();
+        assert!(external_changes(&conn).unwrap());
+        conn.execute(
+            "INSERT INTO sources(path,agent) VALUES('local','claude')",
+            [],
+        )
+        .unwrap();
+        assert!(!external_changes(&conn).unwrap());
+        let other = Connection::open(&path).unwrap();
+        other
+            .execute("INSERT INTO sources(path) VALUES('old')", [])
+            .unwrap();
+        assert!(external_changes(&conn).unwrap());
+        assert!(!external_changes(&conn).unwrap());
+        drop(other);
+        drop(conn);
+        std::fs::remove_file(path).unwrap();
+    }
+
     fn memory_index() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         create(&conn).unwrap();
@@ -1231,7 +1412,7 @@ mod tests {
         let set = || vec![doc("a/1", "one"), doc("a/2", "two"), doc("b/1", "three")];
         assert_eq!(sync_docs(&conn, "research", set()).unwrap(), 3);
         let before = conn.total_changes();
-        assert_eq!(sync_docs(&conn, "research", set()).unwrap(), 0);
+        assert_eq!(sync_checked(&conn, "research", set(), false).unwrap(), 0);
         assert_eq!(
             conn.total_changes(),
             before,

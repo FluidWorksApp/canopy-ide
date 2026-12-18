@@ -86,7 +86,8 @@ export function BrainSpendTable() {
   const spend = useMeter();
   const settings = useSyncExternalStore(subscribeSettings, getSettings, getSettings);
   const budgets = settings.brainFeatureBudgetsUsd;
-  const features = [...new Set([...Object.keys(spend), ...Object.keys(budgets)])].sort(
+  // Retired calls remain in the daily total, with no editable budget.
+  const features = [...new Set([...Object.keys(spend), ...Object.keys(budgets)])].filter((f) => f !== "receipt").sort(
     (a, b) => (spend[b]?.costUsd ?? 0) - (spend[a]?.costUsd ?? 0) || a.localeCompare(b),
   );
   const total = Object.values(spend).reduce(
@@ -110,11 +111,19 @@ export function BrainSpendTable() {
         </tr>
       </thead>
       <tbody>
-        {features.length === 0 && (
+        {features.length === 0 && !spend.receipt && (
           <tr>
             <td colSpan={4} className="brain-pop-empty">
               Nothing yet today.
             </td>
+          </tr>
+        )}
+        {spend.receipt && (
+          <tr>
+            <td>Past activity</td>
+            <td>{spend.receipt.calls}</td>
+            <td>{usd(spend.receipt.costUsd)}</td>
+            <td>—</td>
           </tr>
         )}
         {features.map((f) => (

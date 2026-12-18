@@ -91,7 +91,7 @@ describe("askBrain", () => {
       line(result()),
       { kind: "exit", code: 0 },
     ]);
-    const answer = await askBrain({ feature: "receipt", prompt: "hi", cwd: "/repo", tier: "background" });
+    const answer = await askBrain({ feature: "plan", prompt: "hi", cwd: "/repo", tier: "background" });
     expect(answer).toMatchObject({
       ok: true,
       text: "OK",
@@ -111,7 +111,7 @@ describe("askBrain", () => {
     // The prompt is the last argv value, after `--`.
     expect(opts.args.slice(-2)).toEqual(["--", "hi"]);
     // Metered and reflected in the connection state.
-    expect(brainSpend({ feature: "receipt" })).toMatchObject({ calls: 1, failures: 0, outputTokens: 4 });
+    expect(brainSpend({ feature: "plan" })).toMatchObject({ calls: 1, failures: 0, outputTokens: 4 });
     expect(brainConnection().state).toBe("connected");
     // The answer arrived before exit too, so the call is reaped either way.
     expect(killMock).toHaveBeenCalled();
@@ -186,10 +186,10 @@ describe("askBrain", () => {
     expect(spawnMock).not.toHaveBeenCalled();
     // Other features are unaffected by that feature's cap.
     scripted([line(result())]);
-    expect((await askBrain({ feature: "receipt", prompt: "x", cwd: "/r" })).ok).toBe(true);
+    expect((await askBrain({ feature: "plan", prompt: "x", cwd: "/r" })).ok).toBe(true);
     // The daily total caps everyone — except the connection probe.
     updateSettings({ brainDailyBudgetUsd: 0.01 });
-    expect(await askBrain({ feature: "receipt", prompt: "x", cwd: "/r" })).toMatchObject({ reason: "over-budget" });
+    expect(await askBrain({ feature: "plan", prompt: "x", cwd: "/r" })).toMatchObject({ reason: "over-budget" });
     scripted([line(result())]);
     expect((await askBrain({ feature: "connect-probe", prompt: "x", cwd: "" })).ok).toBe(true);
   });
@@ -242,10 +242,10 @@ describe("askBrain", () => {
     const which = vi.fn(() => ({ [claude.bin]: true }));
     mockCommands({ which_check: which });
     scripted([line(result())]);
-    expect((await askBrain({ feature: "receipt", prompt: "x", cwd: "/r" })).ok).toBe(true);
+    expect((await askBrain({ feature: "plan", prompt: "x", cwd: "/r" })).ok).toBe(true);
     // Cached: a second call does not look again.
     scripted([line(result())]);
-    await askBrain({ feature: "receipt", prompt: "x", cwd: "/r" });
+    await askBrain({ feature: "plan", prompt: "x", cwd: "/r" });
     expect(which).toHaveBeenCalledTimes(1);
   });
 

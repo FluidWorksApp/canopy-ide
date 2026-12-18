@@ -1,12 +1,11 @@
 // The live team board: every agent in flight across this window's projects —
 // what it is doing, whether it is working, what it holds, what it is touching,
-// whether its last turn has a receipt — and the heads-ups Canopy has passed
+// and the heads-ups Canopy has passed
 // between them (src/awareness). The "what is everyone's agent doing right now"
 // view: a PM can see two agents are both in checkout before code is wasted.
 //
 // Data, all read-only here: the same session/claim hooks as the Agents page,
-// the ledger (`awareness` notes Canopy wrote, `receipt` entries another
-// feature writes — absent is fine), and, on request, the cloud workspaces'
+// awareness notes from the ledger, and, on request, the cloud workspaces'
 // rosters through the mesh-jobs coordinator.
 import { useEffect, useMemo, useState } from "react";
 import * as ipc from "../ipc";
@@ -46,15 +45,6 @@ const ago = (ms: number) => {
   if (d < 86400) return `${Math.floor(d / 3600)}h ago`;
   return `${Math.floor(d / 86400)}d ago`;
 };
-
-/** A receipt is another feature's entry; read only what is plausibly there. */
-function receiptLabel(entry: LedgerEntry): string {
-  const data = (entry.data ?? {}) as Record<string, unknown>;
-  const word = [entry.status, data.verdict, data.state, data.status].find(
-    (v): v is string => typeof v === "string" && !!v.trim(),
-  );
-  return word ?? "recorded";
-}
 
 function labelFor(row: SessionRow, tabNames?: Map<number, TabName>) {
   return nodeLabel({
@@ -118,7 +108,7 @@ export function TeamBoard({ active, allProjects, onJumpToPty, tabNames }: TeamBo
   }, [enabled]);
 
   // Every live agent's repository, by the ledger's canonical root — where its
-  // receipts and the notes about it are filed.
+  // notes about it are filed.
   const cwds = useMemo(
     () => [...new Set(agentSessions.map((r) => r.session.cwd))].sort(),
     [agentSessions],
@@ -151,7 +141,7 @@ export function TeamBoard({ active, allProjects, onJumpToPty, tabNames }: TeamBo
     const load = () => {
       void Promise.all(
         repoRoots.map((root) =>
-          queryLedger(root, { kinds: ["awareness", "receipt"], limit: 300 }).catch(() => []),
+          queryLedger(root, { kinds: ["awareness"], limit: 300 }).catch(() => []),
         ),
       ).then((lists) => {
         if (!cancelled) setEntries(lists.flat().sort((a, b) => b.ts - a.ts));
@@ -159,7 +149,7 @@ export function TeamBoard({ active, allProjects, onJumpToPty, tabNames }: TeamBo
     };
     load();
     const un = subscribeLedger("*", (e) => {
-      if (e.kind === "awareness" || e.kind === "receipt") load();
+      if (e.kind === "awareness") load();
     });
     return () => {
       cancelled = true;
@@ -172,10 +162,6 @@ export function TeamBoard({ active, allProjects, onJumpToPty, tabNames }: TeamBo
     () => entries.filter((e): e is LedgerEntry<AwarenessData> => e.kind === "awareness"),
     [entries],
   );
-  const receiptFor = (sessionId?: string) =>
-    sessionId
-      ? entries.find((e) => e.kind === "receipt" && e.ref?.kind === "session" && e.ref.id === sessionId)
-      : undefined;
   const latestNoteFor = (sessionId?: string) =>
     sessionId ? notes.find((n) => n.data.to?.sessionId === sessionId) : undefined;
 
@@ -239,7 +225,6 @@ export function TeamBoard({ active, allProjects, onJumpToPty, tabNames }: TeamBo
                 <th>Doing</th>
                 <th>Holds</th>
                 <th>Touching</th>
-                <th>Receipt</th>
                 <th>Last heads-up</th>
               </tr>
             </thead>
@@ -252,7 +237,6 @@ export function TeamBoard({ active, allProjects, onJumpToPty, tabNames }: TeamBo
                   (c) => c.released_at_ms == null && c.pty_id === row.session.id,
                 );
                 const files = (row.digest?.files ?? []).slice(-4);
-                const receipt = receiptFor(row.digest?.session_id);
                 const note = latestNoteFor(row.digest?.session_id);
                 return (
                   <tr key={row.session.id}>
@@ -274,7 +258,6 @@ export function TeamBoard({ active, allProjects, onJumpToPty, tabNames }: TeamBo
                     <td className="acp-prompt">{workingOnNow(row, tabNames) ?? <em>not said yet</em>}</td>
                     <td>{held.length ? held.map((c) => <span key={c.id} className="tb-chip" title={c.paths.join("\n")}>{claimLabel(c)}</span>) : <span className="acp-dim">nothing</span>}</td>
                     <td className="tb-files">{files.length ? files.map((f) => <span key={f} title={f}>{basename(f)}</span>) : <span className="acp-dim">no edits yet</span>}</td>
-                    <td>{receipt ? <span className="tb-chip" title={receipt.subject ?? ""}>{receiptLabel(receipt)}</span> : <span className="acp-dim">none yet</span>}</td>
                     <td className="tb-note">{note ? <span title={`From ${note.data.from?.name ?? "another agent"}, ${ago(note.ts)}`}>{note.data.note}</span> : <span className="acp-dim">none</span>}</td>
                   </tr>
                 );

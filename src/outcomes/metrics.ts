@@ -1,5 +1,5 @@
 // Outcome metrics, as pure functions over what the reconciler gathered: spend
-// records, receipts, revert commits, merged PRs and which session raised
+// records, revert commits, merged PRs and which session raised
 // which PR. Nothing here touches IPC, so every number the panel shows can be
 // tested from fixtures.
 //
@@ -10,10 +10,9 @@
 //   reverted   — a later `Revert "…"` commit changed a file the session edited.
 //   reworked   — a different session edited one of the session's files within
 //                7 days after it did.
-//   pass rate  — receipts with verdict "proven" over all receipts.
 //   time in review — PR opened (first seen by Canopy) to its merge commit.
 
-import { UNPLANNED, type OutcomeData, type ReceiptLike, type SpendData } from "./types";
+import { UNPLANNED, type OutcomeData, type SpendData } from "./types";
 
 export const REWORK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -29,21 +28,7 @@ export interface PrEdge {
   openedAt: number | null;
 }
 
-export interface ReceiptFact {
-  sessionId: string | null;
-  verdict: string;
-  ts: number;
-}
-
 export type GroupBy = "class" | "cli" | "person" | "week";
-
-export interface VerdictCounts {
-  proven: number;
-  partial: number;
-  unproven: number;
-  contradicted: number;
-  total: number;
-}
 
 export interface MetricRow {
   key: string;
@@ -52,8 +37,6 @@ export interface MetricRow {
   merged: number;
   /** Cost of the sessions that produced merged changes, per merged PR. */
   costPerMerged: number | null;
-  receipts: VerdictCounts;
-  passRate: number | null;
   reverted: number;
   reworked: number;
   revertRate: number | null;
@@ -215,21 +198,6 @@ function keyOf(o: Pick<OutcomeData, "taskClass" | "cli" | "person" | "lastTs">, 
   }
 }
 
-const emptyVerdicts = (): VerdictCounts => ({
-  proven: 0,
-  partial: 0,
-  unproven: 0,
-  contradicted: 0,
-  total: 0,
-});
-
-export function countVerdict(v: VerdictCounts, verdict: string): void {
-  v.total += 1;
-  if (verdict === "proven" || verdict === "partial" || verdict === "unproven" || verdict === "contradicted") {
-    v[verdict] += 1;
-  }
-}
-
 function median(xs: number[]): number | null {
   if (xs.length === 0) return null;
   const s = [...xs].sort((a, b) => a - b);
@@ -237,22 +205,18 @@ function median(xs: number[]): number | null {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
-/** One row per group, plus the total as `key: "all"`. Receipts group by the
- *  session they are about; a receipt whose session has no spend record lands
- *  under "unplanned" / "unknown". */
+/** One row per group, plus the total as `key: "all"`. */
 export function aggregate(
   outcomes: OutcomeData[],
-  receipts: ReceiptFact[],
   by: GroupBy,
 ): { rows: MetricRow[]; total: MetricRow } {
-  const bySession = new Map(outcomes.map((o) => [o.sessionId, o]));
-  type Acc = { outcomes: OutcomeData[]; receipts: VerdictCounts };
+  type Acc = { outcomes: OutcomeData[] };
   const groups = new Map<string, Acc>();
-  const total: Acc = { outcomes: [], receipts: emptyVerdicts() };
+  const total: Acc = { outcomes: [] };
   const acc = (key: string) => {
     let g = groups.get(key);
     if (!g) {
-      g = { outcomes: [], receipts: emptyVerdicts() };
+      g = { outcomes: [] };
       groups.set(key, g);
     }
     return g;
@@ -260,14 +224,6 @@ export function aggregate(
   for (const o of outcomes) {
     acc(keyOf(o, by)).outcomes.push(o);
     total.outcomes.push(o);
-  }
-  for (const r of receipts) {
-    const o = r.sessionId ? bySession.get(r.sessionId) : undefined;
-    const key = o
-      ? keyOf(o, by)
-      : keyOf({ taskClass: UNPLANNED, cli: "unknown", person: "You", lastTs: r.ts }, by);
-    countVerdict(acc(key).receipts, r.verdict);
-    countVerdict(total.receipts, r.verdict);
   }
   const row = (key: string, g: Acc): MetricRow => {
     const sessions = g.outcomes.length;
@@ -282,8 +238,6 @@ export function aggregate(
       costUsd: g.outcomes.reduce((n, o) => n + o.costUsd, 0),
       merged: mergedPrs,
       costPerMerged: mergedPrs > 0 ? mergedCost / mergedPrs : null,
-      receipts: g.receipts,
-      passRate: g.receipts.total > 0 ? g.receipts.proven / g.receipts.total : null,
       reverted,
       reworked,
       revertRate: sessions > 0 ? reverted / sessions : null,
@@ -296,14 +250,4 @@ export function aggregate(
   const rows = [...groups.entries()].map(([k, g]) => row(k, g));
   rows.sort((a, b) => (by === "week" ? a.key.localeCompare(b.key) : b.costUsd - a.costUsd));
   return { rows, total: row("all", total) };
-}
-
-/** Receipts as facts the aggregator understands. */
-export function receiptFacts(
-  entries: { ts: number; data: ReceiptLike; ref?: { kind: string; id: string } }[],
-  sessionOf: (ref?: { kind: string; id: string }) => string | null,
-): ReceiptFact[] {
-  return entries
-    .filter((e) => typeof e.data?.verdict === "string")
-    .map((e) => ({ sessionId: sessionOf(e.ref), verdict: e.data.verdict as string, ts: e.ts }));
 }

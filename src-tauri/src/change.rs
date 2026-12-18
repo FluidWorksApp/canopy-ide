@@ -212,6 +212,12 @@ pub fn install(app: AppHandle) {
     let _ = APP.set(app);
 }
 
+static SESSION_REVISION: AtomicU64 = AtomicU64::new(0);
+
+pub fn session_revision() -> u64 {
+    SESSION_REVISION.load(Ordering::Acquire)
+}
+
 /// Say that a store moved, once the writes stop.
 ///
 /// Cheap and infallible on the hot path: a lock, a counter bump, and — only
@@ -219,6 +225,9 @@ pub fn install(app: AppHandle) {
 /// there is a window; with no handle installed it does nothing, because there
 /// is nobody to tell.
 pub fn pulse(store: Store, scope: &str, id: &str) {
+    if store == Store::Sessions {
+        SESSION_REVISION.fetch_add(1, Ordering::Release);
+    }
     let Some(app) = APP.get() else {
         return;
     };

@@ -3,7 +3,7 @@ import {takeOutputBatch,type OutputFrame} from './outputBatch';
 import type { Host, HostChannel, HostEvent, UnlistenFn } from '../host/contract';
 import { nativeHost } from '../host/native';
 import { RemoteExecutionClient, type RemoteSession } from './client';
-import {workspaceReceiptCheck} from './receiptCheck';
+import {workspaceCommandJob} from './commandJob';
 import {wantsWorkspaceAndroid,workspaceAndroid} from './androidBridge';
 import {pollGovernorEvents} from './governorEvents';
 import {isWorkspaceLocalPage} from '../previewEngine';
@@ -50,8 +50,7 @@ export const COMPANION_DESKTOP_EVENTS=['agent:ui','agent:action','agent:browser'
 for(const command of ['canopy_account_request','report_crash','send_crash','crash_issue_draft','file_crash_issue','remote_status','remote_enable','remote_disable','remote_qr','remote_rotate_pin','remote_socket_metrics'])LOCAL_UI.add(command);
 // The brain and the ledger belong to the computer showing the IDE: the brain
 // is the CLI the person signed into here, and the ledger lives in this
-// computer's ~/.canopy. Proof receipts run their checks in the workspace
-// (receipt_run_check is not listed) but judge and record them here.
+// computer's ~/.canopy.
 export const BRAIN_DESKTOP_COMMANDS=['brain_call','brain_kill','brain_write','brain_home','ledger_append','ledger_query','ledger_root','ledger_update_status'] as const;
 for(const command of BRAIN_DESKTOP_COMMANDS)LOCAL_UI.add(command);
 // The person's credential vault is theirs, on this computer, and fills pages
@@ -272,14 +271,21 @@ export class NativeWorkspaceHost implements Host {
     if(!pending){pending=this.client.streamUrl(this.connection.workspaceId,`/sessions/${id}/stream`).finally(()=>{if(this.tickets.get(id)===pending)this.tickets.delete(id);});this.tickets.set(id,pending);}
     return pending;
   }
-  private async sessions(priority?: number) {
+  private metadataPending = false;
+  private async sessions(priority?: number, registering = false) {
     const listed=new Set(this.known.keys());
     const sessions=await this.call<RemoteSession[]>('/sessions',undefined,priority);
     // The host resumes agents after a workspace restart. Those terminals were
     // not spawned here, so they are announced like any other new session.
-    const appeared=this.known.size?sessions.filter(session=>session.exitCode==null&&!this.known.has(session.id)):[];
-    if(appeared.length){
-      try{this.metadata={...this.metadata,...await this.native<Record<string,Args>>('pty_metadata_get',{},priority)};}catch{/* Retried on the next poll. */}
+    // All workspaces reads stats without registering a renderer. On the
+    // first listing it needs launch directories too, but no spawn events.
+    const unseen=sessions.filter(session=>session.exitCode==null&&!this.known.has(session.id));
+    const appeared=this.known.size?unseen:[];
+    if(!registering && (unseen.length || this.metadataPending)){
+      try{
+        this.metadata={...this.metadata,...await this.native<Record<string,Args>>('pty_metadata_get',{},priority)};
+        this.metadataPending=false;
+      }catch{this.metadataPending=true;}
     }
     for(const session of appeared.filter(session=>this.metadata[String(session.id)]?.resumedFrom!=null))this.emit('pty:spawned',this.summary(session));
     for(const session of sessions){
@@ -411,8 +417,8 @@ export class NativeWorkspaceHost implements Host {
     if(this.readOnly&&!READ_ONLY_NATIVE.has(command)&&!['environment_identity','pty_renderer_register','pty_renderer_sessions','pty_stats'].includes(command))throw Error('This workspace is read-only');
     // The host reports scan progress through a channel; here it is the desktop's cleanup:progress event.
     if(command==='cleanup_scan'){const progress=new WorkspaceChannel<unknown>();progress.onmessage=payload=>this.emit('cleanup:progress',payload);return await this.hostCommand<T>(command,{...args,onProgress:progress});}
-    // A proof-receipt check outlasts one gateway request: run it as a host job.
-    if(command==='receipt_run_check')return await workspaceReceiptCheck((name,body)=>this.native(name,body),args,()=>this.disposed) as T;
+    // A workspace command outlasts one gateway request: run it as a host job.
+    if(command==='receipt_run_check')return await workspaceCommandJob((name,body)=>this.native(name,body),args,()=>this.disposed) as T;
     if(command==='git_clone'){
       let job=await this.native<{id:string;state:string;path:string;name:string;error?:string}>('git_clone_start',args);
       while(true){
@@ -432,7 +438,7 @@ export class NativeWorkspaceHost implements Host {
       const [registration,metadata,sessions,instance]=await Promise.all([
         this.desktop.invoke<{generation:number}>('pty_renderer_register'),
         this.native<Record<string,Args>>('pty_metadata_get',{},INTERACTIVE),
-        this.sessions(INTERACTIVE),
+        this.sessions(INTERACTIVE, true),
         this.instanceId().catch(()=>undefined),
       ]);
       this.rendererGeneration=registration.generation;this.metadata=metadata;this.beginPoll();this.scheduleHostVersionCheck();

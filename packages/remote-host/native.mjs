@@ -49,7 +49,7 @@ import {raiseOomScore} from './oom-score.mjs';
 import {McpRegistry} from './mcp-servers.mjs';
 import {gitHistory} from './git-history.mjs';
 import {claudeIde,claudeIdeCommand} from './claude-ide.mjs';
-import {receiptIsolate,receiptRelease,receiptRunCheck,receiptCheckStart,receiptCheckStatus} from './receipt-check.mjs';
+import {runWorkspaceCommand,commandStart,commandStatus} from './command-runner.mjs';
 import {workspaceToolsCommands} from './workspace-tools.mjs';
 import {workspaceCleanupCommands} from './workspace-cleanup.mjs';
 import {lspCommands} from './lsp.mjs';
@@ -237,16 +237,14 @@ export async function nativeInvoke(command,args={}){
     if(!Array.isArray(args.sessions)||args.sessions.length>32)throw Error('Invalid session inventory');
     return sessionProcesses(args.sessions);
   }
-  // Proof receipts: the workspace re-runs checks itself (src/receipts/).
-  if(command==='receipt_run_check')return receiptRunCheck(args,{scoped,home:HOME});
-  if(command==='receipt_check_start')return receiptCheckStart(args,{scoped,home:HOME});
+  // Bounded workspace commands.
+  if(command==='receipt_run_check')return runWorkspaceCommand(args,{scoped,home:HOME});
+  if(command==='receipt_check_start')return commandStart(args,{scoped,home:HOME});
   // The window collecting what this machine's agents asked of the machine
   // channel, and answering (machine-relay.mjs).
   if(command==='machine_relay_poll')return (await machineRelay()).poll(args);
   if(command==='machine_relay_result')return (await machineRelay()).result(args);
-  if(command==='receipt_check_status')return receiptCheckStatus(args);
-  if(command==='receipt_isolate')return receiptIsolate(args,{scoped,home:HOME});
-  if(command==='receipt_release')return receiptRelease(args,{scoped});
+  if(command==='receipt_check_status')return commandStatus(args);
   if(command==='workspace_activity')return workspaceActivity();
   // Android devices whose adbd is on this machine's loopback, for the desktop
   // to reach through the preview tunnel (android-host-devices.mjs).

@@ -1,5 +1,5 @@
-// A proof-receipt check in a Linux workspace. A test suite can run for up to
-// twenty minutes (receipt-check.mjs's ceiling), far longer than the gateway
+// A long-running command in a Linux workspace. A test suite can run for up to
+// twenty minutes (command-runner.mjs's ceiling), far longer than the gateway
 // holds one request open, so the check runs as a job on the host and this
 // long-polls for its answer. An older host that only knows receipt_run_check
 // still gets the single long request.
@@ -16,10 +16,10 @@ const MAX_POLL_FAILURES = 6;
 /** How long past its own timeout a machine-channel command may go unreported
  *  before this stops waiting. A check queues behind other checks on the host,
  *  so its wait has no such bound; a machine-channel command does not queue
- *  (receipt-check.mjs `lane`), so its host stops it at `timeoutMs`. */
+ *  (command-runner.mjs `lane`), so its host stops it at `timeoutMs`. */
 export const MACHINE_RUN_LATE_MS = 2 * 60_000;
 
-export async function workspaceReceiptCheck(
+export async function workspaceCommandJob(
   native: Native,
   args: Record<string, unknown>,
   disposed: () => boolean,

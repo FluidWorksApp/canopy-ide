@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const receiptRunCheck = vi.fn();
+const runWorkspaceCommand = vi.fn();
 const ghPrBody = vi.fn();
 vi.mock("../ipc", () => ({
-  receiptRunCheck: (...a: unknown[]) => receiptRunCheck(...a),
+  runWorkspaceCommand: (...a: unknown[]) => runWorkspaceCommand(...a),
   ghPrBody: (...a: unknown[]) => ghPrBody(...a),
 }));
 vi.mock("../ledger", () => ({ queryLedger: vi.fn(async () => []) }));
@@ -11,9 +11,6 @@ vi.mock("../ledger", () => ({ queryLedger: vi.fn(async () => []) }));
 import {
   patchSignature,
   planReverted,
-  readReceipt,
-  receiptLine,
-  receiptMatches,
   resetEvidenceForTests,
   revertIndex,
   revertedPlans,
@@ -21,17 +18,6 @@ import {
 } from "./evidence";
 import type { LedgerEntry } from "../ledger";
 import type { PlanData } from "../plans/plan";
-
-const receipt = (data: unknown, ref = { kind: "session", id: "s1" }): LedgerEntry => ({
-  id: "r",
-  kind: "receipt",
-  ts: 5,
-  root: "/repo",
-  author: { kind: "brain", name: "receipt" },
-  scope: "project",
-  ref,
-  data,
-});
 
 const planEntry = (sessionId: string, taskClass: PlanData["taskClass"], commits?: PlanData["commits"]): LedgerEntry<PlanData> => ({
   id: sessionId,
@@ -63,79 +49,8 @@ const planEntry = (sessionId: string, taskClass: PlanData["taskClass"], commits?
 
 beforeEach(() => {
   resetEvidenceForTests();
-  receiptRunCheck.mockReset();
+  runWorkspaceCommand.mockReset();
   ghPrBody.mockReset();
-});
-
-describe("reading receipts defensively", () => {
-  it("reads the receipts feature's shape", () => {
-    const r = readReceipt(
-      receipt({
-        verdict: "partial",
-        asked: "Paginate",
-        did: "Added pages",
-        evidence: ["tests ran", { text: "screenshot shows pager" }],
-        gaps: ["No test for page 2"],
-        checks: [{ name: "npm test", exit: 0, passed: 41, failed: 0 }, { command: "tsc", exitCode: 2 }],
-        tamper: [],
-      }),
-    );
-    expect(r.verdict).toBe("partial");
-    expect(r.evidence).toEqual(["tests ran", "screenshot shows pager"]);
-    expect(r.checks[0]).toMatchObject({ name: "npm test", ok: true });
-    expect(r.checks[0].detail).toContain("exit 0");
-    expect(r.checks[0].detail).toContain("41 passed");
-    expect(r.checks[1]).toMatchObject({ name: "tsc", ok: false });
-    expect(r.tampered).toBe(false);
-    expect(receiptLine(r)).toContain("verdict partial");
-  });
-
-  it("reads a stored receipt's nested verdict, final status, checks and acceptance", () => {
-    const r = readReceipt(
-      receipt({
-        status: "partial",
-        verdict: {
-          verdict: "proven",
-          asked: "Paginate",
-          did: "Added pages",
-          evidence: ["4 passed"],
-          gaps: [],
-          acceptance: [
-            { item: "npm test passes", met: true, evidence: "4 passed" },
-            { item: "Page 2 loads", met: null, evidence: "" },
-          ],
-        },
-        checks: [
-          { id: "t", label: "Tests", kind: "test", command: "npm test", exitCode: 0, outcome: "passed", counts: { passed: 4, failed: 0, skipped: 0, total: 4, unit: "tests" } },
-          { id: "l", label: "Lint", kind: "lint", command: "npm run lint", exitCode: null, outcome: "timed-out", counts: null },
-        ],
-        tamper: [],
-      }),
-    );
-    expect(r.verdict).toBe("partial");
-    expect(r.did).toBe("Added pages");
-    expect(r.checks[0]).toMatchObject({ name: "Tests", ok: true });
-    expect(r.checks[0].detail).toContain("4 passed");
-    expect(r.checks[1]).toMatchObject({ name: "Lint", ok: null });
-    expect(r.checks[1].detail).toContain("timed out");
-    expect(r.acceptance).toEqual([
-      { item: "npm test passes", met: true, evidence: "4 passed" },
-      { item: "Page 2 loads", met: null, evidence: "" },
-    ]);
-    expect(receiptLine(r)).toContain("(2) Page 2 loads — not shown");
-  });
-
-  it("survives junk", () => {
-    const r = readReceipt(receipt("not an object"));
-    expect(r).toMatchObject({ verdict: null, evidence: [], gaps: [], checks: [], tampered: false });
-    expect(readReceipt(receipt({ verdict: "maybe", tamper: { editedTests: true } })).tampered).toBe(true);
-  });
-
-  it("matches a receipt to a session by session or turn ref", () => {
-    expect(receiptMatches(receipt({}), "s1")).toBe(true);
-    expect(receiptMatches(receipt({}, { kind: "turn", id: "s1:123" }), "s1")).toBe(true);
-    expect(receiptMatches(receipt({}, { kind: "turn", id: "s10:1" }), "s1")).toBe(false);
-  });
 });
 
 const run = (stdout: string, code = 0) => ({ code, stdout, stderr: "", stdoutTruncated: false, stderrTruncated: false, timedOut: false, durationMs: 1, spawnError: null });
@@ -148,7 +63,7 @@ const logOf = (rows: { sha: string; parents?: string; subject: string; body?: st
 /** A git that answers the two log reads, `show` and `diff` from tables. */
 function fakeGit(rows: Parameters<typeof logOf>[0], patches: Record<string, string> = {}, extra: Record<string, string> = {}) {
   const { log, names } = logOf(rows);
-  receiptRunCheck.mockImplementation(async (_dir: string, argv: string[]) => {
+  runWorkspaceCommand.mockImplementation(async (_dir: string, argv: string[]) => {
     const cmd = argv.slice(1).join(" ");
     if (cmd.includes("--name-only")) return run(names);
     if (argv[1] === "log") return run(log);
@@ -162,15 +77,14 @@ const PATCH_A = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.t
 const REVERT_A = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n-const a = 2;\n+const  a = 1;\n context\n";
 
 describe("autonomy ledger", () => {
-  it("counts verdicts and reverts per task class and never graduates a class with a revert", () => {
+  it("counts runs and reverts per task class", () => {
     const plans = Array.from({ length: 12 }, (_, i) => planEntry(`s${i}`, "test-addition", [{ sha: `abc${i}def`, subject: `Add test ${i}` }]));
     plans.push(planEntry("other", "feature"));
-    const receipts = plans.map((p) => receipt({ verdict: "proven" }, { kind: "session", id: p.data.sessionId as string }));
-    const clean = scoreTrackRecord("test-addition", plans, receipts, new Set());
-    expect(clean).toMatchObject({ runs: 12, proven: 12, reverted: 0, eligible: true });
-    const reverted = scoreTrackRecord("test-addition", plans, receipts, new Set([plans[3].data.planId, plans[5].data.planId]));
-    expect(reverted).toMatchObject({ proven: 12, reverted: 2, eligible: false });
-    expect(scoreTrackRecord("feature", plans, receipts, new Set())).toMatchObject({ runs: 1, proven: 1, eligible: false });
+    const clean = scoreTrackRecord("test-addition", plans, new Set());
+    expect(clean).toMatchObject({ runs: 12, reverted: 0 });
+    const reverted = scoreTrackRecord("test-addition", plans, new Set([plans[3].data.planId, plans[5].data.planId]));
+    expect(reverted).toMatchObject({ reverted: 2 });
+    expect(scoreTrackRecord("feature", plans, new Set())).toMatchObject({ runs: 1 });
   });
 });
 

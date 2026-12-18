@@ -99,7 +99,6 @@ describe("reconcile on a real git repository", () => {
         entry("spend", spend("sA", [["a.ts", edited]], { taskClass: "ui" }), { ref: { kind: "session", id: "sA" } }),
         entry("spend", spend("sB", [["b.ts", edited]], { taskClass: "deps", costUsd: 1 }), { ref: { kind: "session", id: "sB" } }),
         entry("spend", spend("sC", [["b.ts", edited + DAY]], { taskClass: "deps", costUsd: 1 }), { ref: { kind: "session", id: "sC" } }),
-        entry("receipt", { verdict: "proven" }, { ref: { kind: "turn", id: "sB:123" } }),
         entry("plan", { title: "Bump deps" }, { id: "p2", supersedes: "p1" }),
       ];
       const openedSec = Math.floor((now - 10 * 3_600_000) / 1000);
@@ -112,7 +111,6 @@ describe("reconcile on a real git repository", () => {
       expect(by.get("sB")!.reviewHours).toBeGreaterThan(9);
       expect(by.get("sB")!.reviewHours).toBeLessThan(11);
       expect(by.get("sC")).toMatchObject({ reworked: false });
-      expect(report.receipts).toEqual([expect.objectContaining({ sessionId: "sB", verdict: "proven" })]);
       expect(report.mergedInWindow).toBe(2);
       expect(report.gitUnavailable).toBe(false);
       expect(report.planTitles.get("p1")).toBe("Bump deps");
@@ -230,23 +228,17 @@ describe("outcomesFor (autonomy input)", () => {
       entry("spend", spend("u1", [["z", 1]], { taskClass: "ui", costUsd: 3 })),
       entry("outcome", { type: "session", sessionId: "d1", cli: "c", person: "You", taskClass: "deps", costUsd: 0.5, mergedPrs: [1], merged: true, reverted: false, reworked: false, lastTs: 1 }),
       entry("outcome", { type: "session", sessionId: "u1", cli: "c", person: "You", taskClass: "ui", costUsd: 3, mergedPrs: [], merged: false, reverted: true, reworked: true, lastTs: 1 }),
-      entry("receipt", { verdict: "proven" }, { ref: { kind: "session", id: "d1" } }),
-      entry("receipt", { verdict: "proven" }, { ref: { kind: "turn", id: "d2:5" } }),
-      entry("receipt", { verdict: "contradicted" }, { ref: { kind: "turn", id: "u1:5" } }),
-      entry("receipt", { verdict: "unproven" }),
     ];
     const query = vi.fn(async (_root: string, q: { kinds?: string[] }) =>
       rows.filter((e) => !q.kinds || q.kinds.includes(e.kind)),
     );
     const all = await outcomesFor("/repo", { sinceMs: 0 }, query as never);
-    expect(all.byClass.deps).toMatchObject({ proven: 2, merged: 1, reverted: 0, sessions: 2, costUsd: 0.75 });
-    expect(all.byClass.ui).toMatchObject({ contradicted: 1, reverted: 1, reworked: 1, costUsd: 3 });
-    expect(all.byClass.unplanned).toMatchObject({ unproven: 1 });
+    expect(all.byClass.deps).toMatchObject({ merged: 1, reverted: 0, sessions: 2, costUsd: 0.75 });
+    expect(all.byClass.ui).toMatchObject({ reverted: 1, reworked: 1, costUsd: 3 });
     expect(all.total.sessions).toBe(3);
 
     const deps = await outcomesFor("/repo", { sinceMs: 0, taskClass: "deps" }, query as never);
     expect(Object.keys(deps.byClass)).toEqual(["deps"]);
-    expect(deps.total.proven).toBe(2);
     expect(query).toHaveBeenCalledWith("/repo", expect.objectContaining({ sinceTs: 0 }));
   });
 });

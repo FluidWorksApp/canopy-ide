@@ -151,6 +151,7 @@ function VoiceModelRow() {
 }
 
 export function OnboardingPermissions() {
+  const { dictationEnabled } = getSettings();
   const mac = currentPlatform() === "macos";
   const [grants, setGrants] = useState<Partial<Record<RowId, Grant>>>({});
   const [asked, setAsked] = useState<ReadonlySet<RowId>>(new Set());
@@ -181,7 +182,7 @@ export function OnboardingPermissions() {
     <>
       <ul className="ob-perms" aria-label="Permissions">
         {mac &&
-          ROWS.map((row) => {
+          ROWS.filter((row) => dictationEnabled || row.id !== "microphone").map((row) => {
             const grant = grants[row.id] ?? "unknown";
             return (
               <li className="ob-perm" key={row.id} data-grant={grant}>
@@ -207,7 +208,7 @@ export function OnboardingPermissions() {
               </li>
             );
           })}
-        <VoiceModelRow />
+        {dictationEnabled && <VoiceModelRow />}
       </ul>
       {error && <p className="ob-hint" role="alert">{error}</p>}
       <p className="ob-hint">

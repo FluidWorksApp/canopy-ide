@@ -135,9 +135,12 @@ pub async fn dispatch(
                 .map(Value::from)
         }
 
-        "agent_usage" => crate::agents::agent_usage()
-            .await
-            .and_then(|u| serde_json::to_value(u).map_err(|e| e.to_string())),
+        "agent_usage" => crate::agents::agent_usage(
+            args.get("codex")
+                .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        )
+        .await
+        .and_then(|u| serde_json::to_value(u).map_err(|e| e.to_string())),
 
         "session_forget" => {
             let id = str_arg(args, "sessionId")?;

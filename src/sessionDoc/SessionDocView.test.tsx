@@ -38,16 +38,6 @@ const doc = assembleSessionDoc({
   },
   edits: [{ ts: Math.floor((T0 + 1000) / 1000), path: "src/login.tsx", tool: "Edit", old: null, new: "x", present: true }],
   ledger: [
-    {
-      id: "r1",
-      kind: "receipt",
-      ts: T0 + 61_000,
-      root: "/repo/app",
-      author: { kind: "brain", name: "receipt" },
-      scope: "project",
-      ref: { kind: "session", id: SID },
-      data: { verdict: "pass", summary: "Page renders" },
-    },
   ],
   transcript: [{ role: "assistant", text: "Going with Supabase." }],
 });
@@ -126,7 +116,6 @@ describe("SessionDocView", () => {
     const timeline = screen.getByRole("region", { name: "Timeline" });
     expect(within(timeline).getByText("Add a login page")).toBeTruthy();
     expect(within(timeline).getByText("login.tsx")).toBeTruthy();
-    expect(within(timeline).getByText(/did what was asked/)).toBeTruthy();
     expect(screen.getByText(/Still in the code: 1 of the 1 edit\s*this session wrote/)).toBeTruthy();
     expect(screen.getByText(/Private to you/)).toBeTruthy();
   });

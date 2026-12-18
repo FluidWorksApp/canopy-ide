@@ -58,7 +58,6 @@ import { notOnServerYet, serverFeatureError } from "../accountErrors";
 import { peekTeamIdentity, subscribeTeamIdentity, teamIdentity, type TeamIdentity } from "../teamIdentity";
 
 import { CANOPY_LINK } from "../internetLink";
-import "./receipts.css";
 import { drawWave } from "../waveStyles";
 import { useEscape, useEscapeLayer } from "../useEscape";
 import { SettingsSearch } from "./SettingsSearch";
@@ -1961,7 +1960,7 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
                 </Item>
                 <Item
                   name="Intent & evidence review"
-                  desc="Open reviews on plan, receipt and risk map first."
+                  desc="Open reviews on plan and risk map first."
                 >
                   <Checkbox
                     checked={s.reviewAutoSummary}
@@ -2023,47 +2022,6 @@ export function SettingsDialog({ onClose, initialTab = "appearance", projects = 
                         : "Commits are made exactly as you write them."
                     }
                   />
-                </Item>
-                <Item
-                  name="Proof receipts"
-                  desc="Check the work after each agent finishes."
-                >
-                  <span className="rc-settings">
-                    <Segmented<"auto" | "manual" | "off">
-                      aria-label="When to verify agent turns"
-                      options={[
-                        { id: "auto", label: "After every turn" },
-                        { id: "manual", label: "When I ask" },
-                        { id: "off", label: "Off" },
-                      ]}
-                      value={s.receiptMode}
-                      onChange={(receiptMode) => patch({ receiptMode })}
-                    />
-                    <span className="set-item-desc">
-                      {s.receiptMode === "auto"
-                        ? "Verified in the background after each turn."
-                        : s.receiptMode === "manual"
-                          ? "Nothing runs until you choose Verify now."
-                          : "No checks and no badges."}
-                    </span>
-                    {Object.entries(s.receiptCommands).map(([root, lines]) => (
-                      <span key={root} className="set-item-desc">
-                        <code>{root.split(/[\\/]/).pop()}</code>: {lines.join(" · ")}{" "}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          title={`Forget the check commands set for ${root}`}
-                          onClick={() => {
-                            const next = { ...s.receiptCommands };
-                            delete next[root];
-                            patch({ receiptCommands: next });
-                          }}
-                        >
-                          Use detected checks
-                        </Button>
-                      </span>
-                    ))}
-                  </span>
                 </Item>
                 <Item
                   name="Claude Code editor link"
@@ -3874,6 +3832,16 @@ function DictationSettings() {
 
   return (
     <>
+      <Item
+        name="Voice dictation"
+        desc="Turn off to cancel recording and disable dictation and history shortcuts."
+      >
+        <Switch
+          aria-label="Voice dictation"
+          checked={s.dictationEnabled}
+          onChange={(dictationEnabled) => patch({ dictationEnabled })}
+        />
+      </Item>
       <Item
         name="Trigger"
         desc="How to open the mic. Esc cancels. Runs locally."

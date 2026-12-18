@@ -18,11 +18,11 @@ import * as ipc from "./ipc";
 import { CHECKPOINT_SUBJECT_PREFIX } from "./lensCheckpoints";
 
 export interface RestoreDeps {
-  run(cwd: string, argv: string[], opts: { timeoutMs?: number; keepBytes?: number; head?: boolean }): Promise<ipc.ReceiptCheckRun>;
+  run(cwd: string, argv: string[], opts: { timeoutMs?: number; keepBytes?: number; head?: boolean }): Promise<ipc.WorkspaceCommandResult>;
 }
 
 const defaultDeps: RestoreDeps = {
-  run: (cwd, argv, opts) => ipc.receiptRunCheck(cwd, argv, opts),
+  run: (cwd, argv, opts) => ipc.runWorkspaceCommand(cwd, argv, opts),
 };
 
 export type RestoreChange = { path: string; status: "restore" | "remove" | "revert" };

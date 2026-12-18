@@ -74,7 +74,6 @@ import { reconnectDiagnostic } from "./reconnectDiagnostic";
 import { startCloudSync } from "./remoteExecution/cloudSync";
 import { WorkspaceHooksNotice } from "./remoteExecution/WorkspaceHooksNotice";
 import { installOutcomes } from "./outcomes";
-import { startReceiptEngine } from "./receipts/engine";
 import { observeGateEvents, openRules } from "./gates/events";
 import { observePrCreated } from "./prCreatedObserver";
 import {
@@ -401,8 +400,6 @@ export default function App() {
   // Unread teammates' messages reach the bell and the OS, including while
   // working elsewhere in Canopy; the conversation being read stays quiet.
   useEffect(() => startTeamMessageNotifications(), []);
-  // Proof receipts: the workspace re-verifies agent turns (src/receipts/).
-  useEffect(() => startReceiptEngine(), []);
   const [ws, setWs] = useState<WorkspaceState>(emptyWorkspace);
   const [loaded, setLoaded] = useState(false);
   const [workspaceLoadError, setWorkspaceLoadError] = useState<string | null>(null);
@@ -3813,8 +3810,9 @@ export default function App() {
   const chooseShownProject = useCallback(
     (id: string) => {
       if (isVisitingId(id)) {
-        // A project this Mac has: switch the window to this Mac and open it in full there.
-        const thisMacId = allPlan.visiting.find((v) => v.id === id)?.thisMacId;
+        // Keep live agent tabs in All workspaces. Only an empty Mac project needs a switch.
+        const visitor = allPlan.visiting.find((v) => v.id === id);
+        const thisMacId = visitor?.sessions.length ? undefined : visitor?.thisMacId;
         if (thisMacId && isWorkspaceHost()) {
           openOnThisMac(thisMacId).catch((error) => notify(String(error), "error"));
           return;

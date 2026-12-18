@@ -24,8 +24,6 @@ import {
   resetPlanStoreForTests,
   revisePlan,
 } from "./planStore";
-import { resetReceiptsForTests, setReceipt } from "../receipts/store";
-import type { ReceiptRecord } from "../receipts/types";
 import type { PlanData } from "./plan";
 
 const data = (planId = "pl-a-1"): PlanData => ({
@@ -61,7 +59,6 @@ beforeEach(() => {
   ledger.rows.length = 0;
   localStorage.clear();
   resetPlanStoreForTests();
-  resetReceiptsForTests();
   log = [{ hash: "base0", short: "base0", author: "", date: "", subject: "init", refs: "" }];
 });
 
@@ -130,19 +127,6 @@ describe("plan lifecycle in the ledger", () => {
     expect((await plansForSession("/repo", "s1"))[0].status).toBe("in-progress");
     await completeSessionPlan("s1", "pl-a-1");
     expect((await plansForSession("/repo", "s1"))[0].data.doneBecause).toBe("the agent session ended");
-  });
-
-  it("finishes an interactive plan when a receipt proves every acceptance check", async () => {
-    await createPlan({ ...data(), mode: "interactive" }, "approved");
-    await expectRun("pl-a-1", "/repo/wt", { mode: "interactive" });
-    await linkTurnStart(turn({ planId: "pl-a-1" }));
-    const receipt = (id: string, met: boolean) =>
-      ({ id, ts: Number(id.slice(1)), root: "/repo", sessionId: "s1", ptyId: 7, status: "proven", verdict: { acceptance: [{ item: "tests pass", met, evidence: "" }] } }) as unknown as ReceiptRecord;
-    setReceipt(receipt("r1", false));
-    await new Promise((r) => setTimeout(r, 0));
-    expect((await findPlan("/repo/wt", "pl-a-1"))!.status).toBe("in-progress");
-    setReceipt(receipt("r2", true));
-    await vi.waitFor(async () => expect((await findPlan("/repo/wt", "pl-a-1"))!.status).toBe("done"));
   });
 
   it("takes a chat approval only from an approver the author named", async () => {

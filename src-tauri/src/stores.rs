@@ -149,7 +149,11 @@ pub fn source_files(roots: &[String], wanted: &dyn Fn(&str) -> bool) -> Vec<Sour
 
     // Both file transcripts inside the config dir the session ran under, so
     // every account is its own store.
-    let cfg_roots = crate::profiles::roots(&home.to_string_lossy());
+    let cfg_roots = if wanted("claude") || wanted("codex") || wanted("opencode") {
+        crate::profiles::roots(&home.to_string_lossy())
+    } else {
+        Vec::new()
+    };
     if wanted("claude") {
         for (profile, root) in &cfg_roots {
             let mut files = Vec::new();
@@ -1032,6 +1036,7 @@ fn aider_sessions(path: &Path) -> Vec<StoreSession> {
 type DigestsByFile = std::collections::HashMap<String, (i64, Vec<Value>)>;
 
 static DIGEST_CACHE: std::sync::Mutex<Option<DigestsByFile>> = std::sync::Mutex::new(None);
+static PROJECT_DIGEST_CACHE: std::sync::Mutex<Option<DigestsByFile>> = std::sync::Mutex::new(None);
 
 fn stamp_of(path: &Path) -> i64 {
     std::fs::metadata(path)
@@ -1053,13 +1058,18 @@ fn stamp_of(path: &Path) -> i64 {
 /// `skip` is for conversations another source already describes better: a
 /// claude session Canopy's hook recorded knows which terminal it ran in, which
 /// the file on disk cannot say.
-pub fn digests(
-    roots: &[String],
-    wanted: &dyn Fn(&str) -> bool,
-    skip: &dyn Fn(&str) -> bool,
-) -> Vec<Value> {
-    let files = source_files(roots, wanted);
-    let mut guard = DIGEST_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+pub fn digests(roots: &[String], project_only: bool, skip: &dyn Fn(&str) -> bool) -> Vec<Value> {
+    // Only Gemini and Aider depend on the caller's project roots. Their pass
+    // must not evict the parsed machine-wide stores (or vice versa).
+    let files = source_files(roots, &|agent| {
+        matches!(agent, "gemini" | "aider") == project_only
+    });
+    let cache_lock = if project_only {
+        &PROJECT_DIGEST_CACHE
+    } else {
+        &DIGEST_CACHE
+    };
+    let mut guard = cache_lock.lock().unwrap_or_else(|e| e.into_inner());
     let cache = guard.get_or_insert_with(Default::default);
     let mut fresh: DigestsByFile = Default::default();
     let mut out = Vec::new();
@@ -1631,7 +1641,8 @@ mod live {
         for (agent, (files, bodies)) in &per_agent {
             println!("{agent:10} files={files:<5} messages={bodies}");
         }
-        let digests = digests(&roots, &|_| true, &|_| false);
+        let mut digests = digests(&roots, false, &|_| false);
+        digests.extend(self::digests(&roots, true, &|_| false));
         println!("digests: {}", digests.len());
         for d in digests.iter().take(4) {
             println!("  {} {} {}", d["agent"], d["cwd"], d["prompts"][0]);
