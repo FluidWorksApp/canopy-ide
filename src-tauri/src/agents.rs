@@ -41,6 +41,14 @@ pub struct ProcInfo {
     pub ports: Vec<u16>,
 }
 
+/// On Linux sysinfo lists worker threads with their process's full RSS.
+/// Use only process leaders for both terminal trees and the app footprint.
+fn monitored_processes(sys: &System) -> impl Iterator<Item = (&Pid, &sysinfo::Process)> {
+    sys.processes()
+        .iter()
+        .filter(|(_, process)| process.thread_kind().is_none())
+}
+
 /// macOS RSS includes clean mapped pages that the kernel can discard and map
 /// again, which made the resource tray look far more alarming than the memory
 /// pressure the process actually creates. `ri_phys_footprint` is the kernel's
@@ -573,7 +581,7 @@ pub fn start_monitor(app: AppHandle) {
 
                 // parent pid -> child pids
                 let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-                for (pid, proc_) in sys.processes() {
+                for (pid, proc_) in monitored_processes(&sys) {
                     if let Some(parent) = proc_.parent() {
                         children
                             .entry(parent.as_u32())
@@ -589,9 +597,7 @@ pub fn start_monitor(app: AppHandle) {
                 // their responsible pid (cached per process, so this stays a
                 // map lookup per process per tick).
                 let self_pid = std::process::id();
-                let listing: Vec<crate::app_footprint::AppProc> = sys
-                    .processes()
-                    .iter()
+                let listing: Vec<crate::app_footprint::AppProc> = monitored_processes(&sys)
                     .map(|(pid, p)| {
                         let pid = pid.as_u32();
                         crate::app_footprint::AppProc {
@@ -7689,6 +7695,26 @@ mod tests {
         SessionStats, StatsCache,
     };
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn monitor_counts_processes_once_even_with_worker_threads() {
+        use sysinfo::{Pid, ProcessesToUpdate, System};
+
+        let worker = std::thread::spawn(|| {
+            let tid = std::fs::read_link("/proc/thread-self").unwrap();
+            let tid = tid.file_name().unwrap().to_str().unwrap();
+            let tid = Pid::from_u32(tid.parse().unwrap());
+            let mut sys = System::new();
+            sys.refresh_processes(ProcessesToUpdate::All, true);
+            let pids: Vec<_> = super::monitored_processes(&sys)
+                .map(|(pid, _)| *pid)
+                .collect();
+            assert!(pids.contains(&Pid::from_u32(std::process::id())));
+            assert!(!pids.contains(&tid));
+        });
+        worker.join().unwrap();
+    }
+
     #[test]
     fn live_status_updates_the_current_digest_without_rewriting_the_initial_prompt() {
         let dir = std::env::temp_dir().join(format!("canopy-working-on-{}", std::process::id()));
@@ -8121,7 +8147,7 @@ mod tests {
                 ProcessRefreshKind::nothing().with_cmd(UpdateKind::OnlyIfNotSet),
             );
             let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-            for (pid, proc_) in sys.processes() {
+            for (pid, proc_) in super::monitored_processes(sys) {
                 if let Some(parent) = proc_.parent() {
                     children
                         .entry(parent.as_u32())
