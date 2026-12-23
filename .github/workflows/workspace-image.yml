@@ -35,6 +35,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # The build log would fill our GitHub storage; nothing reads it.
+  DOCKER_BUILD_RECORD_UPLOAD: 'false'
+
 jobs:
   build:
     name: Test and publish (${{ matrix.arch }})
