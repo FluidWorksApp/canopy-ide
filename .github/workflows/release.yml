@@ -964,7 +964,7 @@ jobs:
           name: canopy-terminal-${{ matrix.target }}-${{ github.sha }}
           path: ${{ runner.temp }}/canopy-terminal/*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
       # `tauri build` exits 0 even when signing fails ("a public key has been
       # found, but no private key"), so a missing or bad secret would publish a
@@ -999,7 +999,7 @@ jobs:
           # `codesign --verify --strict` on it fails ("a sealed resource is
           # missing or invalid") although the DMG is fine.
           include-hidden-files: true
-          retention-days: 30
+          retention-days: 7
 
       # Tauri versions its filenames (Canopy_0.1.0_aarch64.dmg), but
       # `releases/latest/download/<name>` only resolves names that are identical
