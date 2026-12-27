@@ -15,6 +15,7 @@ import { isHarnessCommand } from "./harnessCommands";
 /** Invoked only through `@tauri-apps/api/core` directly (never the workspace
  *  host): the account, workspace switcher and sign-in plumbing of the desktop. */
 const DESKTOP_DIRECT = new Set([
+  "prepare_workspace_switch", "cancel_workspace_switch",
   "execution_remote_account_candidates", "execution_remote_activate", "execution_remote_forget",
   "execution_remote_import_accounts", "execution_remote_import_git", "execution_remote_list", "execution_remote_login_prepare", "execution_remote_saved_connection",
   // "Set up from this Mac" reads this Mac's repositories; the workspace half goes through the host (mirror_apply_*).

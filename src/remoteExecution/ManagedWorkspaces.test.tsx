@@ -12,7 +12,7 @@ import {ManagedWorkspaces,workspaceStartupProblem} from './ManagedWorkspaces';
 import {resetWorkspaceLifecycle} from './workspaceLifecycle';
 afterEach(()=>{cleanup();resetWorkspaceLifecycle();vi.useRealTimers();vi.clearAllMocks();});
 function setup(){vi.useFakeTimers();mocks.canSwitch.mockReturnValue(true);let state='stopped';const w=()=>({id:'ws-test',name:'My workspace',provider:'lightsail',state,cpu_max:2,memory_max_mib:8192,operation:{phase:'preparing-workspace'}});mocks.invoke.mockImplementation(async(command,args)=>{if(command!=='canopy_account_request')return;if(args.route==='/api/workspaces')return {workspaces:[w()]};if(args.body.action==='resume'){state='starting';return {};}if(args.body.action==='connect')return {connection:{workspaceId:'ws-test',workspaceName:'My workspace',endpoint:'https://ws-test.workspaces.canopyide.dev',token:'synthetic'}};return {};});return {ready:()=>{state='ready';}};}
-it('shows real startup stage and connects automatically only after readiness',async()=>{const control=setup();render(<ManagedWorkspaces/>);await act(async()=>{});fireEvent.click(screen.getByRole('button',{name:'Resume workspace'}));await act(async()=>{});expect(screen.getByText('Starting services').getAttribute('aria-current')).toBe('step');expect(mocks.switchMode).not.toHaveBeenCalled();control.ready();await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});expect(mocks.open).toHaveBeenCalledWith('ws-test','/open',{resume:true});expect(mocks.switchMode).toHaveBeenCalledWith('remote');});
+it('shows real startup stage and connects automatically only after readiness',async()=>{const control=setup();render(<ManagedWorkspaces/>);await act(async()=>{});fireEvent.click(screen.getByRole('button',{name:'Resume workspace'}));await act(async()=>{});expect(screen.getByText('Starting services').getAttribute('aria-current')).toBe('step');expect(mocks.switchMode).not.toHaveBeenCalled();control.ready();await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});expect(mocks.open).toHaveBeenCalledWith('ws-test','/open',{resume:true});expect(mocks.switchMode).toHaveBeenCalledWith('remote',expect.any(Function));});
 it('names the IDE connection on the first connect, as a member connect requires',async()=>{const control=setup();render(<ManagedWorkspaces/>);await act(async()=>{});fireEvent.click(screen.getByRole('button',{name:'Resume workspace'}));await act(async()=>{});control.ready();await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});const connect=mocks.invoke.mock.calls.find(([,args])=>args?.body?.action==='connect');expect(connect?.[1].body.clientId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);});
 it('Connect later cancels automatic handoff while server setup continues',async()=>{const control=setup();render(<ManagedWorkspaces/>);await act(async()=>{});fireEvent.click(screen.getByRole('button',{name:'Resume workspace'}));await act(async()=>{});fireEvent.click(screen.getByRole('button',{name:'Connect later'}));control.ready();await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});expect(mocks.switchMode).not.toHaveBeenCalled();expect(mocks.invoke.mock.calls.some(([,args])=>args?.body?.action==='hibernate')).toBe(false);});
 it('preserves edits made while the machine was starting',async()=>{const control=setup();render(<ManagedWorkspaces/>);await act(async()=>{});fireEvent.click(screen.getByRole('button',{name:'Resume workspace'}));await act(async()=>{});mocks.canSwitch.mockReturnValue(false);control.ready();await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});expect(mocks.switchMode).not.toHaveBeenCalled();expect(screen.getByText(/Save or close unsaved files, then choose Open/)).toBeTruthy();});
@@ -43,7 +43,7 @@ it('keeps readiness and automatic handoff running when the workspace panel is co
  fireEvent.click(screen.getByRole('button',{name:'Continue working'}));expect(minimize).toHaveBeenCalledOnce();
  view.container.hidden=true;
  control.ready();await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});
- expect(mocks.switchMode).toHaveBeenCalledWith('remote');expect(progress).toHaveBeenLastCalledWith(null);
+ expect(mocks.switchMode).toHaveBeenCalledWith('remote',expect.any(Function));expect(progress).toHaveBeenLastCalledWith(null);
  view.container.hidden=false;
  expect(screen.queryByLabelText('Workspace startup')).toBeNull();expect(screen.getByRole('button',{name:'Open workspace'})).toBeTruthy();
 });
@@ -87,7 +87,7 @@ it('retries the interrupted operation rather than creating a competing resume',a
 });
 it('shared developers can explicitly resume owner-funded resources while background polling never wakes them',async()=>{
  const control=setup(),original=mocks.invoke.getMockImplementation()!;mocks.invoke.mockImplementation(async(command,args)=>{const result=await original(command,args);return args?.route==='/api/workspaces'?{workspaces:result.workspaces.map((w:{state:string})=>({...w,canDelete:false,canStop:false,access:{owner:false,canManageAccess:false,canConnect:w.state==='ready',canResume:true,canStop:false}}))}:result;});
- render(<ManagedWorkspaces/>);await act(async()=>{});await act(async()=>{await vi.advanceTimersByTimeAsync(10000);});expect(mocks.invoke.mock.calls.some(([,args])=>['resume','advance','retry'].includes(args?.body?.action))).toBe(false);expect(screen.getByText('Running time is billed to the workspace owner.')).toBeTruthy();const button=screen.getByRole('button',{name:'Resume workspace'});expect(button).toBeEnabled();fireEvent.click(button);await act(async()=>{});expect(mocks.invoke).toHaveBeenCalledWith('canopy_account_request',expect.objectContaining({body:expect.objectContaining({action:'resume',workspaceId:'ws-test'})}));expect(screen.queryByRole('button',{name:'Stop workspace'})).toBeNull();expect(screen.queryByRole('button',{name:'Delete workspace'})).toBeNull();control.ready();await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});expect(mocks.switchMode).toHaveBeenCalledWith('remote');
+ render(<ManagedWorkspaces/>);await act(async()=>{});await act(async()=>{await vi.advanceTimersByTimeAsync(10000);});expect(mocks.invoke.mock.calls.some(([,args])=>['resume','advance','retry'].includes(args?.body?.action))).toBe(false);expect(screen.getByText('Running time is billed to the workspace owner.')).toBeTruthy();const button=screen.getByRole('button',{name:'Resume workspace'});expect(button).toBeEnabled();fireEvent.click(button);await act(async()=>{});expect(mocks.invoke).toHaveBeenCalledWith('canopy_account_request',expect.objectContaining({body:expect.objectContaining({action:'resume',workspaceId:'ws-test'})}));expect(screen.queryByRole('button',{name:'Stop workspace'})).toBeNull();expect(screen.queryByRole('button',{name:'Delete workspace'})).toBeNull();control.ready();await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});expect(mocks.switchMode).toHaveBeenCalledWith('remote',expect.any(Function));
 });
 it('an image-stage failure offers a fresh-machine restart and sends the existing retry action',async()=>{
  setup();const original=mocks.invoke.getMockImplementation()!;let failed=false;
@@ -144,7 +144,7 @@ it('checks every second once the host is starting its services, and connects wit
  report={stage:'host-services',status:'progress'};await act(async()=>{await vi.advanceTimersByTimeAsync(4000);});
  const later=advances();await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});expect(advances()).toBe(later+1);
  state='ready';await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});
- expect(mocks.open).toHaveBeenCalledWith('ws-test','/open',{resume:true});expect(mocks.switchMode).toHaveBeenCalledWith('remote');
+ expect(mocks.open).toHaveBeenCalledWith('ws-test','/open',{resume:true});expect(mocks.switchMode).toHaveBeenCalledWith('remote',expect.any(Function));
 });
 
 it('shows the specific disk-full startup failure instead of a generic image-stage message',()=>{
@@ -195,7 +195,7 @@ it('a member waits for the shared workspace to finish getting ready, then connec
  await act(async()=>{await vi.advanceTimersByTimeAsync(15000);});expect(mocks.switchMode).not.toHaveBeenCalled();
  control.share();await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});
  expect(mocks.invoke).toHaveBeenCalledWith('canopy_account_request',expect.objectContaining({body:expect.objectContaining({action:'connect',workspaceId:'ws-test'})}));
- expect(mocks.switchMode).toHaveBeenCalledWith('remote');
+ expect(mocks.switchMode).toHaveBeenCalledWith('remote',expect.any(Function));
 });
 it('a member is told why when sharing failed, instead of waiting forever',async()=>{
  const control=memberSetup({pending:false});render(<ManagedWorkspaces/>);await act(async()=>{});
@@ -208,5 +208,5 @@ it('a member opening a running workspace whose sharing is getting ready is not t
  const control=memberSetup({pending:true});control.ready();render(<ManagedWorkspaces openRequest={{id:'ws-test',nonce:1}}/>);await act(async()=>{});
  expect(screen.queryByText(/Try again in a minute/)).toBeNull();
  control.share();await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});
- expect(mocks.switchMode).toHaveBeenCalledWith('remote');
+ expect(mocks.switchMode).toHaveBeenCalledWith('remote',expect.any(Function));
 });

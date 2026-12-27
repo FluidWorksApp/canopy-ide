@@ -1293,6 +1293,8 @@ pub fn run() {
             context::context_agent_spawn_ready,
             context::browser_result,
             context::context_ui_listening,
+            context::prepare_workspace_switch,
+            context::cancel_workspace_switch,
             claude_ide::claude_ide_resolve_diff,
             claude_ide::claude_ide_reply,
             claude_ide::claude_ide_connections,
