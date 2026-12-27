@@ -13,11 +13,29 @@ export function canSwitchExecutionMode(): boolean {
   return true;
 }
 
-export async function setExecutionMode(mode: "local" | "remote"): Promise<void> {
+export async function setExecutionMode(
+  mode: "local" | "remote",
+  activate?: () => Promise<void>,
+): Promise<void> {
   const { isTauri, invoke } = await import("@tauri-apps/api/core");
-  if (isTauri()) await invoke("execution_mode_set", { mode });
-  localStorage.setItem("canopy.execution-mode", mode);
-  window.location.reload();
+  // Pause before changing the saved workspace. A busy runner must leave
+  // both the current page and the next launch on the original workspace.
+  const started = performance.now();
+  const generation = isTauri() ? await invoke<number>("prepare_workspace_switch") : null;
+  try {
+    if (!canSwitchExecutionMode()) throw Error("Save or close unsaved files before changing workspace.");
+    await activate?.();
+    // Leave headroom before the desktop's 30-second recovery timer.
+    if (generation !== null && performance.now() - started >= 25000) {
+      throw Error("Workspace setup took too long. Try switching again.");
+    }
+    if (generation !== null) await invoke("execution_mode_set", { mode });
+    localStorage.setItem("canopy.execution-mode", mode);
+    window.location.reload();
+  } catch (error) {
+    if (generation !== null) await invoke("cancel_workspace_switch", { generation }).catch(console.warn);
+    throw error;
+  }
 }
 
 export async function savedExecutionMode(): Promise<string | null> {

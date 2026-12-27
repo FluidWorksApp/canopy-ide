@@ -173,7 +173,7 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
   async function chooseSaved(id:string) {
     if (!canSwitchExecutionMode()) { setError('Save or close unsaved files before changing workspace.'); return; }
     setBusy(true);setError('');
-    try { await invoke('execution_remote_activate',{id}); await setExecutionMode('remote'); }
+    try { await setExecutionMode('remote', () => invoke<void>('execution_remote_activate',{id})); }
     catch(e) {setError(String(e));setBusy(false);}
   }
   const [open, setOpen] = useState(onboarding);
@@ -221,7 +221,7 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
      void ownMachineSavedId(id).catch(()=>null).then(async savedId=>{
       if(!savedId){fromAccount();return;}
       if(!canSwitchExecutionMode()){setError('Save or close unsaved files before changing workspace.');setOpen(true);return;}
-      try{await invoke('execution_remote_activate',{id:savedId});await setExecutionMode('remote');}
+      try{await setExecutionMode('remote', () => invoke<void>('execution_remote_activate',{id:savedId}));}
       catch(e){setError(String((e as {message?:string})?.message??e));setOpen(true);}
      });
      return;
@@ -251,11 +251,12 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
     if (!canSwitchExecutionMode()) throw new Error('Save or close unsaved files before changing workspace.');
     const client = new RemoteExecutionClient(host.endpoint, host.token);
     await client.workspace(workspace.id, '/open', {resume:true});
-    await invoke('execution_remote_set', {connection: {endpoint: client.endpoint, token: host.token, workspaceId: workspace.id, workspaceName: workspace.name}});
-    window.dispatchEvent(new Event('canopy:machines-changed'));
-    if (copy) await invoke('execution_remote_import_accounts');
-    if (copyGit) await invoke('execution_remote_import_git');
-    await setExecutionMode('remote');
+    await setExecutionMode('remote', async () => {
+      await invoke('execution_remote_set', {connection: {endpoint: client.endpoint, token: host.token, workspaceId: workspace.id, workspaceName: workspace.name}});
+      window.dispatchEvent(new Event('canopy:machines-changed'));
+      if (copy) await invoke('execution_remote_import_accounts');
+      if (copyGit) await invoke('execution_remote_import_git');
+    });
   };
   const workspaceTabs=buildWorkspaceTabs(saved,managed,active?{id:`${active.connection.endpoint}/${active.connection.workspaceId}`,endpoint:active.connection.endpoint,workspaceId:active.connection.workspaceId,workspaceName:active.connection.workspaceName}:null,previousTabs.current);
   const previousSelection=previousTabs.current.find(tab=>tab.id===selectedId);
@@ -301,7 +302,7 @@ export function WorkspaceSelector({ onboarding = false,onHibernateWorkspace }: {
     // Resume and connect run in the background with their own progress popup.
     if(tab?.managedId){setMenuOpen(false);setOpenRequest({id:tab.managedId,nonce:Date.now()});return;}
     setMenuBusy(row.id);
-    try{if(tab?.savedId){await invoke('execution_remote_activate',{id:tab.savedId});await setExecutionMode('remote');}else await setExecutionMode('local');setMenuOpen(false);}
+    try{if(tab?.savedId){const id=tab.savedId;await setExecutionMode('remote', () => invoke<void>('execution_remote_activate',{id}));}else await setExecutionMode('local');setMenuOpen(false);}
     catch(error){setMenuError(String(error));}finally{setMenuBusy(null);}
   }
   return <>

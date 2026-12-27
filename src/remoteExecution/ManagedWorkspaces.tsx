@@ -159,7 +159,7 @@ export function ManagedWorkspaces({workspaceId,onList,showAccount=true,showList=
       connection.expiresAt=expiresAt;
       connection.credentialAccountKey=await invoke<string|null>('canopy_account_cache_key')??undefined;
      }
-     await invoke('execution_remote_set',{connection});await setExecutionMode('remote');return;
+     await setExecutionMode('remote', () => invoke<void>('execution_remote_set',{connection}));return;
     }
     // A step that keeps failing is retried by the server; say so instead of
     // presenting an unchanged "Starting" for the whole startup deadline.

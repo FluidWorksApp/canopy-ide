@@ -3359,7 +3359,9 @@ export default function App() {
           return;
         }
         try {
-          const repos = project
+          // Machine requests resolve their own checkout. The selected
+          // workspace's Git connection may still be starting or offline.
+          const repos = project && op.op !== "machine"
             ? await ipc
                 .gitRepos(
                   project.components.map(

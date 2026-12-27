@@ -358,6 +358,8 @@ const MAX_ENDED_CLAIMS: usize = 200;
 struct MachineOps {
     /// Whether the main page now loaded has its `agent:ui` listener up.
     listening: bool,
+    switching: bool,
+    generation: u64,
     tickets: HashMap<u64, MachineTicket>,
 }
 
@@ -385,7 +387,7 @@ impl ContextBridge {
     /// listening and it must wait for one.
     fn machine_op_begin(&self, id: u64, payload: serde_json::Value) -> Option<serde_json::Value> {
         let mut ops = self.machine_ops.lock().unwrap();
-        let delivered = ops.listening;
+        let delivered = ops.listening && !ops.switching;
         ops.tickets.insert(
             id,
             MachineTicket {
@@ -417,6 +419,43 @@ impl ContextBridge {
         self.machine_ops.lock().unwrap().tickets.remove(&id);
     }
 
+    // Close admission under the same lock as machine_op_begin. A request
+    // either finishes on this page or waits for the next, never both.
+    fn pause_if_idle(&self) -> Result<Option<u64>, String> {
+        let mut ops = self.machine_ops.lock().unwrap();
+        if ops.switching {
+            return Err("A workspace switch is already in progress.".into());
+        }
+        if ops.tickets.values().any(|ticket| ticket.delivered) {
+            return Ok(None);
+        }
+        ops.switching = true;
+        ops.generation = ops.generation.wrapping_add(1);
+        Ok(Some(ops.generation))
+    }
+
+    pub(crate) async fn prepare_switch(&self) -> Result<u64, String> {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if let Some(generation) = self.pause_if_idle()? {
+                return Ok(generation);
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err("An agent is still using the machine runner. Switch again when its request finishes.".into());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
+    fn cancel_switch(&self, generation: u64) -> Vec<serde_json::Value> {
+        let mut ops = self.machine_ops.lock().unwrap();
+        if !ops.switching || ops.generation != generation {
+            return Vec::new();
+        }
+        ops.switching = false;
+        Self::deliver_waiting(&mut ops)
+    }
+
     /// The main page started loading: nothing is listening until it says so,
     /// and what the page before it took will never be answered. Returns those
     /// ops' waiting senders, to be told so.
@@ -426,6 +465,7 @@ impl ContextBridge {
         let orphaned: Vec<u64> = {
             let mut ops = self.machine_ops.lock().unwrap();
             ops.listening = false;
+            ops.switching = false;
             let gone: Vec<u64> = ops
                 .tickets
                 .iter()
@@ -448,6 +488,13 @@ impl ContextBridge {
     pub fn machine_ops_listening(&self) -> Vec<serde_json::Value> {
         let mut ops = self.machine_ops.lock().unwrap();
         ops.listening = true;
+        Self::deliver_waiting(&mut ops)
+    }
+
+    fn deliver_waiting(ops: &mut MachineOps) -> Vec<serde_json::Value> {
+        if !ops.listening || ops.switching {
+            return Vec::new();
+        }
         ops.tickets
             .values_mut()
             .filter(|ticket| !ticket.delivered)
@@ -456,6 +503,24 @@ impl ContextBridge {
                 ticket.payload.clone()
             })
             .collect()
+    }
+}
+
+#[tauri::command]
+pub async fn prepare_workspace_switch(app: tauri::AppHandle) -> Result<u64, String> {
+    let generation = app.state::<ContextBridge>().prepare_switch().await?;
+    // Recover even if the renderer disappears before it requests navigation.
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        cancel_workspace_switch(app, generation);
+    });
+    Ok(generation)
+}
+
+#[tauri::command]
+pub fn cancel_workspace_switch(app: tauri::AppHandle, generation: u64) {
+    for payload in app.state::<ContextBridge>().cancel_switch(generation) {
+        let _ = app.emit("agent:ui", payload);
     }
 }
 
@@ -6361,6 +6426,36 @@ mod tests {
             bridge.machine_op_begin(id, serde_json::json!({ "id": id, "op": "machine" })),
             rx,
         )
+    }
+
+    #[test]
+    fn machine_op_switch_waits_for_answers_then_holds_new_work() {
+        let bridge = ContextBridge::default();
+        bridge.machine_ops_listening();
+        assert!(park(&bridge, 1).0.is_some());
+        assert_eq!(bridge.pause_if_idle().unwrap(), None);
+        bridge.machine_op_end(1);
+        let generation = bridge.pause_if_idle().unwrap().unwrap();
+        assert!(park(&bridge, 2).0.is_none());
+        assert!(bridge.machine_ops_listening().is_empty());
+        assert!(bridge.machine_ops_page_started().is_empty());
+        assert!(bridge.cancel_switch(generation).is_empty());
+        assert_eq!(bridge.machine_ops_listening()[0]["id"], 2);
+        assert!(bridge.machine_ops_listening().is_empty());
+    }
+
+    #[test]
+    fn machine_op_failed_switch_resumes_only_its_own_page() {
+        let bridge = ContextBridge::default();
+        bridge.machine_ops_listening();
+        let first = bridge.pause_if_idle().unwrap().unwrap();
+        assert!(bridge.pause_if_idle().is_err());
+        assert!(bridge.cancel_switch(first).is_empty());
+        let second = bridge.pause_if_idle().unwrap().unwrap();
+        assert!(park(&bridge, 3).0.is_none());
+        assert!(bridge.cancel_switch(first).is_empty());
+        assert_eq!(bridge.cancel_switch(second)[0]["id"], 3);
+        assert!(park(&bridge, 4).0.is_some());
     }
 
     #[test]
